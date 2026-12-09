@@ -745,9 +745,9 @@ function cleanVec3(v) {
   const z = Number(v.z);
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
   return {
-    x: Math.max(-500, Math.min(500, x)),
-    y: Math.max(-50, Math.min(250, y)),
-    z: Math.max(-500, Math.min(500, z)),
+    x: Math.max(-1000, Math.min(1000, x)),
+    y: Math.max(-50, Math.min(300, y)),
+    z: Math.max(-1000, Math.min(1000, z)),
   };
 }
 
@@ -764,9 +764,9 @@ function sanitizePlayerState(msg, prev) {
   const charId = cleanId(msg.charId, prev.charId);
 
   return {
-    x: cleanFiniteNum(msg.x, 0, -400, 400),
-    y: cleanFiniteNum(msg.y, 0, -40, 200),
-    z: cleanFiniteNum(msg.z, 0, -400, 400),
+    x: cleanFiniteNum(msg.x, 0, -1000, 1000),
+    y: cleanFiniteNum(msg.y, 0, -50, 300),
+    z: cleanFiniteNum(msg.z, 0, -1000, 1000),
     yaw: cleanFiniteNum(msg.yaw, 0, -1000, 1000),
     pitch: cleanFiniteNum(msg.pitch, 0, -2, 2),
     speedNorm: cleanFiniteNum(msg.speedNorm, 0, 0, 3),
@@ -812,8 +812,8 @@ function getWeaponMaxHitDistance(weaponName) {
   if (key.includes('SHOTGUN') || key.includes('KRM')) return 42;
   if (key.includes('SMG') || key.includes('MP5')) return 80;
   if (key.includes('PISTOL') || key.includes('DEAGLE')) return 85;
-  if (key.includes('SNIPER') || key.includes('DLQ')) return 200;
-  return 125; // AR / LMG / default
+  if (key.includes('SNIPER') || key.includes('DLQ')) return 320;
+  return 180; // AR / LMG / default
 }
 
 function isHitWithinAuthoritativeRange(sender, target, weaponName, fromPos, now) {

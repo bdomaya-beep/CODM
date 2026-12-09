@@ -2300,4 +2300,107 @@ export class SoundFX {
       }
     }
   }
+
+  /**
+   * Rhythmic low helicopter rotor chop pulse (called periodically while flying Chopper).
+   */
+  playChopperRotor() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    this._playNoise({
+      startTime: t,
+      duration: 0.09,
+      gain: 0.12,
+      filterType: 'lowpass',
+      freqStart: 220,
+      freqEnd: 110,
+      q: 1.1,
+    });
+    this._playTone({
+      startTime: t,
+      duration: 0.075,
+      type: 'triangle',
+      freqStart: 72,
+      freqEnd: 46,
+      gain: 0.11,
+      attack: 0.004,
+    });
+  }
+
+  /**
+   * Sharp pyrotechnic pop + hiss for Chopper countermeasure flares.
+   */
+  playFlarePop() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const off = i * 0.065;
+      this._playNoise({
+        startTime: t + off,
+        duration: 0.16,
+        gain: 0.22,
+        filterType: 'bandpass',
+        freqStart: 2800,
+        freqEnd: 900,
+        q: 1.2,
+      });
+      this._playTone({
+        startTime: t + off,
+        duration: 0.06,
+        type: 'square',
+        freqStart: 620,
+        freqEnd: 180,
+        gain: 0.14,
+        attack: 0.002,
+      });
+    }
+  }
+
+  /**
+   * Crisp snow/edge carve swoosh for Snowboard deploy, carve & trick landing.
+   */
+  playSnowboardCarve(isTrick = false) {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    this._playNoise({
+      startTime: t,
+      duration: isTrick ? 0.28 : 0.18,
+      gain: isTrick ? 0.22 : 0.14,
+      filterType: 'highpass',
+      freqStart: isTrick ? 1400 : 2100,
+      freqEnd: 650,
+      q: 1.0,
+    });
+    if (isTrick) {
+      this._playTone({
+        startTime: t,
+        duration: 0.16,
+        type: 'triangle',
+        freqStart: 520,
+        freqEnd: 980,
+        gain: 0.16,
+        attack: 0.004,
+      });
+    }
+  }
+
+  /**
+   * Bright magenta CODM Arsenal Loadout Drop open/claim chime.
+   */
+  playArsenalOpen() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    const freqs = [587.33, 880.0, 1174.66];
+    freqs.forEach((f, idx) => {
+      this._playTone({
+        startTime: t + idx * 0.06,
+        duration: 0.16,
+        type: 'triangle',
+        freqStart: f,
+        freqEnd: f * 1.02,
+        gain: 0.18,
+        attack: 0.004,
+      });
+    });
+  }
 }

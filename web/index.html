@@ -141,6 +141,9 @@
       <!-- BR Airdrop Incoming Callout -->
       <div id="br-airdrop-banner" class="br-airdrop-banner hidden" role="status"></div>
 
+      <!-- CODM Red Out-of-Bounds 5s Countdown Warning -->
+      <div id="oob-warning" class="oob-warning hidden" role="alert">OUT OF BOUNDS! RETURN TO COMBAT AREA (5.0s)</div>
+
       <!-- BR Matchmaking / 3D Pre-Match Warmup / MP Ready Countdown Banner -->
       <div id="warmup-banner" class="warmup-banner hidden" role="status">
         <div class="warmup-top-row">
@@ -160,9 +163,9 @@
 
     <!-- Top-Right Minimap, BR Status & Killfeed -->
     <div class="hud-top-right">
-      <div id="minimap-panel" class="minimap-panel">
+      <div id="minimap-panel" class="minimap-panel" title="Click or press [M] for 8KM Tactical Map">
         <div class="minimap-header">
-          <span>RADAR</span>
+          <span>RADAR [M]</span>
           <span id="uav-badge" class="uav-badge hidden">UAV ONLINE</span>
           <span id="minimap-mode-sub" class="minimap-sub">3-LANE</span>
         </div>
@@ -292,6 +295,9 @@
       <div id="vehicle-hud" class="vehicle-hud hidden">
         <span id="vehicle-speed-text" class="vehicle-speed-text">ATV &bull; 0 M/S &bull; [SHIFT] BOOST &bull; [H] HORN &bull; [F] EXIT</span>
         <div class="vehicle-touch-btns">
+          <button id="btn-touch-up" class="px-btn vehicle-mini-btn alt hidden" type="button">UP</button>
+          <button id="btn-touch-down" class="px-btn vehicle-mini-btn alt hidden" type="button">DOWN</button>
+          <button id="btn-touch-flare" class="px-btn vehicle-mini-btn flare hidden" type="button">FLARE</button>
           <button id="btn-touch-horn" class="px-btn vehicle-mini-btn" type="button">HORN</button>
           <button id="btn-touch-exit" class="px-btn vehicle-mini-btn exit" type="button">EXIT</button>
         </div>
@@ -392,6 +398,7 @@
         <button id="btn-smoke" class="px-btn touch-btn touch-btn-smoke" type="button">SMOKE x2</button>
         <button id="btn-touch-skill" class="px-btn touch-btn touch-btn-skill" type="button">SKILL</button>
         <button id="btn-view" class="px-btn touch-btn touch-btn-view" type="button">TPP</button>
+        <button id="btn-touch-board" class="px-btn touch-btn touch-btn-board hidden" type="button">BOARD</button>
         <button id="btn-touch-chat" class="px-btn touch-btn touch-btn-chat" type="button">CHAT</button>
         <button id="btn-touch-loot" class="px-btn touch-btn touch-btn-loot hidden" type="button">LOOT</button>
       </div>
@@ -517,7 +524,7 @@
           <span class="mode-badge">BR &bull; TPP &bull; ISOLATED</span>
         </div>
         <div class="mode-card-title">BATTLE ROYALE</div>
-        <div class="mode-card-desc">PIXEL ISOLATED &bull; 8 POIs &bull; PLANE DROP &bull; GROUND LOOT</div>
+        <div class="mode-card-desc">8KM ISOLATED &bull; 12 POIs &bull; CHOPPER &bull; SNOWBOARD &bull; ARSENAL</div>
       </button>
     </div>
 
@@ -816,6 +823,39 @@
     </div>
   </div>
 
+  <!-- CODM Pink Arsenal Custom Loadout Airdrop Modal -->
+  <div id="arsenal-panel" class="arsenal-panel hidden" role="dialog" aria-label="CODM Arsenal Custom Loadout">
+    <div class="arsenal-header">
+      <div class="arsenal-title-wrap">
+        <span class="arsenal-badge">ARSENAL</span>
+        <span class="arsenal-title">SELECT CUSTOM LOADOUT</span>
+      </div>
+      <button id="btn-arsenal-close" class="px-btn arsenal-close-btn" type="button">ESC</button>
+    </div>
+    <div class="arsenal-sub">CLAIM 1 CUSTOM WEAPON + SAVED CAMO &amp; OPTIC + 2 PLATES + 2 EPIC MODS</div>
+    <div id="arsenal-items" class="arsenal-items"></div>
+  </div>
+
+  <!-- Fullscreen 8KM × 8KM CODM Tactical Map Modal ([M] or Tap Radar) -->
+  <div id="tacmap-modal" class="tacmap-modal hidden" role="dialog" aria-label="8KM Tactical Map">
+    <div class="tacmap-card">
+      <div class="tacmap-header">
+        <span class="tacmap-title">ISOLATED 8KM &times; 8KM &bull; TACTICAL MAP (A1&ndash;H8)</span>
+        <button id="btn-tacmap-close" class="px-btn tacmap-close-btn" type="button">CLOSE [M]</button>
+      </div>
+      <canvas id="tacmap-canvas" width="512" height="512"></canvas>
+      <div class="tacmap-legend">
+        <span class="leg-item"><i class="leg-dot white"></i>NEXT SAFE ZONE</span>
+        <span class="leg-item"><i class="leg-dot blue"></i>STORM WALL</span>
+        <span class="leg-item"><i class="leg-dot pink"></i>ARSENAL DROP</span>
+        <span class="leg-item"><i class="leg-dot gold"></i>SUPPLY DROP</span>
+        <span class="leg-item"><i class="leg-dot cyan"></i>CHOPPER</span>
+        <span class="leg-item"><i class="leg-dot yellow"></i>ATV</span>
+        <span class="leg-item"><i class="leg-dot purple"></i>UPGRADE CHIP</span>
+      </div>
+    </div>
+  </div>
+
   <!-- Pause / Match End Overlay -->
   <div id="game-overlay" class="game-overlay hidden">
     <div class="overlay-card">
@@ -867,7 +907,9 @@
           <span>G PLATE</span>
           <span>E SKILL</span>
           <span>5-7 STREAKS</span>
-          <span>F LOOT</span>
+          <span>F LOOT/BOARD</span>
+          <span>B SNOWBOARD</span>
+          <span>M TAC MAP</span>
           <span>R RELOAD</span>
           <span>1-3 SWAP</span>
           <span>P PIXEL/HD</span>

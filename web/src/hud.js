@@ -10,6 +10,7 @@ const RARITY_COLORS = {
   rare: '#29b6ff',
   epic: '#c06cff',
   legendary: '#ffd447',
+  arsenal: '#f472b6',
 };
 
 const COMPASS_LABELS = [
@@ -216,6 +217,18 @@ export class HUDController {
     this.btnDeathBoxAll = document.getElementById('btn-deathbox-all');
     this.btnDeathBoxClose = document.getElementById('btn-deathbox-close');
 
+    // CODM Pink Arsenal Custom Loadout Modal & Fullscreen 8KM Tactical Map
+    this.arsenalPanelEl = document.getElementById('arsenal-panel');
+    this.arsenalItemsEl = document.getElementById('arsenal-items');
+    this.btnArsenalClose = document.getElementById('btn-arsenal-close');
+    this._openArsenalBoxId = null;
+
+    this.tacmapModalEl = document.getElementById('tacmap-modal');
+    this.tacmapCanvas = document.getElementById('tacmap-canvas');
+    this.tacmapCtx = this.tacmapCanvas ? this.tacmapCanvas.getContext('2d') : null;
+    if (this.tacmapCtx) this.tacmapCtx.imageSmoothingEnabled = false;
+    this.btnTacmapClose = document.getElementById('btn-tacmap-close');
+
     // Overlay elements (Pause / Victory / Defeat)
     this.overlay = document.getElementById('game-overlay');
     this.overlayCard = this.overlay ? this.overlay.querySelector('.overlay-card') : null;
@@ -291,6 +304,7 @@ export class HUDController {
     this.brPoiBadgeEl = document.getElementById('br-poi-badge');
     this.brZoneWarningEl = document.getElementById('br-zone-warning');
     this.brAirdropBannerEl = document.getElementById('br-airdrop-banner');
+    this.oobWarningEl = document.getElementById('oob-warning');
 
     // Kill Medal Callout
     this.medalBannerEl = document.getElementById('medal-banner');
@@ -356,6 +370,9 @@ export class HUDController {
     // Bottom-center vehicle, spectate & operator class skill
     this.vehicleHudEl = document.getElementById('vehicle-hud');
     this.vehicleSpeedTextEl = document.getElementById('vehicle-speed-text');
+    this.btnTouchUp = document.getElementById('btn-touch-up');
+    this.btnTouchDown = document.getElementById('btn-touch-down');
+    this.btnTouchFlare = document.getElementById('btn-touch-flare');
     this.btnTouchHorn = document.getElementById('btn-touch-horn');
     this.btnTouchExit = document.getElementById('btn-touch-exit');
     this.spectateBarEl = document.getElementById('spectate-bar');
@@ -398,6 +415,7 @@ export class HUDController {
     this.btnTouchSmoke = document.getElementById('btn-smoke');
     this.btnTouchSkill = document.getElementById('btn-touch-skill');
     this.btnTouchView = document.getElementById('btn-view');
+    this.btnTouchBoard = document.getElementById('btn-touch-board');
     this.btnTouchChat = document.getElementById('btn-touch-chat');
     this.btnTouchLoot = document.getElementById('btn-touch-loot');
 
@@ -461,6 +479,13 @@ export class HUDController {
       onVehicleHorn: null,
       onExitVehicle: null,
       onSelfReviveHold: null,
+      onToggleSnowboard: null,
+      onChopperAscend: null,
+      onChopperDescend: null,
+      onChopperFlare: null,
+      onArsenalSelect: null,
+      onArsenalClose: null,
+      onToggleTacticalMap: null,
     };
 
     // Runtime UI caches & timers
@@ -1205,6 +1230,82 @@ export class HUDController {
         if (this._callbacks.onExitVehicle) this._callbacks.onExitVehicle();
       });
     }
+    if (this.btnTouchUp) {
+      this.btnTouchUp.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (this._callbacks.onChopperAscend) this._callbacks.onChopperAscend(true);
+      });
+      const relUp = (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onChopperAscend) this._callbacks.onChopperAscend(false);
+      };
+      this.btnTouchUp.addEventListener('pointerup', relUp);
+      this.btnTouchUp.addEventListener('pointercancel', relUp);
+      this.btnTouchUp.addEventListener('pointerleave', relUp);
+    }
+    if (this.btnTouchDown) {
+      this.btnTouchDown.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (this._callbacks.onChopperDescend) this._callbacks.onChopperDescend(true);
+      });
+      const relDown = (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onChopperDescend) this._callbacks.onChopperDescend(false);
+      };
+      this.btnTouchDown.addEventListener('pointerup', relDown);
+      this.btnTouchDown.addEventListener('pointercancel', relDown);
+      this.btnTouchDown.addEventListener('pointerleave', relDown);
+    }
+    if (this.btnTouchFlare) {
+      this.btnTouchFlare.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (this._callbacks.onChopperFlare) this._callbacks.onChopperFlare();
+      });
+    }
+    if (this.btnTouchBoard) {
+      this.btnTouchBoard.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (this._callbacks.onToggleSnowboard) this._callbacks.onToggleSnowboard();
+      });
+    }
+    if (this.minimapPanelEl) {
+      this.minimapPanelEl.addEventListener('pointerdown', stopEvent);
+      this.minimapPanelEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onToggleTacticalMap) this._callbacks.onToggleTacticalMap();
+      });
+    }
+    if (this.arsenalPanelEl) {
+      this.arsenalPanelEl.addEventListener('pointerdown', stopEvent);
+    }
+    if (this.btnArsenalClose) {
+      this.btnArsenalClose.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hideArsenalModal();
+        if (this._callbacks.onArsenalClose) this._callbacks.onArsenalClose();
+      });
+    }
+    if (this.tacmapModalEl) {
+      this.tacmapModalEl.addEventListener('pointerdown', stopEvent);
+      this.tacmapModalEl.addEventListener('click', (e) => {
+        if (e.target === this.tacmapModalEl) {
+          e.stopPropagation();
+          this.hideTacticalMap();
+          if (this._callbacks.onToggleTacticalMap) this._callbacks.onToggleTacticalMap(false);
+        }
+      });
+    }
+    if (this.btnTacmapClose) {
+      this.btnTacmapClose.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hideTacticalMap();
+        if (this._callbacks.onToggleTacticalMap) this._callbacks.onToggleTacticalMap(false);
+      });
+    }
     if (this.btnTouchRevive) {
       this.btnTouchRevive.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
@@ -1636,6 +1737,7 @@ export class HUDController {
     if (this.respawnBannerEl) this.respawnBannerEl.classList.add('hidden');
     if (this.brZoneWarningEl) this.brZoneWarningEl.classList.add('hidden');
     if (this.brAirdropBannerEl) this.brAirdropBannerEl.classList.add('hidden');
+    if (this.oobWarningEl) this.oobWarningEl.classList.add('hidden');
     if (this.brPoiBadgeEl) this.brPoiBadgeEl.classList.add('hidden');
     this._lastPoiName = null;
     this.setSkillOverlay('none');
@@ -1674,6 +1776,9 @@ export class HUDController {
       slot.el.className = 'sound-arc';
     }
     this.hideDeathBox();
+    this.hideArsenalModal();
+    this.hideTacticalMap();
+    this.setSnowboardActive(false);
     this.updateLootPrompt(null);
   }
 
@@ -1689,7 +1794,7 @@ export class HUDController {
     if (this.btnModeBr) this.btnModeBr.classList.toggle('selected', isBR);
     if (this.lobbyModeBannerEl) {
       if (isBR) {
-        this.lobbyModeBannerEl.textContent = 'BATTLE ROYALE \u2022 PIXEL ISOLATED \u2022 8 POIs \u2022 16 OPS';
+        this.lobbyModeBannerEl.textContent = 'BATTLE ROYALE \u2022 8KM ISOLATED \u2022 12 POIs \u2022 CHOPPER & ARSENAL';
       } else {
         this.setMpSubMode(this._mpSubMode);
       }
@@ -1700,9 +1805,10 @@ export class HUDController {
     if (this.scorestreakBarEl) this.scorestreakBarEl.classList.toggle('hidden', isBR);
     if (this.brCompassWrap) this.brCompassWrap.classList.toggle('hidden', !isBR);
     if (this.brStatusBarEl) this.brStatusBarEl.classList.toggle('hidden', !isBR);
+    if (this.btnTouchBoard) this.btnTouchBoard.classList.toggle('hidden', !isBR);
 
     if (this.minimapModeSubEl) {
-      this.minimapModeSubEl.textContent = isBR ? 'ISOLATED' : '3-LANE';
+      this.minimapModeSubEl.textContent = isBR ? '8KM ISOLATED' : '3-LANE';
     }
 
     if (!isBR) {
@@ -2245,13 +2351,401 @@ export class HUDController {
     }
   }
 
-  updateVehicleHud({ active = false, speed = 0 } = {}) {
+  updateVehicleHud({ active = false, speed = 0, kind = 'atv', altitude = 0, flareCooldown = 0 } = {}) {
     if (!this.vehicleHudEl) return;
     this.vehicleHudEl.classList.toggle('hidden', !active);
     if (!active) return;
+
+    const isChopper = kind === 'chopper';
+    const isBoard = kind === 'snowboard';
+    const spd = Math.max(0, Math.round(Number(speed) || 0));
+    const alt = Math.max(0, Math.round(Number(altitude) || 0));
+
+    if (this.btnTouchUp) this.btnTouchUp.classList.toggle('hidden', !isChopper);
+    if (this.btnTouchDown) this.btnTouchDown.classList.toggle('hidden', !isChopper);
+    if (this.btnTouchFlare) {
+      this.btnTouchFlare.classList.toggle('hidden', !isChopper);
+      this.btnTouchFlare.textContent = flareCooldown > 0.2 ? `FLARE ${Math.ceil(flareCooldown)}s` : 'FLARE';
+    }
+    if (this.btnTouchHorn) this.btnTouchHorn.classList.toggle('hidden', isChopper || isBoard);
+    if (this.btnTouchExit) this.btnTouchExit.textContent = isBoard ? 'STOW' : (isChopper && alt > 12 ? 'BAIL' : 'EXIT');
+
     if (this.vehicleSpeedTextEl) {
-      const spd = Math.max(0, Math.round(Number(speed) || 0));
-      this.vehicleSpeedTextEl.textContent = `ATV \u2022 ${spd} M/S \u2022 [SHIFT] BOOST \u2022 [H] HORN \u2022 [F] EXIT`;
+      if (isChopper) {
+        const flr = flareCooldown > 0.2 ? `FLARE ${Math.ceil(flareCooldown)}s` : '[H] FLARES';
+        const bail = alt > 12 ? '[F] BAIL (CHUTE)' : '[F] EXIT';
+        this.vehicleSpeedTextEl.textContent =
+          `CHOPPER \u2022 ALT ${alt}M \u2022 ${spd} M/S \u2022 [SPACE] UP \u2022 [C] DOWN \u2022 ${flr} \u2022 ${bail}`;
+      } else if (isBoard) {
+        this.vehicleSpeedTextEl.textContent =
+          `SNOWBOARD \u2022 ${spd} M/S \u2022 [SPACE] 360\u00B0 TRICK JUMP \u2022 [B] STOW`;
+      } else {
+        this.vehicleSpeedTextEl.textContent =
+          `ATV \u2022 ${spd} M/S \u2022 [SHIFT] BOOST \u2022 [H] HORN \u2022 [F] EXIT`;
+      }
+    }
+  }
+
+  setSnowboardActive(active) {
+    const on = Boolean(active);
+    if (this.btnTouchBoard) {
+      this.btnTouchBoard.classList.toggle('active', on);
+      this.btnTouchBoard.textContent = on ? 'STOW' : 'BOARD';
+    }
+  }
+
+  updateOutOfBoundsHud(secondsLeft = 0) {
+    if (!this.oobWarningEl) return;
+    const secs = Number(secondsLeft) || 0;
+    if (secs <= 0) {
+      this.oobWarningEl.classList.add('hidden');
+      return;
+    }
+    this.oobWarningEl.classList.remove('hidden');
+    this.oobWarningEl.textContent = `OUT OF BOUNDS! RETURN TO COMBAT AREA (${secs.toFixed(1)}s)`;
+  }
+
+  // --------------------------------------------------------------------------
+  // CODM Pink Arsenal Loadout Modal & Fullscreen 8KM Tactical Map
+  // --------------------------------------------------------------------------
+
+  showArsenalModal(loadouts, boxId) {
+    if (!this.arsenalPanelEl || !this.arsenalItemsEl) return;
+    this._openArsenalBoxId = boxId;
+    this.hideDeathBox();
+    this.hideTacticalMap();
+
+    this.arsenalItemsEl.textContent = '';
+    const list = Array.isArray(loadouts) ? loadouts : [];
+    for (let i = 0; i < list.length; i++) {
+      const slot = list[i];
+      if (!slot) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'arsenal-slot-btn';
+
+      const main = document.createElement('div');
+      main.className = 'arsenal-slot-main';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'arsenal-slot-name';
+      nameEl.textContent = `${i + 1}. ${String(slot.title || slot.weaponName || 'CUSTOM').toUpperCase()}`;
+      const metaEl = document.createElement('div');
+      metaEl.className = 'arsenal-slot-meta';
+      metaEl.textContent = String(slot.subtitle || '').toUpperCase();
+      main.appendChild(nameEl);
+      main.appendChild(metaEl);
+
+      const tag = document.createElement('span');
+      tag.className = 'arsenal-slot-tag';
+      tag.textContent = String(slot.tag || 'CLAIM').toUpperCase();
+
+      btn.appendChild(main);
+      btn.appendChild(tag);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const bid = this._openArsenalBoxId;
+        this.hideArsenalModal();
+        if (this._callbacks.onArsenalSelect) {
+          this._callbacks.onArsenalSelect(bid, i);
+        }
+      });
+      this.arsenalItemsEl.appendChild(btn);
+    }
+
+    this.arsenalPanelEl.classList.remove('hidden');
+  }
+
+  hideArsenalModal() {
+    this._openArsenalBoxId = null;
+    if (this.arsenalPanelEl) this.arsenalPanelEl.classList.add('hidden');
+  }
+
+  isArsenalModalOpen() {
+    return Boolean(this.arsenalPanelEl && !this.arsenalPanelEl.classList.contains('hidden'));
+  }
+
+  showTacticalMap() {
+    if (!this.tacmapModalEl) return;
+    this.hideArsenalModal();
+    this.hideDeathBox();
+    this.tacmapModalEl.classList.remove('hidden');
+  }
+
+  hideTacticalMap() {
+    if (this.tacmapModalEl) this.tacmapModalEl.classList.add('hidden');
+  }
+
+  toggleTacticalMap() {
+    if (this.isTacticalMapOpen()) {
+      this.hideTacticalMap();
+      return false;
+    }
+    this.showTacticalMap();
+    return true;
+  }
+
+  isTacticalMapOpen() {
+    return Boolean(this.tacmapModalEl && !this.tacmapModalEl.classList.contains('hidden'));
+  }
+
+  updateTacticalMap(playerState, bots, colliders, bounds, brZoneState = null, mapMeta = null) {
+    if (!this.isTacticalMapOpen() || !this.tacmapCtx || !this.tacmapCanvas) return;
+
+    const ctx = this.tacmapCtx;
+    const w = this.tacmapCanvas.width;
+    const h = this.tacmapCanvas.height;
+    const pad = 26;
+    const drawW = w - pad * 2;
+    const drawH = h - pad * 2;
+
+    const b = bounds || { minX: -480, maxX: 480, minZ: -480, maxZ: 480 };
+    const spanX = Math.max(1, b.maxX - b.minX);
+    const spanZ = Math.max(1, b.maxZ - b.minZ);
+    const scaleX = drawW / spanX;
+    const scaleY = drawH / spanZ;
+    const toX = (wx) => pad + ((wx - b.minX) / spanX) * drawW;
+    const toY = (wz) => pad + ((wz - b.minZ) / spanZ) * drawH;
+
+    // 1. Background + Biome shading
+    ctx.fillStyle = '#07131d';
+    ctx.fillRect(0, 0, w, h);
+
+    if (mapMeta && mapMeta.biomeSplitZ) {
+      const snowY = clamp(toY(mapMeta.biomeSplitZ.snow ?? -155), pad, pad + drawH);
+      const southY = clamp(toY(mapMeta.biomeSplitZ.south ?? 165), pad, pad + drawH);
+      ctx.fillStyle = '#253c4e';
+      ctx.fillRect(pad, pad, drawW, Math.max(0, snowY - pad));
+      ctx.fillStyle = '#142a1e';
+      ctx.fillRect(pad, snowY, drawW, Math.max(0, southY - snowY));
+      ctx.fillStyle = '#332819';
+      ctx.fillRect(pad, southY, drawW, Math.max(0, pad + drawH - southY));
+    }
+
+    // 2. 8×8 Tactical Grid (A–H columns, 1–8 rows — 1KM per square)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.font = 'bold 11px "Courier New", monospace';
+    ctx.fillStyle = '#94a3b8';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const cols = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    for (let i = 0; i <= 8; i++) {
+      const gx = pad + (drawW * i) / 8;
+      const gy = pad + (drawH * i) / 8;
+      ctx.beginPath();
+      ctx.moveTo(gx, pad);
+      ctx.lineTo(gx, pad + drawH);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(pad, gy);
+      ctx.lineTo(pad + drawW, gy);
+      ctx.stroke();
+      if (i < 8) {
+        ctx.fillText(cols[i], pad + (drawW * (i + 0.5)) / 8, 12);
+        ctx.fillText(String(i + 1), 12, pad + (drawH * (i + 0.5)) / 8);
+      }
+    }
+
+    // 3. Water & Roads
+    if (mapMeta && Array.isArray(mapMeta.waterRects)) {
+      for (const wr of mapMeta.waterRects) {
+        if (!wr) continue;
+        ctx.fillStyle = 'rgba(22, 165, 224, 0.55)';
+        ctx.fillRect(toX(wr.minX), toY(wr.minZ), Math.max(3, (wr.maxX - wr.minX) * scaleX), Math.max(3, (wr.maxZ - wr.minZ) * scaleY));
+      }
+    }
+
+    // Red Out-of-Bounds Perimeter Line
+    ctx.strokeStyle = '#ff3b30';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(pad, pad, drawW, drawH);
+
+    // 4. Zone Rings + Dotted Safe-Zone Path
+    const pulseOn = (Math.floor(performance.now() / 160) % 2) === 0;
+    if (brZoneState) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(pad, pad, drawW, drawH);
+      ctx.clip();
+
+      if (brZoneState.currentCenter && Number.isFinite(brZoneState.currentRadius)) {
+        const cx = toX(brZoneState.currentCenter.x);
+        const cy = toY(brZoneState.currentCenter.z);
+        const rx = Math.max(2, brZoneState.currentRadius * scaleX);
+        const ry = Math.max(2, brZoneState.currentRadius * scaleY);
+        ctx.fillStyle = 'rgba(20, 128, 255, 0.22)';
+        ctx.beginPath();
+        ctx.rect(pad, pad, drawW, drawH);
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill('evenodd');
+        ctx.strokeStyle = '#38e8ff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (brZoneState.nextCenter && Number.isFinite(brZoneState.nextRadius) && brZoneState.nextRadius > 1) {
+        const ncx = toX(brZoneState.nextCenter.x);
+        const ncy = toY(brZoneState.nextCenter.z);
+        const nrx = Math.max(2, brZoneState.nextRadius * scaleX);
+        const nry = Math.max(2, brZoneState.nextRadius * scaleY);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.ellipse(ncx, ncy, nrx, nry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Authentic CODM Dotted White Safe-Zone Shortest Path from player when outside Next Zone
+        if (playerState) {
+          const px = playerState.x ?? playerState.position?.x ?? 0;
+          const pz = playerState.z ?? playerState.position?.z ?? 0;
+          const dx = px - brZoneState.nextCenter.x;
+          const dz = pz - brZoneState.nextCenter.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > brZoneState.nextRadius + 2) {
+            const edgeX = brZoneState.nextCenter.x + (dx / dist) * brZoneState.nextRadius;
+            const edgeZ = brZoneState.nextCenter.z + (dz / dist) * brZoneState.nextRadius;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(toX(px), toY(pz));
+            ctx.lineTo(toX(edgeX), toY(edgeZ));
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+      }
+
+      // Airdrops & Pink Arsenal Drops
+      if (Array.isArray(brZoneState.lootItems)) {
+        for (const item of brZoneState.lootItems) {
+          if (!item || !item.isAirdrop) continue;
+          const lx = toX(item.x);
+          const ly = toY(item.z);
+          if (item.isArsenal) {
+            ctx.fillStyle = item.claimedByLocal ? '#9d174d' : (pulseOn ? '#f472b6' : '#ec4899');
+            ctx.beginPath();
+            ctx.moveTo(lx, ly - 8);
+            ctx.lineTo(lx + 8, ly);
+            ctx.lineTo(lx, ly + 8);
+            ctx.lineTo(lx - 8, ly);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = pulseOn ? '#ffd447' : '#ff3e49';
+            ctx.fillRect(lx - 6, ly - 6, 12, 12);
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(lx - 6, ly - 6, 12, 12);
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    // 5. Interactives (Ziplines, Terminals, ATVs, Choppers)
+    if (mapMeta && mapMeta.interactives) {
+      const inter = mapMeta.interactives;
+      if (Array.isArray(inter.ziplines)) {
+        ctx.strokeStyle = 'rgba(56, 226, 255, 0.72)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        for (const z of inter.ziplines) {
+          ctx.beginPath();
+          ctx.moveTo(toX(z.x1), toY(z.z1));
+          ctx.lineTo(toX(z.x2), toY(z.z2));
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+      if (Array.isArray(inter.terminals)) {
+        for (const term of inter.terminals) {
+          const tx = toX(term.x);
+          const ty = toY(term.z);
+          ctx.fillStyle = term.used ? '#64748b' : '#c084fc';
+          ctx.beginPath();
+          ctx.moveTo(tx, ty - 5);
+          ctx.lineTo(tx + 5, ty);
+          ctx.lineTo(tx, ty + 5);
+          ctx.lineTo(tx - 5, ty);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      if (Array.isArray(inter.vehicles)) {
+        for (const v of inter.vehicles) {
+          const vx = toX(v.x);
+          const vy = toY(v.z);
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(vx - 5, vy - 4, 10, 8);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(vx - 4, vy - 3, 8, 6);
+        }
+      }
+      if (Array.isArray(inter.choppers)) {
+        for (const ch of inter.choppers) {
+          const hx = toX(ch.x);
+          const hy = toY(ch.z);
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(hx - 7, hy);
+          ctx.lineTo(hx + 7, hy);
+          ctx.moveTo(hx, hy - 7);
+          ctx.lineTo(hx, hy + 7);
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(hx - 2, hy - 2, 4, 4);
+        }
+      }
+    }
+
+    // 6. All 12 POI Labels
+    if (mapMeta && Array.isArray(mapMeta.pois)) {
+      ctx.font = 'bold 11px "Courier New", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const poi of mapMeta.pois) {
+        if (!poi?.name) continue;
+        const px = clamp(toX(poi.x), pad + 36, w - pad - 36);
+        const py = clamp(toY(poi.z), pad + 14, h - pad - 14);
+        ctx.fillStyle = 'rgba(0,0,0,0.9)';
+        ctx.fillText(String(poi.name).toUpperCase(), px + 1, py + 1);
+        ctx.fillStyle = '#fde68a';
+        ctx.fillText(String(poi.name).toUpperCase(), px, py);
+      }
+    }
+
+    // 7. Player Marker
+    if (playerState) {
+      const px = playerState.x ?? playerState.position?.x ?? 0;
+      const pz = playerState.z ?? playerState.position?.z ?? 0;
+      const yaw = playerState.yaw ?? 0;
+      const mx = toX(px);
+      const my = toY(pz);
+      const heading = Math.atan2(-Math.cos(yaw), -Math.sin(yaw));
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate(heading);
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(10, 0);
+      ctx.lineTo(-6, -6);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -3833,7 +4327,7 @@ export class HUDController {
 
     if (this.dropAltValEl) this.dropAltValEl.textContent = `${alt}m`;
     if (this.dropAltFillEl) {
-      this.dropAltFillEl.style.height = `${clamp((alt / 75) * 100, 0, 100).toFixed(1)}%`;
+      this.dropAltFillEl.style.height = `${clamp((alt / 120) * 100, 0, 100).toFixed(1)}%`;
     }
 
     if (phase === 'plane') {
@@ -3914,11 +4408,14 @@ export class HUDController {
         'rarity-rare',
         'rarity-epic',
         'rarity-legendary',
+        'rarity-arsenal',
       );
       this.lootPromptEl.classList.add(`rarity-${rarity}`);
     }
     if (this.lootPromptTextEl) {
-      if (nearbyLoot.type === 'deathbox') {
+      if (nearbyLoot.type === 'arsenal') {
+        this.lootPromptTextEl.textContent = 'OPEN ARSENAL LOADOUT DROP';
+      } else if (nearbyLoot.type === 'deathbox') {
         const countSuffix = Number.isFinite(nearbyLoot.contentsCount)
           ? ` (${nearbyLoot.contentsCount} ${nearbyLoot.contentsCount === 1 ? 'ITEM' : 'ITEMS'})`
           : '';
@@ -4205,30 +4702,59 @@ export class HUDController {
         ctx.stroke();
       }
 
-      // Dashed white next safe-zone circle
-      if (brZoneState.nextCenter && Number.isFinite(brZoneState.nextRadius)) {
+      // Dashed white next safe-zone circle + CODM Dotted Safe-Zone Line
+      if (brZoneState.nextCenter && Number.isFinite(brZoneState.nextRadius) && brZoneState.nextRadius > 1) {
         const ncx = toMapX(brZoneState.nextCenter.x);
         const ncy = toMapY(brZoneState.nextCenter.z);
         const nrx = Math.max(1, brZoneState.nextRadius * scaleX);
         const nry = Math.max(1, brZoneState.nextRadius * scaleY);
 
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
         ctx.lineWidth = 1;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.ellipse(ncx, ncy, nrx, nry, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
+
+        if (playerState) {
+          const pwx = playerState.x ?? playerState.position?.x ?? 0;
+          const pwz = playerState.z ?? playerState.position?.z ?? 0;
+          const ddx = pwx - brZoneState.nextCenter.x;
+          const ddz = pwz - brZoneState.nextCenter.z;
+          const dLen = Math.hypot(ddx, ddz);
+          if (dLen > brZoneState.nextRadius + 2) {
+            const ex = brZoneState.nextCenter.x + (ddx / dLen) * brZoneState.nextRadius;
+            const ez = brZoneState.nextCenter.z + (ddz / dLen) * brZoneState.nextRadius;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([2, 2]);
+            ctx.beginPath();
+            ctx.moveTo(toMapX(pwx), toMapY(pwz));
+            ctx.lineTo(toMapX(ex), toMapY(ez));
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
       }
 
-      // Loot & pulsing gold airdrop markers
+      // Loot, pulsing gold supply airdrops & glowing pink Arsenal Loadout Drops
       if (Array.isArray(brZoneState.lootItems)) {
         for (let i = 0; i < brZoneState.lootItems.length; i++) {
           const item = brZoneState.lootItems[i];
           if (!item) continue;
           const lx = Math.round(toMapX(item.x));
           const ly = Math.round(toMapY(item.z));
-          if (item.isAirdrop) {
+          if (item.isArsenal) {
+            ctx.fillStyle = item.claimedByLocal ? '#9d174d' : (pulseOn ? '#f472b6' : '#ec4899');
+            ctx.beginPath();
+            ctx.moveTo(lx, ly - 4);
+            ctx.lineTo(lx + 4, ly);
+            ctx.lineTo(lx, ly + 4);
+            ctx.lineTo(lx - 4, ly);
+            ctx.closePath();
+            ctx.fill();
+          } else if (item.isAirdrop) {
             ctx.fillStyle = pulseOn ? '#ffd447' : '#ff3e49';
             ctx.fillRect(lx - 3, ly - 3, 7, 7);
             ctx.fillStyle = '#000000';
@@ -4399,6 +4925,25 @@ export class HUDController {
           ctx.fillRect(vx - 3, vy - 2, 6, 4);
           ctx.fillStyle = '#facc15';
           ctx.fillRect(vx - 2, vy - 1, 4, 2);
+        }
+      }
+
+      if (Array.isArray(inter.choppers)) {
+        for (let i = 0; i < inter.choppers.length; i++) {
+          const ch = inter.choppers[i];
+          if (!ch) continue;
+          const hx = Math.round(toMapX(ch.x));
+          const hy = Math.round(toMapY(ch.z));
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(hx - 4, hy);
+          ctx.lineTo(hx + 4, hy);
+          ctx.moveTo(hx, hy - 4);
+          ctx.lineTo(hx, hy + 4);
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(hx - 1, hy - 1, 2, 2);
         }
       }
 
