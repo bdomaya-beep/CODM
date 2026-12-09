@@ -7,23 +7,30 @@
       "passwordHash": "a1833838db95caebdaa904505cce360b:1e189e8fbfa27df19303176d779609db2baa05b6980b41498ac26ee807ff60561a062be9e6604c762e5d435e545ff6e1ac558fa7abfe72d7b81553b5438e745a",
       "createdAt": 1796796663711,
       "profile": {
-        "xp": 340,
-        "level": 1,
-        "credits": 1380,
-        "kills": 2,
+        "xp": 770,
+        "level": 4,
+        "credits": 1590,
+        "kills": 6,
         "deaths": 0,
-        "wins": 1,
-        "matches": 1,
-        "charId": "ghost",
-        "classId": "assault",
-        "primaryId": "ar",
-        "secondaryId": "pistol",
-        "camoId": "default",
-        "opticId": "reddot"
+        "wins": 2,
+        "matches": 2,
+        "charId": "spectre",
+        "classId": "rusher",
+        "primaryId": "smg",
+        "secondaryId": "shotgun",
+        "camoId": "crimson",
+        "opticId": "holo"
       },
       "friends": [],
       "incomingRequests": [],
-      "outgoingRequests": []
+      "outgoingRequests": [],
+      "missions": {
+        "dateKey": "2026-12-09",
+        "kills": 4,
+        "headshots": 1,
+        "wins": 1,
+        "claimed": []
+      }
     },
     "100002": {
       "uid": "100002",
@@ -31,9 +38,9 @@
       "passwordHash": "17cc7167a5a1e681ad142b6cfaab1a96:9804eb42d21aea630008acab66cf2bde674a9368a4354167480e26add83ef9e04c210f23c059750555d0c9e1ceb29139dcd087b6d03bff996f541745c3f1ed8e",
       "createdAt": 1796796746054,
       "profile": {
-        "xp": 330,
-        "level": 1,
-        "credits": 1350,
+        "xp": 465,
+        "level": 3,
+        "credits": 1395,
         "kills": 0,
         "deaths": 2,
         "wins": 0,
@@ -47,7 +54,14 @@
       },
       "friends": [],
       "incomingRequests": [],
-      "outgoingRequests": []
+      "outgoingRequests": [],
+      "missions": {
+        "dateKey": "2026-12-09",
+        "kills": 3,
+        "headshots": 2,
+        "wins": 0,
+        "claimed": []
+      }
     }
   }
 }
