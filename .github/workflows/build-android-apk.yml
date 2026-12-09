@@ -1,0 +1,79 @@
+name: Build Android Debug APK (Pixel CODM)
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Optional default multiplayer server URL (e.g. https://your-app.onrender.com)'
+        required: false
+        default: ''
+        type: string
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'web/**'
+      - 'mobile-apk/**'
+      - '.github/workflows/build-android-apk.yml'
+
+jobs:
+  build-apk:
+    name: Build PixelCODM-debug.apk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Capacitor dependencies
+        working-directory: mobile-apk
+        run: npm install
+
+      - name: Stage client web assets into mobile-apk/www
+        working-directory: mobile-apk
+        env:
+          CODM_SERVER_URL: ${{ inputs.server_url || '' }}
+        run: node sync-web.js
+
+      - name: Add Android platform
+        working-directory: mobile-apk
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Apply landscape & WebGL manifest patches
+        working-directory: mobile-apk
+        run: node android-patches/apply-landscape.js
+
+      - name: Sync Capacitor Android project
+        working-directory: mobile-apk
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: mobile-apk/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Prepare PixelCODM-debug.apk artifact
+        run: cp mobile-apk/android/app/build/outputs/apk/debug/app-debug.apk mobile-apk/PixelCODM-debug.apk
+
+      - name: Upload PixelCODM-debug.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: PixelCODM-debug
+          path: mobile-apk/PixelCODM-debug.apk
+          if-no-files-found: error

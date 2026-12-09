@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: mini-codm-pixel-ops
+    runtime: node
+    rootDir: .
+    buildCommand: ""
+    startCommand: node serve.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+    disk:
+      name: mini-codm-data
+      mountPath: /var/data
+      sizeGB: 1

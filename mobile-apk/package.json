@@ -1,0 +1,20 @@
+{
+  "name": "mini-codm-mobile-apk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Capacitor 7 native Android APK wrapper for MINI-CODM // PIXEL OPS",
+  "scripts": {
+    "sync:web": "node sync-web.js",
+    "cap:add": "npx cap add android && node android-patches/apply-landscape.js",
+    "cap:sync": "node sync-web.js && npx cap sync android",
+    "build:apk": "node sync-web.js && npx cap sync android && cd android && gradlew assembleDebug",
+    "build:apk:unix": "node sync-web.js && npx cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}
