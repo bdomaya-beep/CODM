@@ -1,0 +1,13 @@
+{
+  "name": "mini-codm-pixel-ops",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mini-CODM Pixel Ops — Cross-Platform 3D Pixel FPS (MP & Isolated BR) with Persistent Accounts, Friends & WebSocket Multiplayer",
+  "main": "web/serve.js",
+  "scripts": {
+    "start": "node web/serve.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

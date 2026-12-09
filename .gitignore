@@ -1,0 +1,8 @@
+node_modules/
+mobile-apk/node_modules/
+mobile-apk/android/
+web/data/sessions.json
+web/data/*.tmp
+*.log
+.DS_Store
+Thumbs.db
