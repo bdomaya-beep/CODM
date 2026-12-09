@@ -46,6 +46,7 @@ export class NetClient {
     this._reconnectTimer = null;
     this._reconnectDelay = 1500;
     this._intentionallyClosed = false;
+    this._staticOnlyHost = false;
 
     this._handlers = {
       onStatus: null,
@@ -140,6 +141,7 @@ export class NetClient {
     const normalized = normalizeServerUrl(url);
     this._customServerUrl = normalized;
     this._writeStorage(SERVER_URL_KEY, normalized || null);
+    this._staticOnlyHost = false;
 
     // Tear down existing socket cleanly before reconnecting to the new server
     if (this._reconnectTimer) {
@@ -300,9 +302,30 @@ export class NetClient {
    */
   async fetchServerInfo() {
     const res = await this._apiRequest('/api/server-info');
+    if (res.status === 404) {
+      // Static-only host (e.g., Vercel without CODM_SERVER_URL configured yet): stay cleanly offline
+      this._staticOnlyHost = true;
+      if (this._reconnectTimer) {
+        clearTimeout(this._reconnectTimer);
+        this._reconnectTimer = null;
+      }
+      if (this._ws) {
+        const oldWs = this._ws;
+        this._ws = null;
+        try {
+          oldWs.close();
+        } catch (_) {
+          // ignore
+        }
+      }
+      this._connected = false;
+      this._emitStatus();
+      return { lanUrls: [], port: null, rooms: [] };
+    }
     if (!res.ok || !res.data) {
       return { lanUrls: [], port: null, rooms: [] };
     }
+    this._staticOnlyHost = false;
     const lanUrls = Array.isArray(res.data.lanUrls) ? res.data.lanUrls : [];
     this._lanUrl = lanUrls[0] || '';
     this._emitStatus();
@@ -524,7 +547,7 @@ export class NetClient {
   // --- WebSocket Connection & Relay ---
 
   connect() {
-    if (typeof WebSocket === 'undefined') {
+    if (typeof WebSocket === 'undefined' || this._staticOnlyHost) {
       return;
     }
 
@@ -610,7 +633,7 @@ export class NetClient {
   }
 
   _scheduleReconnect() {
-    if (this._reconnectTimer || this._intentionallyClosed) return;
+    if (this._reconnectTimer || this._intentionallyClosed || this._staticOnlyHost) return;
     const delay = this._reconnectDelay;
     this._reconnectDelay = Math.min(8000, Math.round(this._reconnectDelay * 1.5));
     this._reconnectTimer = setTimeout(() => {

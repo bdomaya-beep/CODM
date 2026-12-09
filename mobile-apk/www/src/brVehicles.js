@@ -18,39 +18,215 @@ const HARDPOINT_COLORS = {
 };
 
 const ATV_SPAWN_SPECS = [
-  { id: 'atv_farm',   name: 'TACTICAL ATV',  x: -44, z: 14,  yaw: -0.6,  color: 0x4b5d3b },
-  { id: 'atv_bus',    name: 'DESERT JEEP',   x: 10,  z: 54,  yaw: 0.2,   color: 0xa6895b },
-  { id: 'atv_launch', name: 'RECON ATV',     x: 38,  z: -56, yaw: 2.35,  color: 0x3b5266 },
+  { id: 'atv_farm',     name: 'TACTICAL ATV',  x: -236, z: 62,   yaw: -0.6,  color: 0x4b5d3b },
+  { id: 'atv_bus',      name: 'DESERT JEEP',   x: 18,   z: 252,  yaw: 0.2,   color: 0xa6895b },
+  { id: 'atv_launch',   name: 'RECON ATV',     x: 210,  z: -252, yaw: 2.35,  color: 0x3b5266 },
+  { id: 'atv_ski',      name: 'ALPINE ATV',    x: -242, z: -264, yaw: -2.2,  color: 0x64748b },
+  { id: 'atv_standoff', name: 'PATROL JEEP',   x: -28,  z: 128,  yaw: 0.45,  color: 0x5c6b48 },
+];
+
+const FALLBACK_HELIPADS = [
+  { id: 'heli_launch', name: 'LAUNCH CHOPPER', x: 204, z: -262 },
+  { id: 'heli_bm',     name: 'MARKET CHOPPER', x: 24,  z: -118 },
+  { id: 'heli_docks',  name: 'DOCKS CHOPPER',  x: 252, z: 264  },
 ];
 
 const ZIPLINE_SPECS = [
   {
-    id: 'zip_crash_farm',
-    nameA: 'CRASH HILL', xA: -56, zA: 58,
-    nameB: 'FARM',       xB: -54, zB: 24,
-  },
-  {
-    id: 'zip_launch_bm',
-    nameA: 'LAUNCH BASE',  xA: 44, zA: -64,
-    nameB: 'BLACK MARKET', xB: 14, zB: -36,
-  },
-  {
-    id: 'zip_docks_fr',
-    nameA: 'DOCKS',        xA: 62, zA: 58,
-    nameB: 'FIRING RANGE', xB: 58, zB: 24,
+    id: 'zip_ski_san',
+    nameA: 'SKI TOWN',     xA: -268, zA: -268,
+    nameB: 'SANITARIUM',   xB: -302, zB: -142,
   },
   {
     id: 'zip_ski_bm',
-    nameA: 'SKI TOWN',     xA: -56, zA: -62,
-    nameB: 'BLACK MARKET', xB: -14, zB: -36,
+    nameA: 'SKI TOWN',     xA: -238, zA: -278,
+    nameB: 'BLACK MARKET', xB: -28,  zB: -146,
+  },
+  {
+    id: 'zip_launch_pipe',
+    nameA: 'LAUNCH BASE',  xA: 222,  zA: -262,
+    nameB: 'PIPELINE',     xB: 292,  zB: -142,
+  },
+  {
+    id: 'zip_crash_farm',
+    nameA: 'CRASH HILL',   xA: -252, zA: 246,
+    nameB: 'FARM',         xB: -258, zB: 86,
+  },
+  {
+    id: 'zip_docks_fr',
+    nameA: 'DOCKS',        xA: 274,  zA: 258,
+    nameB: 'FIRING RANGE', xB: 260,  zB: 86,
+  },
+  {
+    id: 'zip_bm_standoff',
+    nameA: 'BLACK MARKET', xA: 18,   zA: -108,
+    nameB: 'STANDOFF',     xB: 16,   zB: 118,
   },
 ];
 
 const TERMINAL_SPECS = [
-  { id: 'term_bm',     name: 'BLACK MARKET CHIP', x: -8, z: -32 },
-  { id: 'term_launch', name: 'LAUNCH BASE CHIP',  x: 54, z: -66 },
-  { id: 'term_bus',    name: 'BUS STATION CHIP',  x: -8, z: 64  },
+  { id: 'term_bm',     name: 'BLACK MARKET CHIP', x: -16,  z: -124 },
+  { id: 'term_launch', name: 'LAUNCH BASE CHIP',  x: 242,  z: -280 },
+  { id: 'term_bus',    name: 'BUS STATION CHIP',  x: -14,  z: 272  },
+  { id: 'term_ski',    name: 'SKI TOWN CHIP',     x: -256, z: -286 },
+  { id: 'term_docks',  name: 'DOCKS CHIP',        x: 264,  z: 282  },
 ];
+
+/**
+ * Builds a sleek CODM voxel Tactical Snowboard mesh to attach beneath the player's feet.
+ */
+export function createSnowboardMesh() {
+  const group = new THREE.Group();
+  group.name = 'CODMSnowboard';
+
+  const deckMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+  const trimMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+  const accentMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+  const bindMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+
+  // Main deck + glowing cyan carve rails
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 1.44), deckMat);
+  deck.position.y = 0.04;
+  group.add(deck);
+
+  const railL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 1.46), trimMat);
+  railL.position.set(-0.21, 0.045, 0);
+  const railR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 1.46), trimMat);
+  railR.position.set(0.21, 0.045, 0);
+  group.add(railL, railR);
+
+  // Curved nose (-Z) & tail (+Z)
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.055, 0.28), accentMat);
+  nose.position.set(0, 0.09, -0.82);
+  nose.rotation.x = 0.34;
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.055, 0.24), accentMat);
+  tail.position.set(0, 0.08, 0.80);
+  tail.rotation.x = -0.28;
+  group.add(nose, tail);
+
+  // Center gold stripe & twin boot bindings
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.068, 1.3), accentMat);
+  stripe.position.y = 0.046;
+  group.add(stripe);
+
+  const bindGeo = new THREE.BoxGeometry(0.26, 0.08, 0.16);
+  const bindF = new THREE.Mesh(bindGeo, bindMat);
+  bindF.position.set(0, 0.09, -0.26);
+  bindF.rotation.y = 0.25;
+  const bindB = new THREE.Mesh(bindGeo, bindMat);
+  bindB.position.set(0, 0.09, 0.28);
+  bindB.rotation.y = -0.15;
+  group.add(bindF, bindB);
+
+  return group;
+}
+
+/**
+ * Authentic CODM Snowboard terrain/biome/slope physics with trick jumps and snow downhill boost.
+ */
+export function updateSnowboardPhysics(
+  boardState,
+  playerPos,
+  dt,
+  {
+    forwardInput = 0,
+    strafeInput = 0,
+    yaw = 0,
+    jumpPressed = false,
+    getGroundHeight = () => 0,
+    biomeSplitZ = { snow: -155, south: 165 },
+  } = {}
+) {
+  const fwdX = -Math.sin(yaw);
+  const fwdZ = -Math.cos(yaw);
+  const rightX = Math.cos(yaw);
+  const rightZ = -Math.sin(yaw);
+
+  const groundY = getGroundHeight(playerPos.x, playerPos.z);
+  const aheadY = getGroundHeight(playerPos.x + fwdX * 2.4, playerPos.z + fwdZ * 2.4);
+  const slope = (aheadY - groundY) / 2.4; // negative = downhill, positive = uphill
+  const isSnow = playerPos.z < (biomeSplitZ?.snow ?? -155);
+
+  // Target speed based on CODM snowboard rules: fastest on Snow & downhill, slower uphill
+  let baseSpeed = isSnow ? 24.5 : 18.5;
+  if (slope < -0.025) {
+    baseSpeed += Math.min(12.5, Math.abs(slope) * 48);
+  } else if (slope > 0.03) {
+    baseSpeed = Math.max(9.5, baseSpeed - slope * 32);
+  }
+
+  let targetSpeed = baseSpeed * 0.62; // natural coasting glide
+  if (forwardInput > 0.1) {
+    targetSpeed = baseSpeed;
+  } else if (forwardInput < -0.1) {
+    targetSpeed = Math.max(0, boardState.speed - 28 * dt);
+  }
+
+  if (boardState.boostTimer > 0) {
+    boardState.boostTimer = Math.max(0, boardState.boostTimer - dt);
+    targetSpeed += 5.5;
+  }
+
+  const accelRate = forwardInput < -0.1 ? 10.0 : (slope < -0.025 ? 5.5 : 4.2);
+  boardState.speed = THREE.MathUtils.lerp(boardState.speed, targetSpeed, Math.min(1, dt * accelRate));
+  boardState.speed = THREE.MathUtils.clamp(boardState.speed, 0, isSnow ? 37.0 : 31.0);
+
+  // Vertical jump + 360° air spin trick
+  let justLandedTrick = false;
+  if (boardState.grounded && jumpPressed) {
+    boardState.velY = 9.8;
+    boardState.grounded = false;
+    boardState.trickActive = true;
+    boardState.trickSpin = 0;
+  }
+
+  if (!boardState.grounded) {
+    boardState.velY -= 21.0 * dt;
+    playerPos.y += boardState.velY * dt;
+    if (boardState.trickActive) {
+      boardState.trickSpin = Math.min(Math.PI * 2, boardState.trickSpin + dt * 9.5);
+    }
+    if (playerPos.y <= groundY) {
+      playerPos.y = groundY;
+      boardState.velY = 0;
+      boardState.grounded = true;
+      if (boardState.trickActive && boardState.trickSpin >= Math.PI * 1.45) {
+        boardState.boostTimer = 1.6;
+        justLandedTrick = true;
+      }
+      boardState.trickActive = false;
+      boardState.trickSpin = 0;
+    }
+  } else {
+    playerPos.y = groundY;
+    boardState.trickSpin = 0;
+  }
+
+  const carveSpeed = Math.max(5.5, boardState.speed * 0.42);
+  const vx = fwdX * boardState.speed + rightX * strafeInput * carveSpeed;
+  const vz = fwdZ * boardState.speed + rightZ * strafeInput * carveSpeed;
+
+  const targetRoll = THREE.MathUtils.clamp(-strafeInput * 0.34, -0.36, 0.36);
+  const targetPitch = boardState.grounded
+    ? THREE.MathUtils.clamp(Math.atan2(aheadY - groundY, 2.4), -0.45, 0.45)
+    : THREE.MathUtils.clamp(boardState.velY * 0.04, -0.35, 0.35);
+
+  boardState.roll = THREE.MathUtils.lerp(boardState.roll || 0, targetRoll, Math.min(1, dt * 10));
+  boardState.pitch = THREE.MathUtils.lerp(boardState.pitch || 0, targetPitch, Math.min(1, dt * 10));
+
+  return {
+    vx,
+    vz,
+    speed: Math.hypot(vx, vz),
+    isSnow,
+    slope,
+    grounded: boardState.grounded,
+    pitch: boardState.pitch,
+    roll: boardState.roll,
+    trickSpin: boardState.trickSpin,
+    justLandedTrick,
+  };
+}
 
 export class WorldInteractives {
   constructor(scene, arena, soundFX = null) {
@@ -65,6 +241,8 @@ export class WorldInteractives {
     this.vehicles = [];
     this.ziplines = [];
     this.terminals = [];
+    this.flares = [];
+    this._flareGeo = new THREE.BoxGeometry(0.32, 0.32, 0.32);
 
     this.hardpointActive = false;
     this.hardpointGroup = null;
@@ -127,7 +305,7 @@ export class WorldInteractives {
     const disposedMats = new Set();
     this.rootGroup.traverse((obj) => {
       if (obj.isMesh) {
-        if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+        if (obj.geometry && obj.geometry !== this._flareGeo && !disposedGeos.has(obj.geometry)) {
           disposedGeos.add(obj.geometry);
           obj.geometry.dispose();
         }
@@ -150,6 +328,7 @@ export class WorldInteractives {
     this.vehicles = [];
     this.ziplines = [];
     this.terminals = [];
+    this.flares = [];
 
     this.hardpointActive = false;
     this.hardpointGroup = null;
@@ -161,13 +340,14 @@ export class WorldInteractives {
   }
 
   // ---------------------------------------------------------------------------
-  // A. Battle Royale Interactives (3 ATVs, 4 Ziplines, 3 Purple Chip Terminals)
+  // A. Battle Royale Interactives (ATVs, Flyable Choppers, Ziplines, Terminals)
   // ---------------------------------------------------------------------------
   initBR(arena) {
     this.clearAll();
     if (arena) this.arena = arena;
 
     this._spawnVehicles();
+    this._spawnChoppers();
     this._spawnZiplines();
     this._spawnTerminals();
   }
@@ -268,12 +448,15 @@ export class WorldInteractives {
       this.rootGroup.add(group);
 
       this.vehicles.push({
+        kind: 'atv',
         id: spec.id,
         name: spec.name,
         pos: new THREE.Vector3(vx, vy, vz),
         yaw: spec.yaw,
         pitch: 0,
+        roll: 0,
         speed: 0,
+        altitude: 0,
         occupied: false,
         group,
         wheels,
@@ -284,22 +467,295 @@ export class WorldInteractives {
     }
   }
 
-  getNearbyVehicle(pos, maxDist = 3.6) {
+  _spawnChoppers() {
+    const pads = Array.isArray(this.arena?.helipads) && this.arena.helipads.length > 0
+      ? this.arena.helipads
+      : FALLBACK_HELIPADS;
+
+    const hullMat = new THREE.MeshLambertMaterial({ color: 0x3b4d3e });
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x1e242b });
+    const stripeMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
+    const glassMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78 });
+    const rotorMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+    const tipMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const lightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+    for (const pad of pads) {
+      const cx = pad.x;
+      const cz = pad.z;
+      const cy = this._getGroundY(cx, cz);
+
+      const group = new THREE.Group();
+      group.name = `Chopper_${pad.id}`;
+      group.rotation.order = 'YXZ';
+      group.position.set(cx, cy, cz);
+
+      // Landing skids + struts
+      const skidGeo = new THREE.BoxGeometry(0.22, 0.16, 4.4);
+      const strutGeo = new THREE.BoxGeometry(0.14, 0.65, 0.14);
+      for (const sx of [-1.25, 1.25]) {
+        const skid = new THREE.Mesh(skidGeo, darkMat);
+        skid.position.set(sx, 0.10, 0.1);
+        group.add(skid);
+        for (const sz of [-1.1, 1.1]) {
+          const strut = new THREE.Mesh(strutGeo, darkMat);
+          strut.position.set(sx * 0.85, 0.45, sz);
+          strut.rotation.z = sx > 0 ? 0.22 : -0.22;
+          group.add(strut);
+        }
+      }
+
+      // Main armored fuselage (faces -Z forward)
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.65, 4.4), hullMat);
+      body.position.set(0, 1.55, 0.2);
+      group.add(body);
+
+      // Tactical amber accent stripe
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.28, 0.24, 3.8), stripeMat);
+      stripe.position.set(0, 1.28, 0.2);
+      group.add(stripe);
+
+      // Forward nose & tinted cyan cockpit canopy
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.15, 1.55), hullMat);
+      nose.position.set(0, 1.22, -2.6);
+      group.add(nose);
+
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.85, 1.45), glassMat);
+      canopy.position.set(0, 1.88, -2.15);
+      canopy.rotation.x = 0.24;
+      group.add(canopy);
+
+      // Twin searchlights under nose
+      const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.12), lightMat);
+      hlL.position.set(-0.62, 0.86, -3.38);
+      const hlR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.12), lightMat);
+      hlR.position.set(0.62, 0.86, -3.38);
+      group.add(hlL, hlR);
+
+      // Top turbine housing + mast
+      const turbine = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.58, 2.3), darkMat);
+      turbine.position.set(0, 2.62, 0.45);
+      group.add(turbine);
+
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.72, 8), darkMat);
+      mast.position.set(0, 3.18, 0.15);
+      group.add(mast);
+
+      // Spinning 4-blade Main Rotor (7.2m span)
+      const mainRotor = new THREE.Group();
+      mainRotor.position.set(0, 3.52, 0.15);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.22, 8), stripeMat);
+      mainRotor.add(hub);
+      const bladeA = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.07, 0.32), rotorMat);
+      const bladeB = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, 7.2), rotorMat);
+      const tipA1 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.34), tipMat);
+      tipA1.position.x = 3.45;
+      const tipA2 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.34), tipMat);
+      tipA2.position.x = -3.45;
+      const tipB1 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.42), tipMat);
+      tipB1.position.z = 3.45;
+      const tipB2 = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.42), tipMat);
+      tipB2.position.z = -3.45;
+      mainRotor.add(bladeA, bladeB, tipA1, tipA2, tipB1, tipB2);
+      group.add(mainRotor);
+
+      // Tail boom (+Z back) + fin + spinning Tail Rotor
+      const boom = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.62, 4.4), hullMat);
+      boom.position.set(0, 1.88, 4.4);
+      group.add(boom);
+
+      const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.7, 0.95), hullMat);
+      tailFin.position.set(0, 2.55, 6.35);
+      group.add(tailFin);
+
+      const tailStrobeMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+      const tailStrobe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), tailStrobeMat);
+      tailStrobe.position.set(0, 3.46, 6.45);
+      group.add(tailStrobe);
+
+      const tailRotor = new THREE.Group();
+      tailRotor.position.set(0.28, 2.52, 6.45);
+      tailRotor.add(new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.45, 0.16), rotorMat));
+      tailRotor.add(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 1.45), rotorMat));
+      group.add(tailRotor);
+
+      this.rootGroup.add(group);
+
+      this.vehicles.push({
+        kind: 'chopper',
+        id: pad.id,
+        name: pad.name || 'CODM CHOPPER',
+        pos: new THREE.Vector3(cx, cy, cz),
+        yaw: 0,
+        pitch: 0,
+        roll: 0,
+        speed: 0,
+        vertVel: 0,
+        altitude: 0,
+        rotorSpin: 0,
+        flareCooldown: 0,
+        occupied: false,
+        group,
+        mainRotor,
+        tailRotor,
+        tailStrobeMat,
+      });
+    }
+  }
+
+  /**
+   * Fires glowing countermeasure flares behind an active CODM Chopper.
+   */
+  triggerChopperFlares(chopper) {
+    if (!chopper || chopper.kind !== 'chopper' || chopper.flareCooldown > 0) return false;
+    chopper.flareCooldown = 8.0;
+
+    const fwdX = -Math.sin(chopper.yaw);
+    const fwdZ = -Math.cos(chopper.yaw);
+    const rightX = Math.cos(chopper.yaw);
+    const rightZ = -Math.sin(chopper.yaw);
+
+    for (let i = 0; i < 8; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? 0xfef08a : 0xff6b22,
+        transparent: true,
+        opacity: 1.0,
+      });
+      const mesh = new THREE.Mesh(this._flareGeo, mat);
+      mesh.position.set(
+        chopper.pos.x - fwdX * 1.4 + rightX * side * 1.35,
+        chopper.pos.y + 1.0,
+        chopper.pos.z - fwdZ * 1.4 + rightZ * side * 1.35
+      );
+      this.rootGroup.add(mesh);
+
+      this.flares.push({
+        mesh,
+        mat,
+        vel: new THREE.Vector3(
+          -fwdX * (6 + Math.random() * 6) + rightX * side * (5 + Math.random() * 5),
+          -2.5 - Math.random() * 3.0,
+          -fwdZ * (6 + Math.random() * 6) + rightZ * side * (5 + Math.random() * 5)
+        ),
+        life: 2.2 + Math.random() * 0.7,
+        maxLife: 2.9,
+      });
+    }
+    return true;
+  }
+
+  getNearbyVehicle(pos, maxDist = 4.6) {
     if (!pos) return null;
     let best = null;
     let bestDistSq = maxDist * maxDist;
 
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
+      const limit = v.kind === 'chopper' ? maxDist : Math.min(maxDist, 3.6);
       const dx = v.pos.x - pos.x;
       const dz = v.pos.z - pos.z;
+      const dy = Math.abs(v.pos.y - pos.y);
+      if (dy > 4.5) continue;
       const dSq = dx * dx + dz * dz;
-      if (dSq < bestDistSq) {
+      if (dSq < limit * limit && dSq < bestDistSq) {
         bestDistSq = dSq;
         best = v;
       }
     }
     return best;
+  }
+
+  /**
+   * Advances flyable CODM Chopper physics (vertical ascend/descend, pitch-to-accelerate up to 52 m/s, banking yaw).
+   */
+  updateChopperFlight(
+    chopper,
+    dt,
+    { throttle = 0, steer = 0, ascend = false, descend = false, getGroundHeight = null, bounds = null } = {}
+  ) {
+    if (!chopper || chopper.kind !== 'chopper') return null;
+
+    const groundFn = typeof getGroundHeight === 'function'
+      ? getGroundHeight
+      : (typeof this.arena?.getGroundHeight === 'function' ? this.arena.getGroundHeight : () => 0);
+    const activeBounds = bounds || this.arena?.bounds || { minX: -480, maxX: 480, minZ: -480, maxZ: 480 };
+
+    const groundY = groundFn(chopper.pos.x, chopper.pos.z);
+    const maxAltY = Math.min(140, groundY + 125);
+
+    // Ramp main rotor up rapidly while piloted
+    chopper.rotorSpin = THREE.MathUtils.lerp(chopper.rotorSpin, 24.0, Math.min(1, dt * 4.5));
+
+    // Vertical climb / descend / hover (pressing W on the ground gives gentle auto-liftoff for smooth UX!)
+    let targetVert = 0;
+    if (ascend) targetVert = 20.0;
+    else if (descend) targetVert = -18.0;
+    else if (throttle > 0.2 && chopper.pos.y < groundY + 2.2) targetVert = 6.5;
+
+    chopper.vertVel = THREE.MathUtils.lerp(chopper.vertVel, targetVert, Math.min(1, dt * 5.0));
+    chopper.pos.y = THREE.MathUtils.clamp(chopper.pos.y + chopper.vertVel * dt, groundY, maxAltY);
+    const altitude = Math.max(0, chopper.pos.y - groundY);
+    chopper.altitude = altitude;
+    const grounded = altitude <= 0.18;
+
+    // Horizontal flight & yaw steering
+    const targetSpeed = grounded && !ascend
+      ? 0
+      : (throttle > 0.05 ? throttle * 52.0 : (throttle < -0.05 ? throttle * 18.0 : 0));
+    chopper.speed = THREE.MathUtils.lerp(chopper.speed, targetSpeed, Math.min(1, dt * 2.4));
+
+    if (Math.abs(steer) > 0.02) {
+      const yawRate = grounded ? 1.15 : 2.1;
+      chopper.yaw -= steer * yawRate * dt;
+    }
+
+    const fwdX = -Math.sin(chopper.yaw);
+    const fwdZ = -Math.cos(chopper.yaw);
+    chopper.pos.x = THREE.MathUtils.clamp(
+      chopper.pos.x + fwdX * chopper.speed * dt,
+      activeBounds.minX + 6,
+      activeBounds.maxX - 6
+    );
+    chopper.pos.z = THREE.MathUtils.clamp(
+      chopper.pos.z + fwdZ * chopper.speed * dt,
+      activeBounds.minZ + 6,
+      activeBounds.maxZ - 6
+    );
+
+    // Ensure terrain clearance after horizontal step (mountain slopes!)
+    const newGroundY = groundFn(chopper.pos.x, chopper.pos.z);
+    if (chopper.pos.y < newGroundY) {
+      chopper.pos.y = newGroundY;
+      chopper.vertVel = Math.max(0, chopper.vertVel);
+    }
+    chopper.altitude = Math.max(0, chopper.pos.y - newGroundY);
+
+    // Pitch & bank roll visual polish (nose pitches DOWN when accelerating forward)
+    const targetPitch = grounded ? 0 : THREE.MathUtils.clamp(-chopper.speed * 0.0052, -0.28, 0.16);
+    const targetRoll = grounded ? 0 : THREE.MathUtils.clamp(-steer * 0.34, -0.36, 0.36);
+    chopper.pitch = THREE.MathUtils.lerp(chopper.pitch, targetPitch, Math.min(1, dt * 6.0));
+    chopper.roll = THREE.MathUtils.lerp(chopper.roll, targetRoll, Math.min(1, dt * 6.5));
+
+    chopper.group.position.copy(chopper.pos);
+    chopper.group.rotation.y = chopper.yaw;
+    chopper.group.rotation.x = chopper.pitch;
+    chopper.group.rotation.z = chopper.roll;
+
+    const driverSeatPos = new THREE.Vector3(
+      chopper.pos.x + fwdX * 0.9,
+      chopper.pos.y + 1.45,
+      chopper.pos.z + fwdZ * 0.9
+    );
+
+    return {
+      pos: chopper.pos.clone(),
+      yaw: chopper.yaw,
+      speed: Math.abs(chopper.speed),
+      altitude: chopper.altitude,
+      grounded: chopper.altitude <= 0.25,
+      driverSeatPos,
+    };
   }
 
   /**
@@ -715,7 +1171,8 @@ export class WorldInteractives {
 
   getMinimapMarkers() {
     return {
-      vehicles: this.vehicles.map((v) => ({ x: v.pos.x, z: v.pos.z })),
+      vehicles: this.vehicles.filter((v) => v.kind !== 'chopper').map((v) => ({ x: v.pos.x, z: v.pos.z })),
+      choppers: this.vehicles.filter((v) => v.kind === 'chopper').map((v) => ({ x: v.pos.x, z: v.pos.z })),
       terminals: this.terminals.map((t) => ({ x: t.pos.x, z: t.pos.z, used: t.used })),
       ziplines: this.ziplines.map((z) => ({
         x1: z.endA.x,
@@ -735,11 +1192,59 @@ export class WorldInteractives {
   }
 
   /**
-   * Animates spinning purple terminal chips, pulsing Hardpoint beacon, and vehicle idle headlight shimmer.
+   * Animates spinning chopper rotors, unmanned chopper auto-landing, countermeasure flares, purple terminal chips, and Hardpoint beacon.
    */
   update(dt) {
     if (dt <= 0) return;
     this._clock += dt;
+
+    // Update Choppers (rotors, cooldowns, strobe, gentle auto-land after mid-air bailout)
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (v.kind !== 'chopper') continue;
+      if (v.flareCooldown > 0) v.flareCooldown = Math.max(0, v.flareCooldown - dt);
+
+      if (!v.occupied) {
+        const gy = this._getGroundY(v.pos.x, v.pos.z);
+        if (v.pos.y > gy + 0.05) {
+          v.pos.y = Math.max(gy, v.pos.y - 12.0 * dt);
+          v.speed *= Math.max(0, 1 - dt * 2.2);
+          v.pitch = THREE.MathUtils.lerp(v.pitch, 0, Math.min(1, dt * 4));
+          v.roll = THREE.MathUtils.lerp(v.roll, 0, Math.min(1, dt * 4));
+          v.rotorSpin = Math.max(5.0, v.rotorSpin * (1 - dt * 0.4));
+          v.group.position.copy(v.pos);
+          v.group.rotation.x = v.pitch;
+          v.group.rotation.z = v.roll;
+        } else {
+          v.rotorSpin = Math.max(0, v.rotorSpin - dt * 8.0);
+        }
+        v.altitude = Math.max(0, v.pos.y - gy);
+      }
+
+      if (v.rotorSpin > 0.05) {
+        if (v.mainRotor) v.mainRotor.rotation.y += v.rotorSpin * dt;
+        if (v.tailRotor) v.tailRotor.rotation.x += v.rotorSpin * 1.4 * dt;
+      }
+      if (v.tailStrobeMat) {
+        const blink = Math.sin(this._clock * (v.occupied ? 10 : 3)) > 0;
+        v.tailStrobeMat.color.setHex(blink ? 0xff3b30 : 0x450a0a);
+      }
+    }
+
+    // Update countermeasure flare particles
+    for (let i = this.flares.length - 1; i >= 0; i--) {
+      const f = this.flares[i];
+      f.life -= dt;
+      if (f.life <= 0) {
+        this.rootGroup.remove(f.mesh);
+        f.mat.dispose();
+        this.flares.splice(i, 1);
+      } else {
+        f.vel.y -= 6.5 * dt;
+        f.mesh.position.addScaledVector(f.vel, dt);
+        f.mat.opacity = Math.max(0, f.life / f.maxLife);
+      }
+    }
 
     for (let i = 0; i < this.terminals.length; i++) {
       const t = this.terminals[i];

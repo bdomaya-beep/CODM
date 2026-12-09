@@ -568,8 +568,8 @@ export class BotManager {
     let attempts = 0;
     while (out.length < count && attempts < 240) {
       attempts++;
-      const x = -22 + Math.random() * 44;
-      const z = -2 + Math.random() * 24;
+      const x = -28 + Math.random() * 56;
+      const z = 40 + Math.random() * 36;
       if (!this._isWarmupPointClear(x, z)) continue;
       let tooClose = false;
       for (let j = 0; j < out.length; j++) {
@@ -584,8 +584,8 @@ export class BotManager {
     }
     while (out.length < count) {
       const ang = (out.length / count) * Math.PI * 2;
-      const rx = Math.cos(ang) * 14;
-      const rz = 10 + Math.sin(ang) * 9;
+      const rx = Math.cos(ang) * 16;
+      const rz = 58 + Math.sin(ang) * 12;
       out.push({ x: rx, y: this._groundY(rx, rz), z: rz, yaw: ang + Math.PI });
     }
     return out;
@@ -1606,12 +1606,12 @@ export class BotManager {
         moveZ += bot.nudgeDirZ;
       }
 
-      // Keep bots lively inside BR Pre-Match Warmup staging area (x in [-24..24], z in [-4..24])
+      // Keep bots lively inside BR Pre-Match Warmup staging valley (x in [-30..30], z in [38..78])
       if (this.warmupMode && this.mode === 'br') {
-        if (bot.pos.x < -22) moveX += 1.2;
-        else if (bot.pos.x > 22) moveX -= 1.2;
-        if (bot.pos.z < -2) moveZ += 1.2;
-        else if (bot.pos.z > 22) moveZ -= 1.2;
+        if (bot.pos.x < -28) moveX += 1.2;
+        else if (bot.pos.x > 28) moveX -= 1.2;
+        if (bot.pos.z < 40) moveZ += 1.2;
+        else if (bot.pos.z > 76) moveZ -= 1.2;
       }
 
       const moveLen = Math.hypot(moveX, moveZ);

@@ -9,11 +9,22 @@ const ZONE_PHASE_RATIOS = [
   { waitDur: 14, shrinkDur: 16, radiusRatio: 0.05, damagePerSec: 22 },
 ];
 
+// Authentic CODM Battle Royale 6-phase Safe Zone schedule (starts with 1-minute / 60s countdown)
+const CODM_ISOLATED_PHASES = [
+  { waitDur: 60, shrinkDur: 45, radiusRatio: 0.62, damagePerSec: 1.5 },
+  { waitDur: 45, shrinkDur: 35, radiusRatio: 0.40, damagePerSec: 3.0 },
+  { waitDur: 35, shrinkDur: 30, radiusRatio: 0.24, damagePerSec: 6.0 },
+  { waitDur: 25, shrinkDur: 25, radiusRatio: 0.13, damagePerSec: 11.0 },
+  { waitDur: 20, shrinkDur: 20, radiusRatio: 0.05, damagePerSec: 18.0 },
+  { waitDur: 15, shrinkDur: 15, radiusRatio: 0.00, damagePerSec: 30.0 },
+];
+
 const RARITY_COLORS = {
   common: 0x3be860,
   rare: 0x33aaff,
   epic: 0xb84dff,
   legendary: 0xffcc22,
+  arsenal: 0xec4899,
 };
 
 const RARITY_HEX_CSS = {
@@ -21,6 +32,7 @@ const RARITY_HEX_CSS = {
   rare: '#33aaff',
   epic: '#c084fc',
   legendary: '#facc15',
+  arsenal: '#f472b6',
 };
 
 const AMMO_BY_WEAPON = {
@@ -247,6 +259,7 @@ export class BRModeManager {
 
     this.stormMesh = null;
     this.stormRing = null;
+    this.nextZoneRing = null;
     this.stormTexture = null;
 
     // C-130 Cargo Plane state
@@ -310,9 +323,9 @@ export class BRModeManager {
     this._deathLatchGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
     this._deathBeamGeo = new THREE.CylinderGeometry(0.18, 0.34, 8.0, 8, 1, true);
 
-    this._airdropBodyGeo = new THREE.BoxGeometry(1.26, 1.06, 1.26);
-    this._airdropStripeGeo = new THREE.BoxGeometry(1.3, 0.22, 1.3);
-    this._airdropBeamGeo = new THREE.CylinderGeometry(0.32, 0.6, 36, 10, 1, true);
+    this._airdropBodyGeo = new THREE.BoxGeometry(1.36, 1.14, 1.36);
+    this._airdropStripeGeo = new THREE.BoxGeometry(1.42, 0.24, 1.42);
+    this._airdropBeamGeo = new THREE.CylinderGeometry(0.38, 0.72, 72, 10, 1, true);
     this._chuteCanopyGeo = new THREE.BoxGeometry(2.8, 0.3, 2.8);
     this._chuteFlapGeo = new THREE.BoxGeometry(2.8, 0.48, 0.22);
     this._cordGeo = new THREE.BoxGeometry(0.05, 2.4, 0.05);
@@ -378,14 +391,16 @@ export class BRModeManager {
     this.halfSpan = Math.max(spanX, spanZ) * 0.5;
 
     const compact = this.halfSpan < 45;
-    this.phases = ZONE_PHASE_RATIOS.map((p) => ({
+    const is8kmIsolated = this.halfSpan >= 200;
+    const phaseTemplate = is8kmIsolated ? CODM_ISOLATED_PHASES : ZONE_PHASE_RATIOS;
+    this.phases = phaseTemplate.map((p) => ({
       waitDur: compact ? 16 : p.waitDur,
       shrinkDur: compact ? 18 : p.shrinkDur,
       targetRadius: p.radiusRatio * this.halfSpan,
       damagePerSec: p.damagePerSec,
     }));
 
-    const jitter = Math.min(4.0, this.halfSpan * 0.04);
+    const jitter = Math.min(8.0, this.halfSpan * 0.04);
     this.currentCenter.set((Math.random() - 0.5) * jitter, 0, (Math.random() - 0.5) * jitter);
     this.currentRadius = this.halfSpan * 1.28;
     this.phaseIndex = 0;
@@ -393,8 +408,8 @@ export class BRModeManager {
     this.phaseTimer = this.phases[0].waitDur;
 
     this.nextRadius = this.phases[0].targetRadius;
-    const maxOffX = Math.min(spanX * 0.28, this.halfSpan * 0.45);
-    const maxOffZ = Math.min(spanZ * 0.28, this.halfSpan * 0.45);
+    const maxOffX = Math.min(spanX * 0.28, this.halfSpan * 0.42);
+    const maxOffZ = Math.min(spanZ * 0.28, this.halfSpan * 0.42);
     this.nextCenter.set(
       (Math.random() * 2 - 1) * maxOffX,
       0,
@@ -405,10 +420,17 @@ export class BRModeManager {
     this._buildCargoPlane();
     this._spawnInitialLoot();
 
-    this.airdropSchedule = [
-      { triggerTime: 40, spawned: false },
-      { triggerTime: 90, spawned: false },
-    ];
+    this.airdropSchedule = is8kmIsolated
+      ? [
+          { triggerTime: 45,  kind: 'arsenal', spawned: false },
+          { triggerTime: 100, kind: 'supply',  spawned: false },
+          { triggerTime: 165, kind: 'arsenal', spawned: false },
+          { triggerTime: 235, kind: 'supply',  spawned: false },
+        ]
+      : [
+          { triggerTime: 35, kind: 'arsenal', spawned: false },
+          { triggerTime: 85, kind: 'supply',  spawned: false },
+        ];
   }
 
   /**
@@ -462,6 +484,7 @@ export class BRModeManager {
 
     if (this.stormMesh && this.stormMesh.geometry) this.stormMesh.geometry.dispose();
     if (this.stormRing && this.stormRing.geometry) this.stormRing.geometry.dispose();
+    if (this.nextZoneRing && this.nextZoneRing.geometry) this.nextZoneRing.geometry.dispose();
     if (this.stormTexture) {
       this.stormTexture.dispose();
       this.stormTexture = null;
@@ -469,44 +492,64 @@ export class BRModeManager {
 
     this.stormMesh = null;
     this.stormRing = null;
+    this.nextZoneRing = null;
   }
 
   _buildStormVisuals() {
     this.stormTexture = createStormTexture();
 
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 36, 44, 1, true);
+    const isBig = this.halfSpan >= 200;
+    const wallHeight = isBig ? 160 : 48;
+    const cylGeo = new THREE.CylinderGeometry(1, 1, wallHeight, 56, 1, true);
     const cylMat = new THREE.MeshBasicMaterial({
       map: this.stormTexture,
       color: 0x26c6ff,
       transparent: true,
-      opacity: 0.4,
+      opacity: 0.42,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       fog: false,
     });
     this.stormMesh = new THREE.Mesh(cylGeo, cylMat);
-    this.stormMesh.position.set(this.currentCenter.x, 16, this.currentCenter.z);
+    this.stormMesh.position.set(this.currentCenter.x, wallHeight * 0.44, this.currentCenter.z);
     this.stormMesh.scale.set(this.currentRadius, 1, this.currentRadius);
     this.stormMesh.renderOrder = 4;
     this.rootGroup.add(this.stormMesh);
 
-    const ringGeo = new THREE.RingGeometry(0.988, 1.0, 48);
+    const ringGeo = new THREE.RingGeometry(0.992, 1.0, 56);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0x5ce6ff,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       fog: false,
     });
     this.stormRing = new THREE.Mesh(ringGeo, ringMat);
-    this.stormRing.position.set(this.currentCenter.x, 0.14, this.currentCenter.z);
+    this.stormRing.position.set(this.currentCenter.x, 0.22, this.currentCenter.z);
     this.stormRing.scale.set(this.currentRadius, 1, this.currentRadius);
     this.stormRing.renderOrder = 5;
     this.rootGroup.add(this.stormRing);
+
+    // CODM White Next Safe Zone ground ring (visible from C-130, Chopper, and high peaks)
+    const nextGeo = new THREE.RingGeometry(0.994, 1.0, 56);
+    nextGeo.rotateX(-Math.PI / 2);
+    const nextMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
+    });
+    this.nextZoneRing = new THREE.Mesh(nextGeo, nextMat);
+    this.nextZoneRing.position.set(this.nextCenter.x, 0.35, this.nextCenter.z);
+    this.nextZoneRing.scale.set(Math.max(0.5, this.nextRadius), 1, Math.max(0.5, this.nextRadius));
+    this.nextZoneRing.renderOrder = 5;
+    this.rootGroup.add(this.nextZoneRing);
   }
 
   _buildCargoPlane() {
@@ -579,20 +622,22 @@ export class BRModeManager {
     strobeR.position.set(8.6, 0.95, -0.8);
     plane.add(strobeR);
 
+    const isBig = this.halfSpan >= 200;
+    const cruiseAlt = isBig ? 116 : 72;
     const ang = Math.random() * Math.PI * 2;
-    const edgeR = this.halfSpan * 1.04;
+    const edgeR = this.halfSpan * 1.02;
     const perpX = -Math.sin(ang);
     const perpZ = Math.cos(ang);
-    const latOffset = (Math.random() - 0.5) * this.halfSpan * 0.34;
+    const latOffset = (Math.random() - 0.5) * this.halfSpan * 0.30;
 
     this.planeStart.set(
       Math.cos(ang) * edgeR + perpX * latOffset,
-      72,
+      cruiseAlt,
       Math.sin(ang) * edgeR + perpZ * latOffset
     );
     this.planeEnd.set(
       -Math.cos(ang) * edgeR + perpX * latOffset,
-      72,
+      cruiseAlt,
       -Math.sin(ang) * edgeR + perpZ * latOffset
     );
 
@@ -601,9 +646,10 @@ export class BRModeManager {
     this.planeYaw = Math.atan2(-fdx, -fdz);
     this.planePos.copy(this.planeStart);
     this.planeProgress = 0;
-    this.planeDuration = 22.0;
+    this.planeDuration = isBig ? 32.0 : 22.0;
     this.planeActive = true;
 
+    if (isBig) plane.scale.setScalar(1.4);
     plane.position.copy(this.planePos);
     plane.rotation.y = this.planeYaw;
     this.planeGroup = plane;
@@ -654,8 +700,8 @@ export class BRModeManager {
 
   _buildLootSchedule(targetCount) {
     const list = [];
-    // Guarantee 2 rare Self-Revive Kits on Pixel Isolated (1 on smaller maps)
-    const selfReviveCount = targetCount >= 30 ? 2 : 1;
+    // Guarantee rare Self-Revive Kits (3 on 8km Isolated, 2 on mid map, 1 on compact)
+    const selfReviveCount = targetCount >= 80 ? 3 : (targetCount >= 30 ? 2 : 1);
     for (let s = 0; s < selfReviveCount && list.length < targetCount; s++) {
       list.push({
         type: 'self_revive',
@@ -678,29 +724,40 @@ export class BRModeManager {
   }
 
   _spawnInitialLoot() {
+    const is8km = this.halfSpan >= 200;
     const isIsolated = this.halfSpan >= 80;
-    const targetCount = isIsolated ? 64 : (this.halfSpan > 45 ? 32 : 16);
+    const targetCount = is8km ? 140 : (isIsolated ? 64 : (this.halfSpan > 45 ? 32 : 16));
     const lootDefs = this._buildLootSchedule(targetCount);
 
-    let anchors = [];
+    let indoorAnchors = [];
+    let outdoorAnchors = [];
     if (Array.isArray(this.arena?.lootAnchors) && this.arena.lootAnchors.length > 0) {
-      anchors = this.arena.lootAnchors.map((a) => ({ x: a.x, z: a.z }));
+      for (const a of this.arena.lootAnchors) {
+        if (a.isIndoor) indoorAnchors.push({ x: a.x, z: a.z });
+        else outdoorAnchors.push({ x: a.x, z: a.z });
+      }
     } else if (this.halfSpan > 45) {
       const pois = this.arena?.pois || [];
       const offsets = [[0, 7], [7, 0], [-7, 0], [0, -7], [9, 9], [-9, -9]];
       for (const poi of pois) {
-        for (const [ox, oz] of offsets) anchors.push({ x: poi.x + ox, z: poi.z + oz });
+        for (const [ox, oz] of offsets) outdoorAnchors.push({ x: poi.x + ox, z: poi.z + oz });
       }
     } else {
-      anchors = COMPACT_LOOT_CANDIDATES.slice();
+      outdoorAnchors = COMPACT_LOOT_CANDIDATES.slice();
     }
 
-    for (let i = anchors.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const tmp = anchors[i];
-      anchors[i] = anchors[j];
-      anchors[j] = tmp;
-    }
+    const shuffle = (arr) => {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = tmp;
+      }
+    };
+    shuffle(indoorAnchors);
+    shuffle(outdoorAnchors);
+    // Prioritize indoor house anchors first so every enterable house is packed with guns, mods & scopes!
+    const anchors = [...indoorAnchors, ...outdoorAnchors];
 
     const chosen = [];
     const minSpaceSq = (isIsolated ? 2.8 : 2.4) ** 2;
@@ -1443,19 +1500,36 @@ export class BRModeManager {
     return false;
   }
 
-  _spawnAirdrop() {
+  /**
+   * Marks a Pink CODM Arsenal Loadout Airdrop as claimed by the local player (1 claim per box).
+   */
+  markArsenalClaimed(lootId) {
+    for (let i = 0; i < this.lootItems.length; i++) {
+      const item = this.lootItems[i];
+      if (item.isArsenal && String(item.id) === String(lootId)) {
+        item.claimedByLocal = true;
+        if (item.beam) item.beam.visible = false;
+        if (item.labelSprite) item.labelSprite.visible = false;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _spawnAirdrop(kind = 'supply') {
+    const isArsenal = kind === 'arsenal';
     let ax = this.nextCenter.x;
     let az = this.nextCenter.z;
-    const searchRad = Math.max(4.0, Math.min(this.nextRadius * 0.65, this.halfSpan * 0.32));
+    const searchRad = Math.max(6.0, Math.min(this.nextRadius * 0.62, this.halfSpan * 0.30));
 
-    if (!this._isPositionClear(ax, az, 1.35)) {
+    if (!this._isPositionClear(ax, az, 1.5)) {
       let found = false;
-      for (let attempt = 0; attempt < 80; attempt++) {
+      for (let attempt = 0; attempt < 90; attempt++) {
         const ang = Math.random() * Math.PI * 2;
         const r = Math.random() * searchRad;
         const cx = this.nextCenter.x + Math.cos(ang) * r;
         const cz = this.nextCenter.z + Math.sin(ang) * r;
-        if (this._isPositionClear(cx, cz, 1.35)) {
+        if (this._isPositionClear(cx, cz, 1.5)) {
           ax = cx;
           az = cz;
           found = true;
@@ -1478,7 +1552,7 @@ export class BRModeManager {
     }
 
     const groundY = this._getGroundY(ax, az);
-    const startY = groundY + 46;
+    const startY = groundY + (this.halfSpan >= 200 ? 78 : 46);
 
     const group = new THREE.Group();
     group.position.set(ax, startY, az);
@@ -1486,14 +1560,22 @@ export class BRModeManager {
     const cratePivot = new THREE.Group();
     const body = new THREE.Mesh(
       this._airdropBodyGeo,
-      new THREE.MeshLambertMaterial({ color: 0xc92a2a, emissive: 0x551111, emissiveIntensity: 0.25 })
+      new THREE.MeshLambertMaterial(
+        isArsenal
+          ? { color: 0xdb2777, emissive: 0x831843, emissiveIntensity: 0.42 }
+          : { color: 0xc92a2a, emissive: 0x551111, emissiveIntensity: 0.25 }
+      )
     );
-    body.position.y = 0.53;
+    body.position.y = 0.57;
     const stripe = new THREE.Mesh(
       this._airdropStripeGeo,
-      new THREE.MeshLambertMaterial({ color: 0xffcc22, emissive: 0xffaa00, emissiveIntensity: 0.38 })
+      new THREE.MeshLambertMaterial(
+        isArsenal
+          ? { color: 0xf9a8d4, emissive: 0xf472b6, emissiveIntensity: 0.65 }
+          : { color: 0xffcc22, emissive: 0xffaa00, emissiveIntensity: 0.38 }
+      )
     );
-    stripe.position.y = 0.53;
+    stripe.position.y = 0.57;
     cratePivot.add(body, stripe);
     group.add(cratePivot);
 
@@ -1505,7 +1587,7 @@ export class BRModeManager {
     canopyTop.position.y = 3.4;
     chuteGroup.add(canopyTop);
 
-    const flapMat = new THREE.MeshLambertMaterial({ color: 0xff3b30 });
+    const flapMat = new THREE.MeshLambertMaterial({ color: isArsenal ? 0xec4899 : 0xff3b30 });
     const flapF = new THREE.Mesh(this._chuteFlapGeo, flapMat);
     flapF.position.set(0, 3.12, 1.32);
     const flapB = new THREE.Mesh(this._chuteFlapGeo, flapMat);
@@ -1521,20 +1603,26 @@ export class BRModeManager {
     group.add(chuteGroup);
 
     const beamMat = new THREE.MeshBasicMaterial({
-      color: 0xffb722,
+      color: isArsenal ? 0xf472b6 : 0xffb722,
       transparent: true,
-      opacity: 0.42,
+      opacity: isArsenal ? 0.5 : 0.42,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       fog: false,
     });
     const beam = new THREE.Mesh(this._airdropBeamGeo, beamMat);
-    beam.position.y = 18;
+    beam.position.y = 36;
     beam.visible = false;
     group.add(beam);
 
-    const labelSprite = this._createFloatingLabelSprite('SUPPLY AIRDROP', 'legendary', 1.65, true, false);
+    const labelSprite = this._createFloatingLabelSprite(
+      isArsenal ? 'ARSENAL LOADOUT DROP' : 'SUPPLY AIRDROP',
+      isArsenal ? 'arsenal' : 'legendary',
+      1.75,
+      true,
+      false
+    );
     group.add(labelSprite);
 
     this.rootGroup.add(group);
@@ -1544,16 +1632,18 @@ export class BRModeManager {
 
     this.lootItems.push({
       id: this.nextLootId++,
-      type: 'airdrop',
-      weaponId: dropWeapon,
-      ammoType: dropWeapon === 'sniper' ? 'sniper' : 'heavy',
+      type: isArsenal ? 'arsenal' : 'airdrop',
+      weaponId: isArsenal ? null : dropWeapon,
+      ammoType: isArsenal ? null : (dropWeapon === 'sniper' ? 'sniper' : 'heavy'),
       modId: randomMod.modId,
       opticId: 'x4',
       amount: 3,
-      rarity: 'legendary',
-      label: 'AIRDROP (SNIPER/LMG + KINETIC + MOD)',
+      rarity: isArsenal ? 'arsenal' : 'legendary',
+      label: isArsenal ? 'ARSENAL LOADOUT DROP' : 'AIRDROP (SNIPER/LMG + KINETIC + MOD)',
       autoLoot: false,
       isAirdrop: true,
+      isArsenal,
+      claimedByLocal: false,
       isDeathBox: false,
       ownerName: null,
       contents: null,
@@ -1571,8 +1661,10 @@ export class BRModeManager {
       labelSprite,
     });
 
-    this.airdropBanner = 'SUPPLY AIRDROP INCOMING!';
-    this.airdropBannerTimer = 3.5;
+    this.airdropBanner = isArsenal
+      ? 'ARSENAL LOADOUT DROP INCOMING!'
+      : 'SUPPLY AIRDROP INCOMING!';
+    this.airdropBannerTimer = 4.2;
   }
 
   _pickNextCenter(targetRadius) {
@@ -1588,7 +1680,7 @@ export class BRModeManager {
 
   _getCurrentDamagePerSec() {
     if (!this.active) return 0;
-    if (this.phaseState === 'final') return 26;
+    if (this.phaseState === 'final') return this.halfSpan >= 200 ? 32 : 26;
     const idx = Math.min(this.phaseIndex, this.phases.length - 1);
     return this.phases[idx].damagePerSec;
   }
@@ -1719,30 +1811,37 @@ export class BRModeManager {
     }
 
     if (this.stormMesh) {
-      this.stormMesh.position.set(this.currentCenter.x, 16, this.currentCenter.z);
-      this.stormMesh.scale.set(this.currentRadius, 1, this.currentRadius);
+      const wallY = this.halfSpan >= 200 ? 70 : 21;
+      this.stormMesh.position.set(this.currentCenter.x, wallY, this.currentCenter.z);
+      this.stormMesh.scale.set(Math.max(0.1, this.currentRadius), 1, Math.max(0.1, this.currentRadius));
     }
     if (this.stormRing) {
-      this.stormRing.position.set(this.currentCenter.x, 0.14, this.currentCenter.z);
-      this.stormRing.scale.set(this.currentRadius, 1, this.currentRadius);
+      this.stormRing.position.set(this.currentCenter.x, 0.22, this.currentCenter.z);
+      this.stormRing.scale.set(Math.max(0.1, this.currentRadius), 1, Math.max(0.1, this.currentRadius));
+    }
+    if (this.nextZoneRing) {
+      this.nextZoneRing.visible = this.phaseState !== 'final' && this.nextRadius > 1.0;
+      this.nextZoneRing.position.set(this.nextCenter.x, 0.35, this.nextCenter.z);
+      this.nextZoneRing.scale.set(Math.max(0.5, this.nextRadius), 1, Math.max(0.5, this.nextRadius));
     }
     if (this.stormTexture) {
       this.stormTexture.offset.y = (this.stormTexture.offset.y - dt * 0.25) % 1;
     }
 
-    // 3. Scheduled Supply Airdrops (t = 40s, 90s)
+    // 3. Scheduled Supply & Pink Arsenal Loadout Airdrops
     for (let i = 0; i < this.airdropSchedule.length; i++) {
       const drop = this.airdropSchedule[i];
       if (!drop.spawned && this.elapsedTime >= drop.triggerTime) {
         drop.spawned = true;
-        this._spawnAirdrop();
+        this._spawnAirdrop(drop.kind || 'supply');
       }
     }
 
-    // 4. Animate loot, toggle proximity floating labels (<= 12m), and find closest manual loot (<= 2.8m)
+    // 4. Animate loot, toggle proximity floating labels, and find closest manual loot
     let nearbyLoot = null;
-    let bestDistSq = 2.8 * 2.8;
-    const labelDistSq = 12.0 * 12.0;
+    let bestDistSq = 3.6 * 3.6;
+    const labelDistSq = 14.0 * 14.0;
+    const dropFallSpeed = this.halfSpan >= 200 ? 6.8 : 5.2;
 
     for (let i = 0; i < this.lootItems.length; i++) {
       const item = this.lootItems[i];
@@ -1750,7 +1849,7 @@ export class BRModeManager {
 
       if (item.isAirdrop) {
         if (item.falling) {
-          item.y = Math.max(item.groundY, item.y - 5.2 * dt);
+          item.y = Math.max(item.groundY, item.y - dropFallSpeed * dt);
           item.group.position.y = item.y;
           item.group.rotation.z = Math.sin(this.elapsedTime * 2.2) * 0.08;
           if (item.y <= item.groundY + 0.01) {
@@ -1759,10 +1858,10 @@ export class BRModeManager {
             item.group.position.y = item.groundY;
             item.group.rotation.z = 0;
             if (item.chuteGroup) item.chuteGroup.visible = false;
-            if (item.beam) item.beam.visible = true;
+            if (item.beam && !item.claimedByLocal) item.beam.visible = true;
           }
-        } else if (item.beam) {
-          item.beam.material.opacity = 0.28 + 0.16 * Math.sin(this.elapsedTime * 5.0);
+        } else if (item.beam && item.beam.visible) {
+          item.beam.material.opacity = (item.isArsenal ? 0.34 : 0.28) + 0.16 * Math.sin(this.elapsedTime * 5.0);
         }
       } else if (item.isDeathBox) {
         if (item.beam) {
@@ -1779,10 +1878,11 @@ export class BRModeManager {
         const dSq = dx * dx + dz * dz;
 
         if (item.labelSprite) {
-          item.labelSprite.visible = dSq <= labelDistSq;
+          item.labelSprite.visible = !item.claimedByLocal && dSq <= labelDistSq;
         }
 
-        if (!item.autoLoot && dSq < bestDistSq) {
+        const maxInteractSq = item.isAirdrop ? (3.6 * 3.6) : (2.8 * 2.8);
+        if (!item.autoLoot && !item.claimedByLocal && dSq <= maxInteractSq && dSq < bestDistSq) {
           let contentsCount = 1;
           let displayLabel = item.label;
           if (item.isDeathBox && Array.isArray(item.contents)) {
@@ -1796,6 +1896,7 @@ export class BRModeManager {
             label: displayLabel,
             rarity: item.rarity,
             type: item.type,
+            isArsenal: Boolean(item.isArsenal),
             weaponId: item.weaponId,
             opticId: item.opticId,
             modId: item.modId,
@@ -1864,7 +1965,15 @@ export class BRModeManager {
   }
 
   /**
-   * Returns zone, active loot, death boxes, airdrops, and C-130 plane state for minimap & bots.
+   * Returns true if outside the red CODM map perimeter (triggers 5s elimination countdown).
+   */
+  isOutOfBounds(x, z) {
+    const limit = Math.max(10, this.halfSpan - 2.5);
+    return Math.abs(x) > limit || Math.abs(z) > limit;
+  }
+
+  /**
+   * Returns zone, active loot, death boxes, airdrops, arsenal drops, and C-130 plane state for minimap & bots.
    */
   getZoneState() {
     const lootItems = [];
@@ -1876,6 +1985,8 @@ export class BRModeManager {
         z: item.z,
         rarity: item.rarity,
         isAirdrop: item.isAirdrop,
+        isArsenal: Boolean(item.isArsenal),
+        claimedByLocal: Boolean(item.claimedByLocal),
         isDeathBox: item.isDeathBox,
         type: item.type,
       });

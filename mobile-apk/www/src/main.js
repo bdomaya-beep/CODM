@@ -15,7 +15,7 @@ import { assetManager } from './assetLoader.js';
 import { OPERATOR_CHARACTERS, CharacterRig } from './characters.js';
 import { BotManager } from './bots.js';
 import { BRModeManager } from './brMode.js';
-import { WorldInteractives } from './brVehicles.js';
+import { WorldInteractives, createSnowboardMesh, updateSnowboardPhysics } from './brVehicles.js';
 import { CombatExtras } from './combatExtras.js';
 import { VFXSystem } from './vfxSystem.js';
 import { NetClient } from './netClient.js';
@@ -152,9 +152,11 @@ const DEFAULT_SETTINGS = {
   autoFire: false,
   aimAssist: true,
   hudLayout: 'thumbs',
+  gfxQuality: 'med',
   touchSens: 1.0,
   adsSens: 0.55,
-  btnScale: 1.0
+  btnScale: 1.0,
+  btnOpacity: 0.82
 };
 
 function loadSettings() {
@@ -166,9 +168,11 @@ function loadSettings() {
       autoFire: Boolean(p.autoFire),
       aimAssist: p.aimAssist !== undefined ? Boolean(p.aimAssist) : true,
       hudLayout: p.hudLayout === 'claw' ? 'claw' : 'thumbs',
+      gfxQuality: ['low', 'med', 'high'].includes(p.gfxQuality) ? p.gfxQuality : 'med',
       touchSens: Math.max(0.4, Math.min(2.2, Number(p.touchSens) || 1.0)),
       adsSens: Math.max(0.3, Math.min(1.4, Number(p.adsSens) || 0.55)),
-      btnScale: Math.max(0.8, Math.min(1.3, Number(p.btnScale) || 1.0))
+      btnScale: Math.max(0.8, Math.min(1.3, Number(p.btnScale) || 1.0)),
+      btnOpacity: Math.max(0.3, Math.min(1.0, Number.isFinite(Number(p.btnOpacity)) ? Number(p.btnOpacity) : 0.82))
     };
   } catch (_) {
     return { ...DEFAULT_SETTINGS };
@@ -189,6 +193,7 @@ function applyPlayerSettings(next = {}) {
   if (typeof next.autoFire === 'boolean') playerSettings.autoFire = next.autoFire;
   if (typeof next.aimAssist === 'boolean') playerSettings.aimAssist = next.aimAssist;
   if (next.hudLayout === 'claw' || next.hudLayout === 'thumbs') playerSettings.hudLayout = next.hudLayout;
+  if (['low', 'med', 'high'].includes(next.gfxQuality)) playerSettings.gfxQuality = next.gfxQuality;
   if (Number.isFinite(Number(next.touchSens))) {
     playerSettings.touchSens = Math.max(0.4, Math.min(2.2, Number(next.touchSens)));
   }
@@ -198,7 +203,21 @@ function applyPlayerSettings(next = {}) {
   if (Number.isFinite(Number(next.btnScale))) {
     playerSettings.btnScale = Math.max(0.8, Math.min(1.3, Number(next.btnScale)));
   }
+  if (Number.isFinite(Number(next.btnOpacity))) {
+    playerSettings.btnOpacity = Math.max(0.3, Math.min(1.0, Number(next.btnOpacity)));
+  }
   saveSettings();
+  if (typeof applyRenderResolution === 'function') applyRenderResolution();
+  if (typeof setActiveArena === 'function' && activeArena) {
+    const isIso = activeArena === brMap;
+    const q = playerSettings.gfxQuality || 'med';
+    camera.far = isIso ? (q === 'low' ? 540 : (q === 'high' ? 980 : 760)) : 220;
+    camera.updateProjectionMatrix();
+    if (scene.fog) {
+      scene.fog.near = isIso ? (q === 'low' ? 160 : (q === 'high' ? 280 : 220)) : 28;
+      scene.fog.far = isIso ? (q === 'low' ? 480 : (q === 'high' ? 920 : 700)) : 115;
+    }
+  }
   hud.applySettingsUI?.({
     ...playerSettings,
     serverUrl: netClient.getServerBaseUrl ? netClient.getServerBaseUrl() : ''
@@ -439,6 +458,37 @@ function createPlayerParachute() {
 
 const playerChute = createPlayerParachute();
 
+function createPlayerWingsuit() {
+  const suit = new THREE.Group();
+  suit.visible = false;
+  suit.position.set(0, 1.05, 0.08);
+  const wingMat = new THREE.MeshLambertMaterial({ color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.25 });
+  const trimMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const tipMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+
+  const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 1.05), wingMat);
+  wingL.position.set(-0.72, 0.02, 0.04);
+  wingL.rotation.z = 0.08;
+  const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 1.05), wingMat);
+  wingR.position.set(0.72, 0.02, 0.04);
+  wingR.rotation.z = -0.08;
+
+  const legWeb = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.85), trimMat);
+  legWeb.position.set(0, -0.42, 0.12);
+
+  const tipL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 1.08), tipMat);
+  tipL.position.set(-1.22, 0.05, 0.04);
+  const tipR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 1.08), tipMat);
+  tipR.position.set(1.22, 0.05, 0.04);
+
+  suit.add(wingL, wingR, legWeb, tipL, tipR);
+  return suit;
+}
+
+const playerWingsuit = createPlayerWingsuit();
+const playerSnowboard = createSnowboardMesh();
+playerSnowboard.visible = false;
+
 function getSelectedClass() {
   return CODM_CLASSES.find((c) => c.id === selectedClassId) || CODM_CLASSES[0];
 }
@@ -457,9 +507,9 @@ function syncPlayerRigWeapon() {
 
 function getLobbyShowcasePose() {
   if (activeArena === brMap) {
-    // Open scenic overlook on 240x240 Pixel Isolated looking North toward Black Market, River Bridge & Snow Peaks
+    // Open scenic overlook on 8KM Isolated central staging valley looking North toward River Bridge, Black Market & Snow Peaks
     const hx = 0;
-    const hz = 34;
+    const hz = 58;
     const hy = getGroundY(hx, hz);
     return {
       heroX: hx,
@@ -501,6 +551,8 @@ function rebuildPlayerRig() {
   const prevVisible = playerRig ? playerRig.group.visible : true;
   if (playerRig) {
     playerRig.group.remove(playerChute);
+    playerRig.group.remove(playerWingsuit);
+    playerRig.group.remove(playerSnowboard);
     scene.remove(playerRig.group);
     playerRig.dispose();
   }
@@ -511,6 +563,8 @@ function rebuildPlayerRig() {
     allowGLB: true
   });
   playerRig.group.add(playerChute);
+  playerRig.group.add(playerWingsuit);
+  playerRig.group.add(playerSnowboard);
   playerRig.group.visible = prevVisible;
   scene.add(playerRig.group);
   syncPlayerRigWeapon();
@@ -526,6 +580,7 @@ let mpSubMode = 'tdm'; // 'tdm' | 'hardpoint' | 'duel' | 'ffa'
 let gameState = 'lobby'; // 'lobby' | 'playing' | 'paused' | 'ended'
 let isRetroPixel = true;
 let isTouchMode =
+  Boolean(window.CODM_IS_MOBILE_APK) ||
   ('ontouchstart' in window) ||
   (navigator.maxTouchPoints > 0) ||
   (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
@@ -572,8 +627,27 @@ let soundRadarAccum = 0;
 // --- Phase 9: Vehicles, Ziplines, Upgrade Terminals, Hardpoint, Self-Revive, Spectate & Missions ---
 let activeVehicle = null;
 let vehicleEngineTimer = 0;
+let chopperRotorAudioTimer = 0;
+let chopperTouchAscend = false;
+let chopperTouchDescend = false;
 const vehicleHitCooldowns = new Map();
 let activeZipline = null;
+let isSnowboarding = false;
+const snowboardState = {
+  speed: 0,
+  velY: 0,
+  grounded: true,
+  pitch: 0,
+  roll: 0,
+  trickActive: false,
+  trickSpin: 0,
+  boostTimer: 0
+};
+let isArsenalMenuOpen = false;
+let openArsenalBoxId = null;
+const openArsenalPos = new THREE.Vector3();
+let isTacticalMapOpen = false;
+let outOfBoundsTimer = 0;
 let skillUpgraded = false;
 let activeInteractPrompt = null;
 let hardpointZoneIndex = 0;
@@ -1722,6 +1796,11 @@ function finalizePlayerDeath(attackerName, attackerTeam, weaponName, attackerId 
   selfReviveTouchHeld = false;
   hud.updateKnockedHud?.({ active: false, hasSelfRevive: false, progress: 0, bleedOutSec: 0 });
   if (activeVehicle) exitVehicle();
+  if (isSnowboarding) stowSnowboard();
+  closeArsenalMenu({ relock: false });
+  if (isTacticalMapOpen) toggleTacticalMap(false);
+  outOfBoundsTimer = 0;
+  hud.updateOutOfBoundsHud?.(0);
   activeZipline = null;
 
   lastKillerName = attackerName || '';
@@ -1857,6 +1936,8 @@ function onDamagePlayer(
       lastKillerWeapon = weaponName || 'RIFLE';
       lastKillerId = attackerId || null;
       if (activeVehicle) exitVehicle();
+      if (isSnowboarding) stowSnowboard();
+      closeArsenalMenu({ relock: false });
       activeZipline = null;
       closeDeathBoxMenu({ relock: false });
       cancelPlating();
@@ -1903,11 +1984,12 @@ function setActiveArena(targetArena) {
   vfxSystem.setArena(activeArena);
 
   const isIsolated = next === brMap;
-  camera.far = isIsolated ? 420 : 220;
+  const q = playerSettings.gfxQuality || 'med';
+  camera.far = isIsolated ? (q === 'low' ? 540 : (q === 'high' ? 980 : 760)) : 220;
   camera.updateProjectionMatrix();
   if (scene.fog) {
-    scene.fog.near = isIsolated ? 95 : 28;
-    scene.fog.far = isIsolated ? 290 : 115;
+    scene.fog.near = isIsolated ? (q === 'low' ? 160 : (q === 'high' ? 280 : 220)) : 28;
+    scene.fog.far = isIsolated ? (q === 'low' ? 480 : (q === 'high' ? 920 : 700)) : 115;
   }
 }
 
@@ -2524,11 +2606,16 @@ function handleExplosion({ pos, radius, maxDamage, ownerName, ownerTeam, weaponN
   }
 }
 
-// --- BR C-130 Plane Drop, Skydive, 3D Parachute & Ground Loot ---
+// --- BR C-130 Plane Drop, 3D Wingsuit Gliding, Parachute & Ground Loot ---
 function openPlayerParachute() {
-  if (dropPhase !== 'skydive') return;
+  if (dropPhase !== 'skydive' && dropPhase !== 'wingsuit') return;
   dropPhase = 'parachute';
   playerChute.visible = true;
+  playerWingsuit.visible = false;
+  if (playerRig) {
+    playerRig.group.rotation.x = 0;
+    playerRig.group.rotation.z = 0;
+  }
   chuteSwayPhase = 0;
   soundFX.playParachuteOpen();
 }
@@ -2538,12 +2625,14 @@ function ejectFromPlane(planePos) {
   dropPhase = 'skydive';
   const px = planePos ? planePos.x : 0;
   const pz = planePos ? planePos.z : 0;
-  const py = planePos ? planePos.y - 2.5 : 68;
+  const py = planePos ? planePos.y - 2.5 : 112;
   const gY = getGroundY(px, pz);
-  player.pos.set(px, Math.max(gY + 26, py), pz);
-  player.velY = -14;
+  player.pos.set(px, Math.max(gY + 28, py), pz);
+  player.velY = -10;
+  player.pitch = -0.08; // Start angled in smooth CODM Wingsuit Glide!
   player.grounded = false;
   playerChute.visible = false;
+  playerWingsuit.visible = true;
   soundFX.playSlide();
 }
 
@@ -2554,7 +2643,7 @@ function triggerDropAction() {
     if (!ps || ps.canJump || ps.progress >= 0.08) {
       ejectFromPlane(ps ? ps.pos : null);
     }
-  } else if (dropPhase === 'skydive') {
+  } else if (dropPhase === 'skydive' || dropPhase === 'wingsuit') {
     openPlayerParachute();
   }
 }
@@ -2631,18 +2720,40 @@ function updateBRDropPhase(dt, brStatus) {
 
   _forward.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   _right.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-  _moveDir.set(0, 0, 0);
-  _moveDir.addScaledVector(_forward, inputForward);
-  _moveDir.addScaledVector(_right, inputRight);
 
   const isChute = dropPhase === 'parachute';
-  const steerSpeed = isChute ? 11.0 : 16.5;
-  const fallSpeed = isChute ? 6.5 : 15.0;
+  const isCliffGlide = dropPhase === 'wingsuit';
+  // Pitch controls CODM Wingsuit Glide (look forward/up) vs Fast Dive (look down)
+  const glideFactor = isChute
+    ? 0
+    : THREE.MathUtils.clamp((player.pitch + 0.52) / 0.48, 0, 1);
+  const isGliding = !isChute && (isCliffGlide || glideFactor >= 0.45);
 
-  if (_moveDir.lengthSq() > 0.001) {
-    _moveDir.normalize();
-    player.pos.x += _moveDir.x * steerSpeed * dt;
-    player.pos.z += _moveDir.z * steerSpeed * dt;
+  let horizSpeed = 12.5;
+  let fallSpeed = 6.2;
+
+  if (isChute) {
+    _moveDir.set(0, 0, 0);
+    _moveDir.addScaledVector(_forward, inputForward);
+    _moveDir.addScaledVector(_right, inputRight);
+    horizSpeed = 12.5;
+    fallSpeed = 6.0;
+    if (_moveDir.lengthSq() > 0.001) {
+      _moveDir.normalize();
+      player.pos.x += _moveDir.x * horizSpeed * dt;
+      player.pos.z += _moveDir.z * horizSpeed * dt;
+    }
+  } else {
+    // Authentic CODM Wingsuit Gliding: auto-glides forward up to 38 m/s across the 8KM map!
+    const baseFwd = isCliffGlide ? 28.0 : THREE.MathUtils.lerp(18.0, 36.0, glideFactor);
+    const fwdBoost = inputForward > 0.1 ? 5.0 * inputForward : (inputForward < -0.1 ? 10.0 * inputForward : 0);
+    const fwdSpd = Math.max(10.0, baseFwd + fwdBoost);
+    const sideSpd = inputRight * 14.0;
+    horizSpeed = Math.hypot(fwdSpd, sideSpd);
+    fallSpeed = isCliffGlide ? 4.8 : THREE.MathUtils.lerp(21.0, 5.2, glideFactor);
+
+    player.pos.x += (_forward.x * fwdSpd + _right.x * sideSpd) * dt;
+    player.pos.z += (_forward.z * fwdSpd + _right.z * sideSpd) * dt;
   }
 
   const b = activeArena.bounds;
@@ -2655,11 +2766,12 @@ function updateBRDropPhase(dt, brStatus) {
   const groundY = getGroundY(player.pos.x, player.pos.z);
   const alt = player.pos.y - groundY;
 
-  if (dropPhase === 'skydive' && alt <= 22) {
+  // Auto-deploy Parachute at 24m during C-130 / Chopper drops (cliff wingsuit flares straight to landing!)
+  if (dropPhase === 'skydive' && alt <= 24) {
     openPlayerParachute();
   }
 
-  if (alt <= 0.15) {
+  if (alt <= 0.18) {
     player.pos.y = groundY;
     player.velY = 0;
     player.grounded = true;
@@ -2675,11 +2787,18 @@ function updateBRDropPhase(dt, brStatus) {
       player.pos.set(resolved.x, resolved.y, resolved.z);
     }
     player.pos.y = Math.max(player.pos.y, getGroundY(player.pos.x, player.pos.z));
+    const wasCliff = dropPhase === 'wingsuit';
     dropPhase = 'landed';
     playerChute.visible = false;
     playerChute.rotation.z = 0;
+    playerWingsuit.visible = false;
+    if (playerRig) {
+      playerRig.group.rotation.set(0, player.yaw, 0);
+    }
     hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
-    hud.showMedal('TOUCHDOWN', 'LOOT GUNS, AMMO & MODS!', '#38bdf8');
+    if (!wasCliff) {
+      hud.showMedal('TOUCHDOWN', 'LOOT HOUSES FOR GUNS, SCOPES & MODS!', '#38bdf8');
+    }
     updatePlayerCamera(dt);
     return;
   }
@@ -2687,7 +2806,14 @@ function updateBRDropPhase(dt, brStatus) {
   if (playerRig) {
     playerRig.group.visible = true;
     playerRig.group.position.copy(player.pos);
-    playerRig.group.rotation.set(0, player.yaw, 0);
+    playerRig.group.rotation.order = 'YXZ';
+    if (isChute) {
+      playerRig.group.rotation.set(0, player.yaw, 0);
+    } else {
+      // Horizontal wingsuit flying posture + bank roll when turning!
+      const bodyPitch = isGliding ? -1.16 : -1.44;
+      playerRig.group.rotation.set(bodyPitch, player.yaw, -inputRight * 0.36);
+    }
     playerRig.updateAnimation(dt, {
       speedNorm: Math.min(1, inputLen),
       isGrounded: false,
@@ -2699,17 +2825,21 @@ function updateBRDropPhase(dt, brStatus) {
 
   if (dropPhase === 'parachute') {
     playerChute.visible = true;
+    playerWingsuit.visible = false;
     chuteSwayPhase += dt * 2.6;
     playerChute.rotation.z = Math.sin(chuteSwayPhase) * 0.12 - inputRight * 0.18;
   } else {
     playerChute.visible = false;
+    playerWingsuit.visible = true;
   }
 
   updatePlayerCamera(dt);
   hud.updateDropHud({
     phase: dropPhase,
     altitude: Math.max(0, Math.round(alt)),
-    canJump: dropPhase === 'skydive',
+    canJump: dropPhase === 'skydive' || dropPhase === 'wingsuit',
+    gliding: isGliding,
+    speed: Math.round(horizSpeed),
     playersOnPlane: 0
   });
 }
@@ -2874,10 +3004,315 @@ function takeAllFromDeathBox(lootId) {
   syncWeaponHUD();
 }
 
-// --- Phase 9: BR ATVs, Ziplines, Upgrade Terminals, Hardpoint, Self-Revive & Spectate ---
+// --- CODM Arsenal Loadout Modal, Tactical Map, Snowboard & Chopper Helpers ---
+function closeArsenalMenu({ relock = false } = {}) {
+  if (!isArsenalMenuOpen && openArsenalBoxId === null) return;
+  isArsenalMenuOpen = false;
+  openArsenalBoxId = null;
+  hud.hideArsenalModal?.();
+  if (relock && gameState === 'playing' && !isTouchMode) {
+    requestDesktopPointerLock();
+  }
+}
+
+function buildArsenalLoadouts() {
+  const camoObj = WEAPON_CAMOS.find((c) => c.id === selectedCamoId);
+  const camoLabel = camoObj ? camoObj.name : 'DEFAULT';
+  const optObj = WEAPON_OPTICS.find((o) => o.id === selectedOpticId);
+  const optLabel = optObj ? optObj.name : 'RED DOT';
+  const pCfg = WEAPON_CATALOG[selectedPrimaryId] || WEAPON_CATALOG.ar;
+  const sCfg = WEAPON_CATALOG[selectedSecondaryId] || WEAPON_CATALOG.smg;
+
+  return [
+    {
+      title: `CUSTOM PRIMARY: ${pCfg.name}`,
+      subtitle: `${camoLabel} CAMO • ${optLabel} • +2 PLATES • +2 EPIC MODS`,
+      tag: 'CUSTOM #1',
+      weaponId: pCfg.id,
+      camoId: selectedCamoId,
+      opticId: selectedOpticId
+    },
+    {
+      title: `CUSTOM SECONDARY: ${sCfg.name}`,
+      subtitle: `${camoLabel} CAMO • ${optLabel} • +2 PLATES • +2 EPIC MODS`,
+      tag: 'CUSTOM #2',
+      weaponId: sCfg.id,
+      camoId: selectedCamoId,
+      opticId: selectedOpticId
+    },
+    {
+      title: 'MYTHIC DLQ-PX SNIPER',
+      subtitle: `${camoLabel} CAMO • 4X ACOG • LONG BARREL + FAST ADS`,
+      tag: 'SNIPER',
+      weaponId: 'sniper',
+      camoId: selectedCamoId,
+      opticId: 'x4'
+    },
+    {
+      title: 'TACTICAL RPD-PX LMG',
+      subtitle: `${camoLabel} CAMO • HOLO SIGHT • EXT MAG + RECOIL`,
+      tag: 'HEAVY',
+      weaponId: 'lmg',
+      camoId: selectedCamoId,
+      opticId: 'holo'
+    },
+    {
+      title: 'SPEC-OPS MP5-PX SMG',
+      subtitle: `${camoLabel} CAMO • RED DOT • FAST RELOAD + EXT MAG`,
+      tag: 'CQB',
+      weaponId: 'smg',
+      camoId: selectedCamoId,
+      opticId: 'reddot'
+    }
+  ];
+}
+
+function claimArsenalLoadout(boxId, slotIndex) {
+  const list = buildArsenalLoadouts();
+  const slot = list[slotIndex];
+  if (!slot || !WEAPON_CATALOG[slot.weaponId]) {
+    closeArsenalMenu({ relock: true });
+    return;
+  }
+
+  equipLootedBRWeapon(slot.weaponId);
+  weaponSystem.applyCamo(slot.camoId || selectedCamoId);
+  weaponSystem.equipOptic(slot.opticId || selectedOpticId);
+  syncPlayerRigWeapon();
+
+  const ammoType =
+    slot.weaponId === 'sniper' ? 'sniper' :
+    slot.weaponId === 'shotgun' ? 'shotgun' :
+    (slot.weaponId === 'smg' || slot.weaponId === 'pistol') ? 'light' : 'heavy';
+  const ammoAmt = ammoType === 'sniper' ? 20 : (ammoType === 'shotgun' ? 24 : 90);
+  weaponSystem.addReserveAmmo(ammoType, ammoAmt);
+
+  player.plates = Math.min(player.maxPlates, player.plates + 2);
+  weaponSystem.applyMod('extmag', 'epic');
+  weaponSystem.applyMod('fastads', 'epic');
+  hud.updateWeaponMods(weaponSystem.getActiveMods());
+  hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
+
+  if (boxId !== null && boxId !== undefined) {
+    brMode.markArsenalClaimed?.(boxId);
+  }
+
+  closeArsenalMenu({ relock: true });
+  nearbyLoot = null;
+  hud.updateLootPrompt(null);
+  soundFX.playArsenalOpen?.();
+  hud.showMedal('ARSENAL CLAIMED!', slot.title, '#f472b6');
+  hud.showLootToast(`CUSTOM LOADOUT: ${WEAPON_CATALOG[slot.weaponId].name}`, 'arsenal');
+  syncPlayerCombatHUD();
+  syncWeaponHUD();
+}
+
+function toggleTacticalMap(forceState) {
+  if (gameState !== 'playing' || isSpectating) return;
+  const next = typeof forceState === 'boolean' ? forceState : !isTacticalMapOpen;
+  if (next === isTacticalMapOpen) return;
+  isTacticalMapOpen = next;
+  if (isTacticalMapOpen) {
+    closeDeathBoxMenu({ relock: false });
+    closeArsenalMenu({ relock: false });
+    mouseFireHeld = false;
+    weaponSystem.setFireHeld(false);
+    weaponSystem.setAiming(false);
+    hud.showTacticalMap?.();
+    if (!isTouchMode && document.pointerLockElement === canvas) {
+      try {
+        document.exitPointerLock();
+      } catch (_) {
+        // ignore
+      }
+    }
+  } else {
+    hud.hideTacticalMap?.();
+    if (!isTouchMode && gameState === 'playing') {
+      requestDesktopPointerLock();
+    }
+  }
+}
+
+function deploySnowboard() {
+  if (
+    gameMode !== 'br' ||
+    gameState !== 'playing' ||
+    !player.alive ||
+    dropPhase !== 'landed' ||
+    activeVehicle ||
+    activeZipline ||
+    isKnocked ||
+    isFrozenReadyStage() ||
+    isSnowboarding
+  ) {
+    return;
+  }
+  closeDeathBoxMenu({ relock: false });
+  closeArsenalMenu({ relock: false });
+  cancelPlating();
+  cancelSlide();
+  releaseAutoFire();
+  mouseFireHeld = false;
+  touchFireHeld = false;
+  weaponSystem.setFireHeld(false);
+  weaponSystem.setAiming(false);
+  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+
+  isSnowboarding = true;
+  snowboardState.speed = 11.0;
+  snowboardState.velY = 0;
+  snowboardState.grounded = player.grounded;
+  snowboardState.pitch = 0;
+  snowboardState.roll = 0;
+  snowboardState.trickActive = false;
+  snowboardState.trickSpin = 0;
+  snowboardState.boostTimer = 0.4;
+
+  playerSnowboard.visible = true;
+  playerSnowboard.rotation.set(0, 0, 0);
+  weaponSystem.weaponHolder.visible = false;
+  if (weaponSystem.armorPlateGroup) weaponSystem.armorPlateGroup.visible = false;
+  hud.setSnowboardActive?.(true);
+  hud.updateVehicleHud?.({ active: true, speed: 11, kind: 'snowboard' });
+  soundFX.playSnowboardCarve?.(false);
+  hud.showLootToast('SNOWBOARD DEPLOYED — FASTEST ON SNOW & DOWNHILL!', 'rare');
+}
+
+function stowSnowboard() {
+  if (!isSnowboarding) return;
+  isSnowboarding = false;
+  playerSnowboard.visible = false;
+  playerSnowboard.rotation.set(0, 0, 0);
+  if (playerRig) {
+    playerRig.group.rotation.x = 0;
+    playerRig.group.rotation.z = 0;
+  }
+  hud.setSnowboardActive?.(false);
+  if (!activeVehicle) {
+    hud.updateVehicleHud?.({ active: false, speed: 0 });
+  }
+}
+
+function toggleSnowboard() {
+  if (isSnowboarding) {
+    stowSnowboard();
+    soundFX.playWeaponSwitch?.();
+  } else {
+    deploySnowboard();
+  }
+}
+
+function updateSnowboardRide(dt) {
+  if (!isSnowboarding) return;
+
+  const rawLookX = pendingMouseDX * MOUSE_SENS + pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens;
+  const rawLookY = pendingMouseDY * MOUSE_SENS + pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens;
+  pendingMouseDX = 0;
+  pendingMouseDY = 0;
+  pendingTouchDX = 0;
+  pendingTouchDY = 0;
+
+  player.yaw -= rawLookX;
+  player.pitch = Math.max(-0.55, Math.min(0.42, player.pitch - rawLookY * 0.75));
+
+  let fwdInput = touchMoveY;
+  let strafeInput = touchMoveX;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) fwdInput += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) fwdInput -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) strafeInput += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) strafeInput -= 1;
+  fwdInput = Math.max(-1, Math.min(1, fwdInput));
+  strafeInput = Math.max(-1, Math.min(1, strafeInput));
+
+  const doJump = jumpRequested;
+  jumpRequested = false;
+
+  const res = updateSnowboardPhysics(snowboardState, player.pos, dt, {
+    forwardInput: fwdInput,
+    strafeInput,
+    yaw: player.yaw,
+    jumpPressed: doJump,
+    getGroundHeight: getGroundY,
+    biomeSplitZ: activeArena.biomeSplitZ || { snow: -155, south: 165 }
+  });
+
+  player.pos.x += res.vx * dt;
+  player.pos.z += res.vz * dt;
+  const resolved = resolveCircleAABB(
+    player.pos,
+    PLAYER_RADIUS + 0.12,
+    PLAYER_HEIGHT,
+    activeArena.colliders,
+    activeArena.bounds,
+    activeArena.getGroundHeight
+  );
+  if (resolved && resolved !== player.pos) {
+    player.pos.set(resolved.x, resolved.y, resolved.z);
+  }
+  const gy = getGroundY(player.pos.x, player.pos.z);
+  if (res.grounded) {
+    player.pos.y = gy;
+  } else if (player.pos.y < gy) {
+    player.pos.y = gy;
+    snowboardState.grounded = true;
+    snowboardState.velY = 0;
+  }
+
+  player.grounded = snowboardState.grounded;
+  player.velY = snowboardState.velY;
+  player.moveSpeedNorm = Math.min(1, res.speed / 24);
+
+  if (res.justLandedTrick) {
+    soundFX.playSnowboardCarve?.(true);
+    hud.showLootToast('360° SNOWBOARD TRICK! +SPEED BOOST', 'rare');
+  }
+
+  if (playerRig) {
+    playerRig.group.visible = true;
+    playerRig.group.position.copy(player.pos);
+    playerRig.group.rotation.order = 'YXZ';
+    playerRig.group.rotation.set(res.pitch, player.yaw + res.trickSpin, res.roll);
+    playerRig.updateAnimation(dt, {
+      speedNorm: 0.25,
+      isCrouching: true,
+      isGrounded: res.grounded,
+      velY: snowboardState.velY,
+      isDead: false,
+      deathTimer: 0
+    });
+  }
+
+  // Sleek chase camera behind Snowboard
+  const fwdX = -Math.sin(player.yaw);
+  const fwdZ = -Math.cos(player.yaw);
+  _vehCamPos.set(
+    player.pos.x - fwdX * 4.5,
+    player.pos.y + 2.35 - player.pitch * 1.6,
+    player.pos.z - fwdZ * 4.5
+  );
+  _vehCamPos.y = Math.max(getGroundY(_vehCamPos.x, _vehCamPos.z) + 0.55, _vehCamPos.y);
+  camera.position.lerp(_vehCamPos, 1 - Math.exp(-12 * dt));
+  _vehLookPos.set(player.pos.x + fwdX * 4.0, player.pos.y + 1.1, player.pos.z + fwdZ * 4.0);
+  camera.lookAt(_vehLookPos);
+
+  hud.updateVehicleHud?.({ active: true, speed: Math.round(res.speed), kind: 'snowboard' });
+}
+
+function fireChopperFlares() {
+  if (!activeVehicle || activeVehicle.kind !== 'chopper') return;
+  if (worldInteractives.triggerChopperFlares?.(activeVehicle)) {
+    soundFX.playFlarePop?.();
+    hud.showLootToast('COUNTERMEASURE FLARES DEPLOYED!', 'epic');
+  }
+}
+
+// --- Phase 9: BR ATVs, Flyable Choppers, Ziplines, Upgrade Terminals, Hardpoint, Self-Revive & Spectate ---
 function enterVehicle(v) {
   if (!v || activeVehicle || isKnocked || activeZipline) return;
+  if (isSnowboarding) stowSnowboard();
   closeDeathBoxMenu({ relock: false });
+  closeArsenalMenu({ relock: false });
   cancelPlating();
   cancelSlide();
   releaseAutoFire();
@@ -2890,12 +3325,26 @@ function enterVehicle(v) {
   activeVehicle = v;
   v.occupied = true;
   vehicleEngineTimer = 0.05;
+  chopperRotorAudioTimer = 0.05;
+  chopperTouchAscend = false;
+  chopperTouchDescend = false;
   weaponSystem.weaponHolder.visible = false;
   if (weaponSystem.armorPlateGroup) weaponSystem.armorPlateGroup.visible = false;
   hud.updateLootPrompt(null);
-  hud.updateVehicleHud?.({ active: true, speed: 0 });
-  soundFX.playVehicleHorn?.();
-  hud.showLootToast(`ENTERED ${v.name || 'TACTICAL ATV'}`, 'rare');
+  hud.updateVehicleHud?.({
+    active: true,
+    speed: 0,
+    kind: v.kind || 'atv',
+    altitude: Math.round(v.altitude || 0),
+    flareCooldown: v.flareCooldown || 0
+  });
+  if (v.kind === 'chopper') {
+    soundFX.playChopperRotor?.();
+    hud.showLootToast(`PILOTING ${v.name || 'CODM CHOPPER'} — [SPACE] UP / [C] DOWN / [F] BAIL`, 'rare');
+  } else {
+    soundFX.playVehicleHorn?.();
+    hud.showLootToast(`ENTERED ${v.name || 'TACTICAL ATV'}`, 'rare');
+  }
 }
 
 function exitVehicle() {
@@ -2904,10 +3353,29 @@ function exitVehicle() {
   v.occupied = false;
   activeVehicle = null;
   vehicleEngineTimer = 0;
+  chopperRotorAudioTimer = 0;
+  chopperTouchAscend = false;
+  chopperTouchDescend = false;
 
-  const sideX = Math.cos(v.yaw) * 2.1;
-  const sideZ = -Math.sin(v.yaw) * 2.1;
-  player.pos.set(v.pos.x + sideX, getGroundY(v.pos.x + sideX, v.pos.z + sideZ), v.pos.z + sideZ);
+  const sideX = Math.cos(v.yaw) * (v.kind === 'chopper' ? 2.8 : 2.1);
+  const sideZ = -Math.sin(v.yaw) * (v.kind === 'chopper' ? 2.8 : 2.1);
+  const groundAtExit = getGroundY(v.pos.x + sideX, v.pos.z + sideZ);
+  const altAboveGround = v.pos.y - groundAtExit;
+
+  // Authentic CODM Chopper mid-air bailout straight into Skydive -> Parachute!
+  if (v.kind === 'chopper' && altAboveGround > 12.0 && gameMode === 'br' && gameState === 'playing' && player.alive && !isKnocked) {
+    player.pos.set(v.pos.x + sideX, v.pos.y - 1.2, v.pos.z + sideZ);
+    player.yaw = v.yaw;
+    player.velY = -4.0;
+    player.grounded = false;
+    dropPhase = 'skydive';
+    playerChute.visible = false;
+    hud.updateVehicleHud?.({ active: false, speed: 0 });
+    hud.showMedal('CHOPPER BAILOUT!', 'SKYDIVING — [SPACE] DEPLOY CHUTE', '#22d3ee');
+    return;
+  }
+
+  player.pos.set(v.pos.x + sideX, groundAtExit, v.pos.z + sideZ);
   const resolved = resolveCircleAABB(
     player.pos,
     PLAYER_RADIUS,
@@ -2945,6 +3413,60 @@ function updateVehicleDriving(dt) {
   if (keys.has('KeyD') || keys.has('ArrowRight')) steer -= 1;
   throttle = Math.max(-1, Math.min(1, throttle));
   steer = Math.max(-1, Math.min(1, steer));
+
+  // --- Flyable CODM Chopper Flight ---
+  if (activeVehicle.kind === 'chopper') {
+    const ascend = Boolean(keys.has('Space') || chopperTouchAscend);
+    const descend = Boolean(keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ShiftLeft') || chopperTouchDescend);
+
+    const res = worldInteractives.updateChopperFlight(activeVehicle, dt, {
+      throttle,
+      steer,
+      ascend,
+      descend,
+      getGroundHeight: getGroundY,
+      bounds: activeArena.bounds
+    });
+    if (!res) return;
+
+    const seat = res.driverSeatPos || res.pos;
+    player.pos.set(seat.x, seat.y, seat.z);
+    player.yaw = res.yaw;
+    player.grounded = res.grounded;
+    player.velY = 0;
+
+    if (playerRig) {
+      playerRig.group.visible = false; // Seated inside cockpit canopy
+    }
+
+    const fwdX = -Math.sin(res.yaw);
+    const fwdZ = -Math.cos(res.yaw);
+    _vehCamPos.set(
+      res.pos.x - fwdX * 12.5,
+      res.pos.y + 5.2 - player.pitch * 3.2,
+      res.pos.z - fwdZ * 12.5
+    );
+    _vehCamPos.y = Math.max(getGroundY(_vehCamPos.x, _vehCamPos.z) + 1.2, _vehCamPos.y);
+    camera.position.lerp(_vehCamPos, 1 - Math.exp(-8.5 * dt));
+    _vehLookPos.set(res.pos.x + fwdX * 7.5, res.pos.y + 2.0, res.pos.z + fwdZ * 7.5);
+    camera.lookAt(_vehLookPos);
+
+    hud.updateVehicleHud?.({
+      active: true,
+      speed: Math.round(res.speed || 0),
+      kind: 'chopper',
+      altitude: Math.round(res.altitude || 0),
+      flareCooldown: activeVehicle.flareCooldown || 0
+    });
+
+    chopperRotorAudioTimer -= dt;
+    if (chopperRotorAudioTimer <= 0) {
+      chopperRotorAudioTimer = res.grounded ? 0.22 : 0.14;
+      soundFX.playChopperRotor?.();
+    }
+    return;
+  }
+
   const boost = Boolean(
     keys.has('ShiftLeft') || keys.has('ShiftRight') || (isTouchMode && touchAutoSprint)
   );
@@ -3059,7 +3581,9 @@ function updateVehicleDriving(dt) {
 
 function startZipline(zip) {
   if (!zip || !zip.startPos || !zip.endPos || activeZipline || activeVehicle || isKnocked) return;
+  if (isSnowboarding) stowSnowboard();
   closeDeathBoxMenu({ relock: false });
+  closeArsenalMenu({ relock: false });
   cancelPlating();
   cancelSlide();
   releaseAutoFire();
@@ -3155,13 +3679,14 @@ function resolveNearbyBRInteraction() {
   if (nearbyLoot) {
     return nearbyLoot;
   }
-  const nearVeh = worldInteractives.getNearbyVehicle(player.pos, 3.6);
+  const nearVeh = worldInteractives.getNearbyVehicle(player.pos, 4.6);
   if (nearVeh && !nearVeh.occupied) {
+    const isChopper = nearVeh.kind === 'chopper';
     return {
       kind: 'vehicle',
       type: 'vehicle',
-      rarity: 'rare',
-      label: `DRIVE ${nearVeh.name || 'TACTICAL ATV'}`,
+      rarity: isChopper ? 'legendary' : 'rare',
+      label: isChopper ? `FLY ${nearVeh.name || 'CODM CHOPPER'}` : `DRIVE ${nearVeh.name || 'TACTICAL ATV'}`,
       ref: nearVeh
     };
   }
@@ -3419,6 +3944,29 @@ function pickupNearbyLoot() {
 
   if (!nearbyLoot) return;
 
+  if (nearbyLoot.type === 'arsenal') {
+    if (isSnowboarding) stowSnowboard();
+    isArsenalMenuOpen = true;
+    openArsenalBoxId = nearbyLoot.id;
+    openArsenalPos.copy(player.pos);
+    mouseFireHeld = false;
+    touchFireHeld = false;
+    weaponSystem.setFireHeld(false);
+    weaponSystem.setAiming(false);
+    hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+    soundFX.playArsenalOpen?.();
+    hud.showArsenalModal?.(buildArsenalLoadouts(), nearbyLoot.id);
+
+    if (!isTouchMode && document.pointerLockElement === canvas) {
+      try {
+        document.exitPointerLock();
+      } catch (_) {
+        // ignore
+      }
+    }
+    return;
+  }
+
   if (nearbyLoot.type === 'deathbox') {
     const boxData = brMode.getDeathBox(nearbyLoot.id);
     if (!boxData || !Array.isArray(boxData.contents) || boxData.contents.length === 0) return;
@@ -3542,15 +4090,18 @@ function handleSlideOrCrouch() {
 function applyRenderResolution() {
   const w = Math.max(1, window.innerWidth);
   const h = Math.max(1, window.innerHeight);
+  const q = playerSettings.gfxQuality || 'med';
 
   if (isRetroPixel) {
     renderer.setPixelRatio(1);
-    const rw = Math.max(320, Math.floor(w / PIXEL_SCALE));
-    const rh = Math.max(180, Math.floor(h / PIXEL_SCALE));
+    const scale = q === 'low' ? 3.2 : (q === 'high' ? 2.0 : PIXEL_SCALE);
+    const rw = Math.max(300, Math.floor(w / scale));
+    const rh = Math.max(170, Math.floor(h / scale));
     renderer.setSize(rw, rh, false);
     canvas.style.imageRendering = 'pixelated';
   } else {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = q === 'low' ? 1.0 : (q === 'high' ? 2.0 : 1.5);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.setSize(w, h, false);
     canvas.style.imageRendering = 'auto';
   }
@@ -3710,12 +4261,12 @@ function clearTransientInputs() {
 function pickClearBRWarmupPlayerSpawn() {
   const cols = activeArena.colliders || [];
   const candidates = [
-    { x: 0, z: 12 },
-    { x: -6, z: 10 },
-    { x: 6, z: 10 },
-    { x: 0, z: 4 },
-    { x: -10, z: 14 },
-    { x: 10, z: 14 }
+    { x: 0, z: 58 },
+    { x: -8, z: 54 },
+    { x: 8, z: 54 },
+    { x: 0, z: 48 },
+    { x: -12, z: 62 },
+    { x: 12, z: 62 }
   ];
   for (let i = 0; i < candidates.length; i++) {
     const c = candidates[i];
@@ -3734,7 +4285,7 @@ function pickClearBRWarmupPlayerSpawn() {
       return { x: c.x, y: gy, z: c.z, yaw: Math.PI };
     }
   }
-  return { x: 0, y: getGroundY(0, 12), z: 12, yaw: Math.PI };
+  return { x: 0, y: getGroundY(0, 58), z: 58, yaw: Math.PI };
 }
 
 function enterBRWarmupIsland() {
@@ -3744,6 +4295,7 @@ function enterBRWarmupIsland() {
   dropPhase = 'landed';
   playerChute.visible = false;
   playerChute.rotation.z = 0;
+  playerWingsuit.visible = false;
 
   weaponSystem.setInfiniteReserve(true);
   weaponSystem.setLoadout([selectedPrimaryId, selectedSecondaryId, selectedMeleeId]);
@@ -4003,6 +4555,11 @@ function resetMatch() {
   currentPoiId = '';
   closeDeathBoxMenu({ relock: false });
   if (activeVehicle) exitVehicle();
+  if (isSnowboarding) stowSnowboard();
+  closeArsenalMenu({ relock: false });
+  if (isTacticalMapOpen) toggleTacticalMap(false);
+  outOfBoundsTimer = 0;
+  hud.updateOutOfBoundsHud?.(0);
   activeZipline = null;
   vehicleHitCooldowns.clear();
   skillUpgraded = false;
@@ -4028,6 +4585,7 @@ function resetMatch() {
   planeHumTimer = 0;
   playerChute.visible = false;
   playerChute.rotation.z = 0;
+  playerWingsuit.visible = false;
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
   hud.hideRadioMenu?.();
 
@@ -4160,6 +4718,11 @@ function returnToLobby() {
   currentPoiId = '';
   closeDeathBoxMenu({ relock: false });
   if (activeVehicle) exitVehicle();
+  if (isSnowboarding) stowSnowboard();
+  closeArsenalMenu({ relock: false });
+  if (isTacticalMapOpen) toggleTacticalMap(false);
+  outOfBoundsTimer = 0;
+  hud.updateOutOfBoundsHud?.(0);
   activeZipline = null;
   activeInteractPrompt = null;
   skillUpgraded = false;
@@ -4177,6 +4740,7 @@ function returnToLobby() {
   dropPhase = 'landed';
   playerChute.visible = false;
   playerChute.rotation.z = 0;
+  playerWingsuit.visible = false;
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
   hud.updateWarmupHud?.({ active: false, phase: 'live', secondsLeft: 0, playersText: '', canSkip: false });
   hud.hideRadioMenu?.();
@@ -4253,6 +4817,11 @@ function endMatch(playerWon, brPlacement = null) {
   streakUavTimer = 0;
   closeDeathBoxMenu({ relock: false });
   if (activeVehicle) exitVehicle();
+  if (isSnowboarding) stowSnowboard();
+  closeArsenalMenu({ relock: false });
+  if (isTacticalMapOpen) toggleTacticalMap(false);
+  outOfBoundsTimer = 0;
+  hud.updateOutOfBoundsHud?.(0);
   activeZipline = null;
   activeInteractPrompt = null;
   isKnocked = false;
@@ -4263,6 +4832,7 @@ function endMatch(playerWon, brPlacement = null) {
   dropPhase = 'landed';
   playerChute.visible = false;
   playerChute.rotation.z = 0;
+  playerWingsuit.visible = false;
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
   hud.updateWarmupHud?.({ active: false, phase: 'live', secondsLeft: 0, playersText: '', canSkip: false });
   hud.updateHardpointHud?.({ active: false, zoneName: '', ownerState: 'neutral', timerSec: 0 });
@@ -4785,6 +5355,7 @@ hud.setCallbacks({
     }
     const isDown = Boolean(held);
     if (isDown) {
+      if (isSnowboarding) stowSnowboard();
       cancelPlating();
       if (!touchFireHeld) {
         weaponSystem.triggerFireOnce();
@@ -4796,6 +5367,7 @@ hud.setCallbacks({
   onAimToggle() {
     soundFX.unlock();
     if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isKnocked || activeVehicle || activeZipline) return;
+    if (isSnowboarding) stowSnowboard();
     if (player.isPlating) return;
     const willAim = !weaponSystem.isAiming;
     if (willAim && player.isSliding) {
@@ -4806,6 +5378,7 @@ hud.setCallbacks({
   onReload() {
     soundFX.unlock();
     if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isKnocked || activeVehicle || activeZipline) return;
+    if (isSnowboarding) stowSnowboard();
     if (player.isPlating) return;
     weaponSystem.triggerReload();
   },
@@ -4817,6 +5390,7 @@ hud.setCallbacks({
   onSwitchWeapon() {
     soundFX.unlock();
     if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isKnocked || activeVehicle || activeZipline) return;
+    if (isSnowboarding) stowSnowboard();
     cancelPlating();
     weaponSystem.equipNext();
     syncPlayerRigWeapon();
@@ -4825,6 +5399,7 @@ hud.setCallbacks({
   onSelectSlot(index) {
     soundFX.unlock();
     if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isKnocked || activeVehicle || activeZipline) return;
+    if (isSnowboarding) stowSnowboard();
     const loadout = weaponSystem.getLoadoutConfigs();
     if (index >= 0 && index < loadout.length) {
       cancelPlating();
@@ -5272,11 +5847,42 @@ hud.setCallbacks({
     soundFX.unlock();
     if (activeVehicle) {
       exitVehicle();
+    } else if (isSnowboarding) {
+      stowSnowboard();
     }
   },
   onSelfReviveHold(held) {
     soundFX.unlock();
     selfReviveTouchHeld = Boolean(held);
+  },
+  onToggleSnowboard() {
+    soundFX.unlock();
+    toggleSnowboard();
+  },
+  onChopperAscend(held) {
+    soundFX.unlock();
+    chopperTouchAscend = Boolean(held);
+  },
+  onChopperDescend(held) {
+    soundFX.unlock();
+    chopperTouchDescend = Boolean(held);
+  },
+  onChopperFlare() {
+    soundFX.unlock();
+    fireChopperFlares();
+  },
+  onArsenalSelect(boxId, slotIndex) {
+    soundFX.unlock();
+    claimArsenalLoadout(boxId, slotIndex);
+  },
+  onArsenalClose() {
+    soundFX.unlock();
+    closeArsenalMenu({ relock: true });
+  },
+  onToggleTacticalMap(forceState) {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    toggleTacticalMap(forceState);
   }
 });
 
@@ -5289,8 +5895,8 @@ document.addEventListener('pointerlockchange', () => {
     weaponSystem.setAiming(false);
     keys.clear();
 
-    // Do NOT pause when unlocking pointer for Death Box modal, BR Spectate, or in Mobile Touch mode
-    if (isDeathBoxMenuOpen || isSpectating || isTouchMode) return;
+    // Do NOT pause when unlocking pointer for Death Box, Arsenal, Tactical Map, BR Spectate, or Touch mode
+    if (isDeathBoxMenuOpen || isArsenalMenuOpen || isTacticalMapOpen || isSpectating || isTouchMode) return;
 
     if (gameState === 'playing') {
       gameState = 'paused';
@@ -5336,6 +5942,14 @@ canvas.addEventListener('mousedown', (e) => {
     closeDeathBoxMenu({ relock: true });
     return;
   }
+  if (isArsenalMenuOpen) {
+    closeArsenalMenu({ relock: true });
+    return;
+  }
+  if (isTacticalMapOpen) {
+    toggleTacticalMap(false);
+    return;
+  }
 
   if (!isTouchMode && !isPointerLocked) {
     requestDesktopPointerLock();
@@ -5343,6 +5957,7 @@ canvas.addEventListener('mousedown', (e) => {
   }
 
   if (!player.alive || dropPhase !== 'landed' || isFrozenReadyStage() || isKnocked || activeVehicle || activeZipline) return;
+  if (isSnowboarding) stowSnowboard();
 
   if (e.button === 0) {
     cancelPlating();
@@ -5382,6 +5997,7 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('wheel', (e) => {
   if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isSpectating || isKnocked || activeVehicle || activeZipline) return;
   if (!isPointerLocked && !isTouchMode) return;
+  if (isSnowboarding) stowSnowboard();
   cancelPlating();
   if (e.deltaY > 0) {
     weaponSystem.equipNext();
@@ -5400,19 +6016,28 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.() || hud.isRanksPanelOpen?.()) {
+  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.() || hud.isRanksPanelOpen?.() || hud.isHudEditorOpen?.()) {
     if (e.code === 'Escape') {
       hud.hideAuthModal?.();
       hud.hideFriendsPanel?.();
       hud.hideSettingsModal?.();
       hud.hideRanksPanel?.();
       hud.hideRadioMenu?.();
+      hud.closeHudEditor?.(true);
     }
     return;
   }
 
   if (e.code === 'Escape' && isDeathBoxMenuOpen) {
     closeDeathBoxMenu({ relock: true });
+    return;
+  }
+  if (e.code === 'Escape' && isArsenalMenuOpen) {
+    closeArsenalMenu({ relock: true });
+    return;
+  }
+  if ((e.code === 'Escape' || e.code === 'KeyM') && isTacticalMapOpen && !e.repeat) {
+    toggleTacticalMap(false);
     return;
   }
 
@@ -5481,9 +6106,26 @@ window.addEventListener('keydown', (e) => {
     }
   }
 
+  if (e.code === 'KeyM' && !e.repeat && gameMode === 'br') {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    toggleTacticalMap();
+    return;
+  }
+
+  if (e.code === 'KeyB' && !e.repeat && gameMode === 'br') {
+    soundFX.unlock();
+    toggleSnowboard();
+    return;
+  }
+
   if (e.code === 'KeyH' && !e.repeat && activeVehicle) {
     soundFX.unlock();
-    soundFX.playVehicleHorn?.();
+    if (activeVehicle.kind === 'chopper') {
+      fireChopperFlares();
+    } else {
+      soundFX.playVehicleHorn?.();
+    }
     return;
   }
 
@@ -5530,16 +6172,19 @@ window.addEventListener('keydown', (e) => {
       weaponSystem.triggerReload();
     }
   } else if (e.code === 'Digit1') {
+    if (isSnowboarding) stowSnowboard();
     cancelPlating();
     weaponSystem.equip(0);
     syncPlayerRigWeapon();
     hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
   } else if (e.code === 'Digit2') {
+    if (isSnowboarding) stowSnowboard();
     cancelPlating();
     weaponSystem.equip(1);
     syncPlayerRigWeapon();
     hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
   } else if (e.code === 'Digit3') {
+    if (isSnowboarding) stowSnowboard();
     cancelPlating();
     weaponSystem.equip(2);
     syncPlayerRigWeapon();
@@ -5963,6 +6608,25 @@ function updatePlayer(dt) {
       player.grounded = false;
     }
   }
+  // Authentic CODM Mountain / Cliff / Rooftop Wingsuit Auto-Glide!
+  if (
+    gameMode === 'br' &&
+    matchStage === 'live' &&
+    dropPhase === 'landed' &&
+    !player.grounded &&
+    !player.isGrappling &&
+    !isKnocked &&
+    player.velY < -5.5 &&
+    player.pos.y - preGroundY >= 7.0
+  ) {
+    dropPhase = 'wingsuit';
+    playerWingsuit.visible = true;
+    playerChute.visible = false;
+    player.pitch = -0.06;
+    soundFX.playSlide();
+    hud.showLootToast('WINGSUIT GLIDE ACTIVE!', 'rare');
+  }
+
   if (player.pos.y <= preGroundY) {
     player.pos.y = preGroundY;
     player.velY = 0;
@@ -6641,22 +7305,35 @@ function animate(now) {
       minimapAccum += dt;
       if (minimapAccum >= 0.05) {
         minimapAccum = 0;
+        const dropPlayerSnap = {
+          x: player.pos.x,
+          z: player.pos.z,
+          position: player.pos,
+          yaw: player.yaw,
+          alive: player.alive,
+          isDead: !player.alive,
+          firingTimer: 0
+        };
+        const dropEntities = getCombinedMinimapEntities();
+        const dropMeta = getActiveMapMeta();
         hud.updateMinimap(
           activeArena.bounds,
           activeArena.colliders,
-          {
-            x: player.pos.x,
-            z: player.pos.z,
-            position: player.pos,
-            yaw: player.yaw,
-            alive: player.alive,
-            isDead: !player.alive,
-            firingTimer: 0
-          },
-          getCombinedMinimapEntities(),
+          dropPlayerSnap,
+          dropEntities,
           activeBrZoneState,
-          getActiveMapMeta()
+          dropMeta
         );
+        if (isTacticalMapOpen) {
+          hud.updateTacticalMap?.(
+            dropPlayerSnap,
+            dropEntities,
+            activeArena.colliders,
+            activeArena.bounds,
+            activeBrZoneState,
+            dropMeta
+          );
+        }
       }
 
       renderer.render(scene, camera);
@@ -6669,6 +7346,8 @@ function animate(now) {
       updateVehicleDriving(dt);
     } else if (activeZipline) {
       updateZiplineRide(dt);
+    } else if (isSnowboarding) {
+      updateSnowboardRide(dt);
     } else {
       const lookRes = updatePlayer(dt);
       lookDeltaX = lookRes.lookDeltaX;
@@ -6683,9 +7362,12 @@ function animate(now) {
       updateClassSkill(dt);
     }
 
-    // Auto-close Death Box modal if player walks > 4.5m away or dies
+    // Auto-close Death Box / Arsenal modals if player walks > 4.8m away or dies
     if (isDeathBoxMenuOpen && (!player.alive || player.pos.distanceTo(openDeathBoxPos) > 4.5)) {
       closeDeathBoxMenu({ relock: false });
+    }
+    if (isArsenalMenuOpen && (!player.alive || player.pos.distanceTo(openArsenalPos) > 5.0)) {
+      closeArsenalMenu({ relock: false });
     }
 
     const platingProgress = player.isPlating
@@ -6696,9 +7378,12 @@ function animate(now) {
       !isKnocked &&
       !activeVehicle &&
       !activeZipline &&
+      !isSnowboarding &&
       !isFrozenReadyStage() &&
       !player.isPlating &&
       !isDeathBoxMenuOpen &&
+      !isArsenalMenuOpen &&
+      !isTacticalMapOpen &&
       skillActiveId !== 'purifier' &&
       (isPointerLocked || isTouchMode);
 
@@ -6719,7 +7404,7 @@ function animate(now) {
     });
 
     const inTpp = isUsingTppCamera();
-    if (activeVehicle || activeZipline) {
+    if (activeVehicle || activeZipline || isSnowboarding) {
       weaponSystem.weaponHolder.visible = false;
       if (weaponSystem.armorPlateGroup) {
         weaponSystem.armorPlateGroup.visible = false;
@@ -6807,6 +7492,21 @@ function animate(now) {
         brStormDamageAccum = 0;
       }
 
+      // Authentic CODM 5-second Red Out-of-Bounds Perimeter Countdown
+      if (player.alive && brMode.isOutOfBounds?.(player.pos.x, player.pos.z)) {
+        outOfBoundsTimer += dt;
+        const left = Math.max(0, 5.0 - outOfBoundsTimer);
+        hud.updateOutOfBoundsHud?.(left);
+        if (outOfBoundsTimer >= 5.0) {
+          outOfBoundsTimer = 0;
+          hud.updateOutOfBoundsHud?.(0);
+          onDamagePlayer(999, 'OUT OF BOUNDS', 'zone', 'MAP BOUNDARY', null, true);
+        }
+      } else if (outOfBoundsTimer > 0) {
+        outOfBoundsTimer = 0;
+        hud.updateOutOfBoundsHud?.(0);
+      }
+
       const totalAlive = botManager.getAliveCount() + getLivingRemoteHostileCount() + (player.alive ? 1 : 0);
       hud.updateBRStatus({
         alive: totalAlive,
@@ -6818,7 +7518,7 @@ function animate(now) {
       });
       hud.updateCompass(player.yaw);
       activeInteractPrompt = resolveNearbyBRInteraction();
-      hud.updateLootPrompt(isDeathBoxMenuOpen ? null : activeInteractPrompt);
+      hud.updateLootPrompt(isDeathBoxMenuOpen || isArsenalMenuOpen ? null : activeInteractPrompt);
     } else if (gameMode === 'br') {
       hud.updateCompass(player.yaw);
       activeInteractPrompt = null;
@@ -6885,26 +7585,39 @@ function animate(now) {
       hud.updateScore(teamAScore, teamBScore, getActiveTargetScore(), matchTimeSec);
     }
 
-    // Update minimap at ~20Hz with full mapMeta (POIs, roads, biomes & river waterRects)
+    // Update minimap & fullscreen 8KM Tactical Map at ~20Hz
     minimapAccum += dt;
     if (minimapAccum >= 0.05) {
       minimapAccum = 0;
+      const livePlayerSnap = {
+        x: player.pos.x,
+        z: player.pos.z,
+        position: player.pos,
+        yaw: player.yaw,
+        alive: player.alive,
+        isDead: !player.alive,
+        firingTimer: player.firingTimer
+      };
+      const liveEntities = getCombinedMinimapEntities();
+      const liveMeta = getActiveMapMeta();
       hud.updateMinimap(
         activeArena.bounds,
         activeArena.colliders,
-        {
-          x: player.pos.x,
-          z: player.pos.z,
-          position: player.pos,
-          yaw: player.yaw,
-          alive: player.alive,
-          isDead: !player.alive,
-          firingTimer: player.firingTimer
-        },
-        getCombinedMinimapEntities(),
+        livePlayerSnap,
+        liveEntities,
         activeBrZoneState,
-        getActiveMapMeta()
+        liveMeta
       );
+      if (isTacticalMapOpen) {
+        hud.updateTacticalMap?.(
+          livePlayerSnap,
+          liveEntities,
+          activeArena.colliders,
+          activeArena.bounds,
+          activeBrZoneState,
+          liveMeta
+        );
+      }
     }
   } else if (gameState === 'lobby') {
     // Live 3D CODM Lobby Operator Showcase on active map (Killhouse for MP, Pixel Isolated for BR!)
