@@ -203,6 +203,8 @@ export class HUDController {
     this.setAdsSensValEl = document.getElementById('set-ads-sens-val');
     this.setBtnScaleEl = document.getElementById('set-btn-scale');
     this.setBtnScaleValEl = document.getElementById('set-btn-scale-val');
+    this.setBtnOpacityEl = document.getElementById('set-btn-opacity');
+    this.setBtnOpacityValEl = document.getElementById('set-btn-opacity-val');
     this.setServerUrlEl = document.getElementById('set-server-url');
     this.btnApplyServer = document.getElementById('btn-apply-server');
 
@@ -548,6 +550,7 @@ export class HUDController {
       touchSens: 1.0,
       adsSens: 0.55,
       btnScale: 1.0,
+      btnOpacity: 0.82,
     };
 
     // Pooled 6 visual sound radar directional markers
@@ -1487,6 +1490,12 @@ export class HUDController {
         emitSettings();
       });
     }
+    if (this.setBtnOpacityEl) {
+      this.setBtnOpacityEl.addEventListener('input', () => {
+        this._settings.btnOpacity = Number(this.setBtnOpacityEl.value) || 0.82;
+        emitSettings();
+      });
+    }
     if (this.btnApplyServer) {
       this.btnApplyServer.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1872,8 +1881,8 @@ export class HUDController {
         el.classList.remove('hud-custom-placed');
         el.style.left = '';
         el.style.top = '';
-        el.style.opacity = '';
-        el.style.transform = '';
+        el.style.removeProperty('--btn-custom-scale');
+        el.style.removeProperty('--btn-custom-opacity');
         continue;
       }
       if (Number.isFinite(cfg.xPct) && Number.isFinite(cfg.yPct)) {
@@ -1882,9 +1891,17 @@ export class HUDController {
         el.style.top = `${cfg.yPct.toFixed(2)}%`;
       }
       const sc = Number.isFinite(cfg.scale) ? clamp(cfg.scale, 0.65, 1.5) : 1.0;
-      el.style.transform = sc !== 1.0 ? `scale(${sc.toFixed(2)})` : '';
+      if (sc !== 1.0) {
+        el.style.setProperty('--btn-custom-scale', sc.toFixed(2));
+      } else {
+        el.style.removeProperty('--btn-custom-scale');
+      }
       const op = Number.isFinite(cfg.opacity) ? clamp(cfg.opacity, 0.3, 1.0) : 1.0;
-      el.style.opacity = op !== 1.0 ? op.toFixed(2) : '';
+      if (op !== 1.0) {
+        el.style.setProperty('--btn-custom-opacity', op.toFixed(2));
+      } else {
+        el.style.removeProperty('--btn-custom-opacity');
+      }
     }
   }
 
@@ -2315,6 +2332,9 @@ export class HUDController {
     if (Number.isFinite(Number(settings.btnScale))) {
       this._settings.btnScale = clamp(Number(settings.btnScale), 0.8, 1.3);
     }
+    if (Number.isFinite(Number(settings.btnOpacity))) {
+      this._settings.btnOpacity = clamp(Number(settings.btnOpacity), 0.3, 1.0);
+    }
 
     if (this.setAutoFireBtn) {
       this.setAutoFireBtn.textContent = this._settings.autoFire ? 'SIMPLE (AUTO-FIRE)' : 'ADVANCED (MANUAL)';
@@ -2344,6 +2364,8 @@ export class HUDController {
     if (this.setAdsSensValEl) this.setAdsSensValEl.textContent = `${this._settings.adsSens.toFixed(2)}X`;
     if (this.setBtnScaleEl) this.setBtnScaleEl.value = String(this._settings.btnScale);
     if (this.setBtnScaleValEl) this.setBtnScaleValEl.textContent = `${Math.round(this._settings.btnScale * 100)}%`;
+    if (this.setBtnOpacityEl) this.setBtnOpacityEl.value = String(this._settings.btnOpacity);
+    if (this.setBtnOpacityValEl) this.setBtnOpacityValEl.textContent = `${Math.round(this._settings.btnOpacity * 100)}%`;
 
     if (settings.serverUrl !== undefined && this.setServerUrlEl && document.activeElement !== this.setServerUrlEl) {
       this.setServerUrlEl.value = String(settings.serverUrl || '');
@@ -2352,6 +2374,7 @@ export class HUDController {
     if (this.touchControlsEl) {
       this.touchControlsEl.classList.toggle('hud-layout-claw', this._settings.hudLayout === 'claw');
       this.touchControlsEl.style.setProperty('--touch-scale', String(this._settings.btnScale));
+      this.touchControlsEl.style.setProperty('--touch-opacity', String(this._settings.btnOpacity));
     }
   }
 
@@ -2697,6 +2720,16 @@ export class HUDController {
     }
   }
 
+  _setButtonLabel(btn, text) {
+    if (!btn) return;
+    const labelEl = btn.querySelector('.touch-btn-label');
+    if (labelEl) {
+      if (labelEl.textContent !== text) labelEl.textContent = text;
+    } else if (btn.textContent !== text) {
+      btn.textContent = text;
+    }
+  }
+
   updateVehicleHud({ active = false, speed = 0, kind = 'atv', altitude = 0, flareCooldown = 0 } = {}) {
     if (!this.vehicleHudEl) return;
     this.vehicleHudEl.classList.toggle('hidden', !active);
@@ -2711,10 +2744,12 @@ export class HUDController {
     if (this.btnTouchDown) this.btnTouchDown.classList.toggle('hidden', !isChopper);
     if (this.btnTouchFlare) {
       this.btnTouchFlare.classList.toggle('hidden', !isChopper);
-      this.btnTouchFlare.textContent = flareCooldown > 0.2 ? `FLARE ${Math.ceil(flareCooldown)}s` : 'FLARE';
+      this._setButtonLabel(this.btnTouchFlare, flareCooldown > 0.2 ? `${Math.ceil(flareCooldown)}s` : 'FLARE');
     }
     if (this.btnTouchHorn) this.btnTouchHorn.classList.toggle('hidden', isChopper || isBoard);
-    if (this.btnTouchExit) this.btnTouchExit.textContent = isBoard ? 'STOW' : (isChopper && alt > 12 ? 'BAIL' : 'EXIT');
+    if (this.btnTouchExit) {
+      this._setButtonLabel(this.btnTouchExit, isBoard ? 'STOW' : (isChopper && alt > 12 ? 'BAIL' : 'EXIT'));
+    }
 
     if (this.vehicleSpeedTextEl) {
       if (isChopper) {
@@ -2736,7 +2771,7 @@ export class HUDController {
     const on = Boolean(active);
     if (this.btnTouchBoard) {
       this.btnTouchBoard.classList.toggle('active', on);
-      this.btnTouchBoard.textContent = on ? 'STOW' : 'BOARD';
+      this._setButtonLabel(this.btnTouchBoard, on ? 'STOW' : 'BOARD');
     }
   }
 
@@ -4075,6 +4110,11 @@ export class HUDController {
       this.platesCountEl.classList.toggle('empty', safePlates === 0);
     }
 
+    if (this.btnTouchPlate) {
+      this._setButtonLabel(this.btnTouchPlate, `PLATE x${safePlates}`);
+      this.btnTouchPlate.classList.toggle('empty', safePlates === 0);
+    }
+
     if (this.platingBarWrapEl) {
       this.platingBarWrapEl.classList.toggle('hidden', !isPlating);
       if (isPlating && this.platingBarFillEl) {
@@ -4099,10 +4139,7 @@ export class HUDController {
     }
 
     if (this.btnTouchFrag) {
-      const mobileTxt = `FRAG x${safeCount}`;
-      if (this.btnTouchFrag.textContent !== mobileTxt) {
-        this.btnTouchFrag.textContent = mobileTxt;
-      }
+      this._setButtonLabel(this.btnTouchFrag, `FRAG x${safeCount}`);
       this.btnTouchFrag.classList.toggle('empty', safeCount === 0);
     }
   }
@@ -4122,10 +4159,7 @@ export class HUDController {
     }
 
     if (this.btnTouchSmoke) {
-      const mobileTxt = `SMOKE x${safeCount}`;
-      if (this.btnTouchSmoke.textContent !== mobileTxt) {
-        this.btnTouchSmoke.textContent = mobileTxt;
-      }
+      this._setButtonLabel(this.btnTouchSmoke, `SMK x${safeCount}`);
       this.btnTouchSmoke.classList.toggle('empty', safeCount === 0);
     }
   }
@@ -4191,6 +4225,10 @@ export class HUDController {
     } else {
       this.stancePillEl.classList.add('hidden');
     }
+
+    if (this.btnTouchSlide) {
+      this.btnTouchSlide.classList.toggle('active', normalized === 'slide' || normalized === 'crouch');
+    }
   }
 
   updateClassSkill(skillName, chargeNorm, isActive, activeTimeLeft) {
@@ -4211,6 +4249,11 @@ export class HUDController {
 
     if (this.btnTouchSkill) {
       this.btnTouchSkill.classList.toggle('ready', ready);
+      this.btnTouchSkill.classList.toggle('active', active);
+      const mobileSkillTxt = active
+        ? `${Math.max(0, activeTimeLeft || 0).toFixed(1)}s`
+        : (ready ? 'READY' : `${Math.floor(pct)}%`);
+      this._setButtonLabel(this.btnTouchSkill, mobileSkillTxt);
     }
 
     if (this.skillStatusEl) {
@@ -4378,6 +4421,10 @@ export class HUDController {
       if (this.crosshairEl) {
         this.crosshairEl.classList.toggle('hidden', anyOverlay);
       }
+    }
+
+    if (this.btnTouchAds) {
+      this.btnTouchAds.classList.toggle('active', aiming || anyOverlay);
     }
 
     if (!anyOverlay && this.crosshairEl) {
@@ -4685,7 +4732,7 @@ export class HUDController {
           : 'APPROACHING DROP ZONE...';
       }
       if (this.btnDropAction) {
-        this.btnDropAction.textContent = 'JUMP!';
+        this._setButtonLabel(this.btnDropAction, 'JUMP!');
         this.btnDropAction.classList.toggle('hidden', !canJump);
       }
     } else if (phase === 'skydive' || phase === 'wingsuit') {
@@ -4702,7 +4749,7 @@ export class HUDController {
           : `ALT ${alt}m \u2022 LOOK LEVEL = GLIDE \u2022 LOOK DOWN = DIVE \u2022 AUTO-CHUTE 24m`;
       }
       if (this.btnDropAction) {
-        this.btnDropAction.textContent = 'OPEN CHUTE!';
+        this._setButtonLabel(this.btnDropAction, 'OPEN CHUTE!');
         this.btnDropAction.classList.remove('hidden');
       }
     } else if (phase === 'parachute') {
@@ -4786,6 +4833,14 @@ export class HUDController {
       }
     }
     if (this.btnTouchLoot) {
+      const lootTag = nearbyLoot.type === 'arsenal'
+        ? 'ARSENAL'
+        : (nearbyLoot.type === 'vehicle'
+          ? 'DRIVE'
+          : (nearbyLoot.type === 'zipline'
+            ? 'ZIP'
+            : (nearbyLoot.type === 'dogtag' ? 'TAG' : 'LOOT')));
+      this._setButtonLabel(this.btnTouchLoot, lootTag);
       this.btnTouchLoot.classList.remove('hidden');
     }
   }
@@ -5408,7 +5463,7 @@ export class HUDController {
       this.hudViewBtn.classList.toggle('active', isTpp);
     }
     if (this.btnTouchView) {
-      this.btnTouchView.textContent = shortLabel;
+      this._setButtonLabel(this.btnTouchView, shortLabel);
       this.btnTouchView.classList.toggle('active', isTpp);
     }
   }

@@ -155,7 +155,8 @@ const DEFAULT_SETTINGS = {
   gfxQuality: 'med',
   touchSens: 1.0,
   adsSens: 0.55,
-  btnScale: 1.0
+  btnScale: 1.0,
+  btnOpacity: 0.82
 };
 
 function loadSettings() {
@@ -170,7 +171,8 @@ function loadSettings() {
       gfxQuality: ['low', 'med', 'high'].includes(p.gfxQuality) ? p.gfxQuality : 'med',
       touchSens: Math.max(0.4, Math.min(2.2, Number(p.touchSens) || 1.0)),
       adsSens: Math.max(0.3, Math.min(1.4, Number(p.adsSens) || 0.55)),
-      btnScale: Math.max(0.8, Math.min(1.3, Number(p.btnScale) || 1.0))
+      btnScale: Math.max(0.8, Math.min(1.3, Number(p.btnScale) || 1.0)),
+      btnOpacity: Math.max(0.3, Math.min(1.0, Number.isFinite(Number(p.btnOpacity)) ? Number(p.btnOpacity) : 0.82))
     };
   } catch (_) {
     return { ...DEFAULT_SETTINGS };
@@ -200,6 +202,9 @@ function applyPlayerSettings(next = {}) {
   }
   if (Number.isFinite(Number(next.btnScale))) {
     playerSettings.btnScale = Math.max(0.8, Math.min(1.3, Number(next.btnScale)));
+  }
+  if (Number.isFinite(Number(next.btnOpacity))) {
+    playerSettings.btnOpacity = Math.max(0.3, Math.min(1.0, Number(next.btnOpacity)));
   }
   saveSettings();
   if (typeof applyRenderResolution === 'function') applyRenderResolution();
