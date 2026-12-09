@@ -82,6 +82,7 @@ const TOUCH_LOOK_SENS = 0.0052;
 const PITCH_LIMIT = Math.PI * 0.5 - 0.06;
 
 const PROFILE_STORAGE_KEY = 'mini_codm_profile';
+const SETTINGS_STORAGE_KEY = 'mini_codm_settings';
 const XP_PER_LEVEL = 500;
 
 const STREAK_DEFS = [
@@ -142,6 +143,64 @@ const brMode = new BRModeManager(scene, activeArena);
 const combatExtras = new CombatExtras(scene, activeArena, soundFX);
 const vfxSystem = new VFXSystem(scene, activeArena, soundFX);
 const netClient = new NetClient();
+
+// --- Mobile HUD & Controls Settings (Auto-Fire, Aim Assist, Claw Layout, Sensitivity) ---
+const DEFAULT_SETTINGS = {
+  autoFire: false,
+  aimAssist: true,
+  hudLayout: 'thumbs',
+  touchSens: 1.0,
+  adsSens: 0.55,
+  btnScale: 1.0
+};
+
+function loadSettings() {
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const p = JSON.parse(raw);
+    return {
+      autoFire: Boolean(p.autoFire),
+      aimAssist: p.aimAssist !== undefined ? Boolean(p.aimAssist) : true,
+      hudLayout: p.hudLayout === 'claw' ? 'claw' : 'thumbs',
+      touchSens: Math.max(0.4, Math.min(2.2, Number(p.touchSens) || 1.0)),
+      adsSens: Math.max(0.3, Math.min(1.4, Number(p.adsSens) || 0.55)),
+      btnScale: Math.max(0.8, Math.min(1.3, Number(p.btnScale) || 1.0))
+    };
+  } catch (_) {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+const playerSettings = loadSettings();
+
+function saveSettings() {
+  try {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(playerSettings));
+  } catch (_) {
+    // ignore storage restrictions
+  }
+}
+
+function applyPlayerSettings(next = {}) {
+  if (typeof next.autoFire === 'boolean') playerSettings.autoFire = next.autoFire;
+  if (typeof next.aimAssist === 'boolean') playerSettings.aimAssist = next.aimAssist;
+  if (next.hudLayout === 'claw' || next.hudLayout === 'thumbs') playerSettings.hudLayout = next.hudLayout;
+  if (Number.isFinite(Number(next.touchSens))) {
+    playerSettings.touchSens = Math.max(0.4, Math.min(2.2, Number(next.touchSens)));
+  }
+  if (Number.isFinite(Number(next.adsSens))) {
+    playerSettings.adsSens = Math.max(0.3, Math.min(1.4, Number(next.adsSens)));
+  }
+  if (Number.isFinite(Number(next.btnScale))) {
+    playerSettings.btnScale = Math.max(0.8, Math.min(1.3, Number(next.btnScale)));
+  }
+  saveSettings();
+  hud.applySettingsUI?.({
+    ...playerSettings,
+    serverUrl: netClient.getServerBaseUrl ? netClient.getServerBaseUrl() : ''
+  });
+}
 
 // --- Persistent Player Profile (Rank / XP / Credits / Loadout / Account Sync) ---
 let profileSyncTimer = null;
@@ -477,6 +536,29 @@ let currentPoiId = '';
 let dropPhase = 'landed'; // 'landed' | 'plane' | 'skydive' | 'parachute'
 let planeHumTimer = 0;
 let chuteSwayPhase = 0;
+
+// --- Match Warmup / Countdown, Auto-Fire & Visual Sound Radar State ---
+let matchStage = 'idle'; // 'idle' | 'searching' | 'warmup' | 'mp_ready' | 'live'
+let matchStageTimer = 0;
+let lastCountdownWhole = -1;
+let autoFireLockTimer = 0;
+let autoFireHolding = false;
+let soundRadarAccum = 0;
+const _aaCamPos = new THREE.Vector3();
+const _aaCamDir = new THREE.Vector3();
+const _aaTargetPos = new THREE.Vector3();
+const _aaToTarget = new THREE.Vector3();
+const _aaRayOrigin = new THREE.Vector3();
+const _aaShoulderPos = new THREE.Vector3();
+const _aaDelta = new THREE.Vector3();
+
+function isInvulnerableStage() {
+  return matchStage === 'searching' || matchStage === 'warmup' || matchStage === 'mp_ready';
+}
+
+function isFrozenReadyStage() {
+  return matchStage === 'searching' || matchStage === 'mp_ready';
+}
 
 // --- Interactive Death Box Modal & Remote Multiplayer State ---
 let isDeathBoxMenuOpen = false;
@@ -969,7 +1051,8 @@ function syncNetStatusHUD() {
     roomCode: netClient.roomCode,
     playerCount: netClient.playerCount,
     lanUrl: netClient.lanUrl,
-    mode: netClient.inRoom ? (netClient.roomMode || gameMode) : gameMode
+    mode: netClient.inRoom ? (netClient.roomMode || gameMode) : gameMode,
+    team: getPlayerTeam()
   });
   if (hud.isFriendsPanelOpen && hud.isFriendsPanelOpen()) {
     hud.renderFriendsData(cachedFriendsData, {
@@ -1118,9 +1201,210 @@ function isUsingTppCamera() {
   return !weaponSystem.isScoped && overlay === 'none';
 }
 
+// --- CODM Visual Sound Radar, Auto-Fire & Subtle Mobile Aim Assist ---
+function emitSoundIndicatorFrom(worldPos, kind = 'footstep') {
+  if (!worldPos || gameState !== 'playing' || !player.alive) return;
+  const dx = worldPos.x - player.pos.x;
+  const dz = worldPos.z - player.pos.z;
+  if (dx * dx + dz * dz < 0.25) return;
+
+  const fwdX = -Math.sin(player.yaw);
+  const fwdZ = -Math.cos(player.yaw);
+  const rightX = Math.cos(player.yaw);
+  const rightZ = -Math.sin(player.yaw);
+
+  const fDot = dx * fwdX + dz * fwdZ;
+  const rDot = dx * rightX + dz * rightZ;
+  const relAngle = Math.atan2(rDot, fDot);
+  hud.showSoundIndicator?.(relAngle, kind);
+}
+
+function updateVisualSoundRadar(dt) {
+  if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed') return;
+  soundRadarAccum += dt;
+  if (soundRadarAccum < 0.28) return;
+  soundRadarAccum = 0;
+
+  const pTeam = getPlayerTeam();
+  const footRadSq = 22 * 22;
+  let nearestBot = null;
+  let nearestBotDistSq = footRadSq;
+
+  for (let i = 0; i < botManager.bots.length; i++) {
+    const b = botManager.bots[i];
+    if (!b.activeInMode || !b.alive || !b.isMoving || b.team === pTeam) continue;
+    const dx = b.pos.x - player.pos.x;
+    const dz = b.pos.z - player.pos.z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < nearestBotDistSq) {
+      nearestBotDistSq = dSq;
+      nearestBot = b;
+    }
+  }
+  if (nearestBot) {
+    emitSoundIndicatorFrom(nearestBot.pos, 'footstep');
+  }
+
+  for (const r of remotePlayers.values()) {
+    if (!r.alive || r.dropPhase === 'plane' || !isRemotePlayerHostile(r)) continue;
+    const moving = (r.state && Number(r.state.speedNorm) > 0.15);
+    if (!moving) continue;
+    const dx = r.pos.x - player.pos.x;
+    const dz = r.pos.z - player.pos.z;
+    if (dx * dx + dz * dz < footRadSq) {
+      emitSoundIndicatorFrom(r.pos, 'footstep');
+      break;
+    }
+  }
+}
+
+function releaseAutoFire() {
+  autoFireLockTimer = 0;
+  if (autoFireHolding) {
+    autoFireHolding = false;
+    weaponSystem.setFireHeld(mouseFireHeld || touchFireHeld);
+  }
+}
+
+function updateAutoFire(dt, canFire) {
+  const cfg = weaponSystem.currentConfig;
+  const eligible =
+    playerSettings.autoFire &&
+    canFire &&
+    !mouseFireHeld &&
+    !touchFireHeld &&
+    dropPhase === 'landed' &&
+    (matchStage === 'live' || matchStage === 'warmup') &&
+    cfg &&
+    !cfg.isMelee &&
+    !weaponSystem.isReloading;
+
+  if (!eligible) {
+    releaseAutoFire();
+    return;
+  }
+
+  camera.updateMatrixWorld(true);
+  camera.getWorldPosition(_aaCamPos);
+  camera.getWorldDirection(_aaCamDir);
+
+  let rayStart = _aaCamPos;
+  let rayRange = cfg.range || 80;
+  if (isUsingTppCamera()) {
+    _aaShoulderPos.set(player.pos.x, player.pos.y + player.currentEyeHeight, player.pos.z);
+    _aaDelta.subVectors(_aaShoulderPos, _aaCamPos);
+    const proj = Math.max(0, _aaDelta.dot(_aaCamDir));
+    _aaRayOrigin.copy(_aaCamPos).addScaledVector(_aaCamDir, proj);
+    rayStart = _aaRayOrigin;
+    rayRange = Math.max(1, rayRange - proj);
+  }
+
+  const worldHit = raycastColliders(rayStart, _aaCamDir, rayRange, activeArena.colliders, activeArena.getGroundHeight);
+  const maxDist = worldHit ? worldHit.distance : rayRange;
+  const botHit = botManager.raycastBots(rayStart, _aaCamDir, maxDist, getPlayerTeam());
+  const remoteHit = raycastRemotePlayers(rayStart, _aaCamDir, maxDist);
+
+  if (botHit || remoteHit) {
+    autoFireLockTimer += dt;
+    if (autoFireLockTimer >= 0.085) {
+      if (!autoFireHolding) {
+        autoFireHolding = true;
+        weaponSystem.triggerFireOnce();
+      }
+      weaponSystem.setFireHeld(true);
+    }
+  } else {
+    releaseAutoFire();
+  }
+}
+
+function updateMobileAimAssist(dt) {
+  if (
+    !playerSettings.aimAssist ||
+    !isTouchMode ||
+    !player.alive ||
+    dropPhase !== 'landed' ||
+    isDeathBoxMenuOpen ||
+    (matchStage !== 'live' && matchStage !== 'warmup')
+  ) {
+    return;
+  }
+
+  camera.updateMatrixWorld(true);
+  camera.getWorldPosition(_aaCamPos);
+  camera.getWorldDirection(_aaCamDir);
+
+  const pTeam = getPlayerTeam();
+  const minCos = Math.cos(THREE.MathUtils.degToRad(4.5));
+  const maxRangeSq = 48 * 48;
+  let bestDot = minCos;
+  let bestTargetPos = null;
+
+  for (let i = 0; i < botManager.bots.length; i++) {
+    const b = botManager.bots[i];
+    if (!b.activeInMode || !b.alive || b.team === pTeam) continue;
+    _aaTargetPos.set(b.pos.x, b.pos.y + 1.25, b.pos.z);
+    _aaToTarget.subVectors(_aaTargetPos, _aaCamPos);
+    const dSq = _aaToTarget.lengthSq();
+    if (dSq < 1.0 || dSq > maxRangeSq) continue;
+    _aaToTarget.divideScalar(Math.sqrt(dSq));
+    const dot = _aaToTarget.dot(_aaCamDir);
+    if (dot > bestDot) {
+      if (hasLineOfSight(_aaCamPos, _aaTargetPos, activeArena.colliders, activeArena.getGroundHeight)) {
+        bestDot = dot;
+        bestTargetPos = _aaTargetPos.clone();
+      }
+    }
+  }
+
+  for (const r of remotePlayers.values()) {
+    if (!r.alive || r.dropPhase === 'plane' || !isRemotePlayerHostile(r)) continue;
+    _aaTargetPos.set(r.pos.x, r.pos.y + 1.25, r.pos.z);
+    _aaToTarget.subVectors(_aaTargetPos, _aaCamPos);
+    const dSq = _aaToTarget.lengthSq();
+    if (dSq < 1.0 || dSq > maxRangeSq) continue;
+    _aaToTarget.divideScalar(Math.sqrt(dSq));
+    const dot = _aaToTarget.dot(_aaCamDir);
+    if (dot > bestDot) {
+      if (hasLineOfSight(_aaCamPos, _aaTargetPos, activeArena.colliders, activeArena.getGroundHeight)) {
+        bestDot = dot;
+        bestTargetPos = _aaTargetPos.clone();
+      }
+    }
+  }
+
+  if (!bestTargetPos) return;
+
+  const dx = bestTargetPos.x - _aaCamPos.x;
+  const dy = bestTargetPos.y - _aaCamPos.y;
+  const dz = bestTargetPos.z - _aaCamPos.z;
+  const horiz = Math.hypot(dx, dz) || 0.001;
+  const targetYaw = Math.atan2(-dx, -dz);
+  const targetPitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, Math.atan2(dy, horiz)));
+
+  let dYaw = targetYaw - player.yaw;
+  while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+  while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+  const dPitch = targetPitch - player.pitch;
+
+  const pull = Math.min(0.18, 3.2 * dt);
+  player.yaw += Math.max(-0.04, Math.min(0.04, dYaw * pull));
+  player.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, player.pitch + Math.max(-0.03, Math.min(0.03, dPitch * pull))));
+}
+
 // --- Bot Manager ---
-function onBotShotVFX(fromPos, toPos, hitNormal, color) {
+function onBotShotVFX(fromPos, toPos, hitNormal, color, botTeam = null) {
   weaponSystem.spawnShotVFX(fromPos, toPos, hitNormal, color, 0.045);
+  if (
+    gameState === 'playing' &&
+    player.alive &&
+    fromPos &&
+    botTeam &&
+    botTeam !== getPlayerTeam() &&
+    fromPos.distanceTo(player.pos) <= 42
+  ) {
+    emitSoundIndicatorFrom(fromPos, 'gunshot');
+  }
 }
 
 function addStreakScore(points) {
@@ -1240,7 +1524,7 @@ function onKillEvent(
   victimPos = null,
   victimWeaponId = null
 ) {
-  if (gameState !== 'playing') return;
+  if (gameState !== 'playing' || isInvulnerableStage()) return;
 
   if (gameMode === 'mp') {
     if (attackerTeam === 'teamA') {
@@ -1321,7 +1605,7 @@ function onDamagePlayer(
   attackerId = null,
   isHeadshot = false
 ) {
-  if (gameState !== 'playing' || !player.alive) return;
+  if (gameState !== 'playing' || !player.alive || isInvulnerableStage()) return;
   if (!bypassArmor && player.spawnProtection > 0) return;
 
   let remaining = Math.max(0, amount);
@@ -1854,7 +2138,7 @@ function firePurifierConeTick() {
       hitArmor: hitArm,
       isFire: true
     });
-    if (netClient.inRoom) {
+    if (netClient.inRoom && !isInvulnerableStage()) {
       netClient.sendDamage({
         targetId: r.id,
         amount: PURIFIER_TICK_DAMAGE,
@@ -2026,13 +2310,15 @@ function handleExplosion({ pos, radius, maxDamage, ownerName, ownerTeam, weaponN
         if (r.armor > 0) remoteHitArmor = true;
         r.rig.flashHit(0.08);
         spawnWorldDamageNumber(_remoteBlastTarget, dmg, { isHeadshot: false, hitArmor: r.armor > 0 });
-        netClient.sendDamage({
-          targetId: r.id,
-          amount: dmg,
-          isHeadshot: false,
-          weaponName,
-          fromPos: { x: pos.x, y: pos.y || 0, z: pos.z }
-        });
+        if (!isInvulnerableStage()) {
+          netClient.sendDamage({
+            targetId: r.id,
+            amount: dmg,
+            isHeadshot: false,
+            weaponName,
+            fromPos: { x: pos.x, y: pos.y || 0, z: pos.z }
+          });
+        }
       }
     }
   }
@@ -2100,8 +2386,8 @@ function triggerDropAction() {
 
 function updateBRDropPhase(dt, brStatus) {
   // Look input works smoothly while on plane, skydiving, and parachuting
-  const rawLookX = pendingMouseDX * MOUSE_SENS + pendingTouchDX * TOUCH_LOOK_SENS;
-  const rawLookY = pendingMouseDY * MOUSE_SENS + pendingTouchDY * TOUCH_LOOK_SENS;
+  const rawLookX = pendingMouseDX * MOUSE_SENS + pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens;
+  const rawLookY = pendingMouseDY * MOUSE_SENS + pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens;
   pendingMouseDX = 0;
   pendingMouseDY = 0;
   pendingTouchDX = 0;
@@ -2692,6 +2978,7 @@ function clearTransientInputs() {
   jumpRequested = false;
   mouseFireHeld = false;
   touchFireHeld = false;
+  releaseAutoFire();
   cancelPlating();
   cancelSlide();
   player.isGrappling = false;
@@ -2699,6 +2986,270 @@ function clearTransientInputs() {
   weaponSystem.setFireHeld(false);
   weaponSystem.setAiming(false);
   hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+}
+
+function pickClearBRWarmupPlayerSpawn() {
+  const cols = activeArena.colliders || [];
+  const candidates = [
+    { x: 0, z: 12 },
+    { x: -6, z: 10 },
+    { x: 6, z: 10 },
+    { x: 0, z: 4 },
+    { x: -10, z: 14 },
+    { x: 10, z: 14 }
+  ];
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    const gy = getGroundY(c.x, c.z);
+    if (gy < -0.05) continue;
+    let blocked = false;
+    for (let k = 0; k < cols.length; k++) {
+      const b = cols[k];
+      if (b.minY > gy + 2.1 || b.maxY < gy + 0.1) continue;
+      if (c.x >= b.minX - 0.9 && c.x <= b.maxX + 0.9 && c.z >= b.minZ - 0.9 && c.z <= b.maxZ + 0.9) {
+        blocked = true;
+        break;
+      }
+    }
+    if (!blocked) {
+      return { x: c.x, y: gy, z: c.z, yaw: Math.PI };
+    }
+  }
+  return { x: 0, y: getGroundY(0, 12), z: 12, yaw: Math.PI };
+}
+
+function enterBRWarmupIsland() {
+  matchStage = 'warmup';
+  matchStageTimer = 15.0;
+  lastCountdownWhole = 15;
+  dropPhase = 'landed';
+  playerChute.visible = false;
+  playerChute.rotation.z = 0;
+
+  weaponSystem.setInfiniteReserve(true);
+  weaponSystem.setLoadout([selectedPrimaryId, selectedSecondaryId, selectedMeleeId]);
+  weaponSystem.applyCamo(selectedCamoId);
+  weaponSystem.equipOptic(selectedOpticId);
+  weaponSystem.resetAllAmmo();
+  weaponSystem.equip(0);
+  syncPlayerRigWeapon();
+  hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
+
+  const wp = pickClearBRWarmupPlayerSpawn();
+  player.pos.set(wp.x, wp.y, wp.z);
+  player.velY = 0;
+  player.yaw = wp.yaw;
+  player.pitch = 0;
+  player.grounded = true;
+  player.hp = player.maxHp;
+  player.armor = player.maxArmor;
+  player.alive = true;
+  if (playerRig) {
+    playerRig.group.position.copy(player.pos);
+    playerRig.group.rotation.set(0, player.yaw, 0);
+  }
+  updatePlayerCamera(0.016);
+
+  botManager.setMode('br', { parachuteDrop: false, warmupStaging: true });
+  const totalOps = botManager.getAliveCount() + getLivingRemoteHostileCount() + 1;
+  hud.updateWarmupHud?.({
+    active: true,
+    phase: 'warmup',
+    secondsLeft: 15,
+    playersText: `${totalOps} / 16 OPERATORS • PRACTICE FIRE ENABLED (NO DAMAGE)`,
+    canSkip: true
+  });
+  hud.updateBRStatus({
+    alive: totalOps,
+    kills: 0,
+    phaseLabel: 'WARMUP STAGING',
+    timerSec: 15,
+    inZone: true,
+    airdropBanner: ''
+  });
+  syncPlayerCombatHUD();
+  syncWeaponHUD();
+}
+
+function beginLiveBRDrop() {
+  matchStage = 'live';
+  matchStageTimer = 0;
+  lastCountdownWhole = -1;
+  matchTimeSec = 0;
+  brStormDamageAccum = 0;
+  nearbyLoot = null;
+  lastAirdropBanner = '';
+  closeDeathBoxMenu({ relock: false });
+  deactivateActiveSkill();
+  syncUavState();
+  skillCharge = 0;
+  combatExtras.clearAll();
+  vfxSystem.clearAll();
+  releaseAutoFire();
+
+  hud.updateWarmupHud?.({ active: false, phase: 'live', secondsLeft: 0, playersText: '', canSkip: false });
+  hud.updateLootPrompt(null);
+
+  weaponSystem.clearMods();
+  hud.updateWeaponMods([]);
+  weaponSystem.setInfiniteReserve(false);
+  weaponSystem.setLoadout(['pistol', 'pistol', 'knife']);
+  weaponSystem.applyCamo(selectedCamoId);
+  weaponSystem.equipOptic('iron');
+  weaponSystem.resetAllAmmo();
+  weaponSystem.equip(0);
+  weaponSystem.resetReserveAmmo({ heavy: 0, light: 36, shotgun: 0, sniper: 0 });
+  updateReloadSpeedMultiplier();
+  syncPlayerRigWeapon();
+  if (weaponSystem.armorPlateGroup) {
+    weaponSystem.armorPlateGroup.visible = false;
+  }
+  camera.fov = 75;
+  camera.updateProjectionMatrix();
+  hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
+
+  botManager.setMode('br', { parachuteDrop: true, warmupStaging: false });
+  respawnPlayer(true);
+  player.plates = Math.min(player.maxPlates, 2);
+  player.grenades = 1;
+  player.smokes = 1;
+  hud.updateGrenades(player.grenades, player.maxGrenades);
+  hud.updateSmokes(player.smokes, player.maxSmokes);
+  syncPlayerCombatHUD();
+
+  brMode.start();
+  if (roomTakenLootIds.size > 0) {
+    for (const takenId of roomTakenLootIds) {
+      brMode.removeLootById(takenId);
+    }
+  }
+  dropPhase = 'plane';
+  planeHumTimer = 0.1;
+  const planeState = brMode.getPlaneState();
+  if (planeState && planeState.pos) {
+    player.pos.copy(planeState.pos);
+  }
+  if (playerRig) playerRig.group.visible = false;
+  weaponSystem.weaponHolder.visible = false;
+
+  const initialZone = brMode.getZoneState();
+  const totalOps = botManager.getAliveCount() + getLivingRemoteHostileCount() + 1;
+  hud.updateDropHud({
+    phase: 'plane',
+    altitude: planeState ? Math.max(0, Math.round(planeState.pos.y - getGroundY(planeState.pos.x, planeState.pos.z))) : 72,
+    canJump: Boolean(planeState && planeState.canJump),
+    playersOnPlane: totalOps
+  });
+  hud.updateBRStatus({
+    alive: totalOps,
+    kills: 0,
+    phaseLabel: 'C-130 AIRDROP',
+    timerSec: 16,
+    inZone: true,
+    airdropBanner: ''
+  });
+  hud.updateCompass(player.yaw);
+  hud.updateMinimap(
+    activeArena.bounds,
+    activeArena.colliders,
+    { x: player.pos.x, z: player.pos.z, position: player.pos, yaw: player.yaw, alive: true, isDead: false, firingTimer: 0 },
+    getCombinedMinimapEntities(),
+    initialZone,
+    getActiveMapMeta()
+  );
+  soundFX.playCountdownTick?.(true);
+  hud.showMedal('DEPLOYING!', 'BOARDING C-130 CARGO PLANE', '#f5c518');
+  syncWeaponHUD();
+}
+
+function beginLiveMPMatch() {
+  matchStage = 'live';
+  matchStageTimer = 0;
+  lastCountdownWhole = -1;
+  matchTimeSec = 0;
+  botManager.setWarmupMode(false);
+  hud.updateWarmupHud?.({ active: false, phase: 'live', secondsLeft: 0, playersText: '', canSkip: false });
+  soundFX.playCountdownTick?.(true);
+  hud.showMedal('MATCH LIVE!', 'ELIMINATE HOSTILES', '#f5c518');
+}
+
+function skipWarmupStage() {
+  if (gameState !== 'playing') return;
+  if (matchStage === 'live' || matchStage === 'idle') return;
+  if (gameMode === 'br') {
+    beginLiveBRDrop();
+  } else {
+    beginLiveMPMatch();
+  }
+}
+
+function updateMatchStage(dt) {
+  if (matchStage === 'live' || matchStage === 'idle') return;
+
+  matchStageTimer -= dt;
+  const whole = Math.max(0, Math.ceil(matchStageTimer));
+
+  if (matchStage === 'searching') {
+    if (whole !== lastCountdownWhole && whole > 0) {
+      lastCountdownWhole = whole;
+      soundFX.playCountdownTick?.(false);
+    }
+    hud.updateWarmupHud?.({
+      active: true,
+      phase: 'searching',
+      secondsLeft: whole,
+      playersText: `FINDING BR MATCH... ${botManager.getAliveCount() + getLivingRemoteHostileCount() + 1} / 16 FOUND`,
+      canSkip: true
+    });
+    if (matchStageTimer <= 0) {
+      enterBRWarmupIsland();
+    }
+    return;
+  }
+
+  if (matchStage === 'warmup') {
+    if (whole !== lastCountdownWhole && whole > 0 && whole <= 3) {
+      lastCountdownWhole = whole;
+      soundFX.playCountdownTick?.(false);
+    }
+    const totalOps = botManager.getAliveCount() + getLivingRemoteHostileCount() + 1;
+    hud.updateWarmupHud?.({
+      active: true,
+      phase: 'warmup',
+      secondsLeft: whole,
+      playersText: `${totalOps} / 16 OPERATORS • PRACTICE FIRE ENABLED (NO DAMAGE)`,
+      canSkip: true
+    });
+    hud.updateBRStatus({
+      alive: totalOps,
+      kills: 0,
+      phaseLabel: 'WARMUP STAGING',
+      timerSec: whole,
+      inZone: true,
+      airdropBanner: ''
+    });
+    if (matchStageTimer <= 0) {
+      beginLiveBRDrop();
+    }
+    return;
+  }
+
+  if (matchStage === 'mp_ready') {
+    if (whole !== lastCountdownWhole && whole > 0 && whole <= 3) {
+      lastCountdownWhole = whole;
+      soundFX.playCountdownTick?.(false);
+    }
+    hud.updateWarmupHud?.({
+      active: true,
+      phase: 'mp_ready',
+      secondsLeft: whole,
+      playersText: '5V5 TDM • READY UP!',
+      canSkip: true
+    });
+    if (matchStageTimer <= 0) {
+      beginLiveMPMatch();
+    }
+  }
 }
 
 function resetMatch() {
@@ -2730,6 +3281,7 @@ function resetMatch() {
   playerChute.visible = false;
   playerChute.rotation.z = 0;
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
+  hud.hideRadioMenu?.();
 
   deactivateActiveSkill();
   syncUavState();
@@ -2753,13 +3305,13 @@ function resetMatch() {
   hud.updateWeaponMods([]);
 
   if (gameMode === 'br') {
-    weaponSystem.setInfiniteReserve(false);
-    weaponSystem.setLoadout(['pistol', 'pistol', 'knife']);
+    // Stage 1: BR Matchmaking -> Stage 2: 15s 3D Pre-Match Warmup Staging -> Stage 3: Live C-130 Drop!
+    weaponSystem.setInfiniteReserve(true);
+    weaponSystem.setLoadout([selectedPrimaryId, selectedSecondaryId, selectedMeleeId]);
     weaponSystem.applyCamo(selectedCamoId);
-    weaponSystem.equipOptic('iron');
+    weaponSystem.equipOptic(selectedOpticId);
     weaponSystem.resetAllAmmo();
     weaponSystem.equip(0);
-    weaponSystem.resetReserveAmmo({ heavy: 0, light: 36, shotgun: 0, sniper: 0 });
     updateReloadSpeedMultiplier();
     syncPlayerRigWeapon();
     if (weaponSystem.armorPlateGroup) {
@@ -2769,55 +3321,38 @@ function resetMatch() {
     camera.updateProjectionMatrix();
     hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
 
-    botManager.setMode('br', { parachuteDrop: true });
+    botManager.setMode('br', { parachuteDrop: false, warmupStaging: true });
     respawnPlayer(true);
-    // Authentic BR starter tactical supplies
-    player.plates = Math.min(player.maxPlates, 2);
-    player.grenades = 1;
-    player.smokes = 1;
-    hud.updateGrenades(player.grenades, player.maxGrenades);
-    hud.updateSmokes(player.smokes, player.maxSmokes);
-    syncPlayerCombatHUD();
-
-    brMode.start();
-    if (roomTakenLootIds.size > 0) {
-      for (const takenId of roomTakenLootIds) {
-        brMode.removeLootById(takenId);
-      }
+    const wp = pickClearBRWarmupPlayerSpawn();
+    player.pos.set(wp.x, wp.y, wp.z);
+    player.yaw = wp.yaw;
+    player.pitch = 0;
+    if (playerRig) {
+      playerRig.group.position.copy(player.pos);
+      playerRig.group.rotation.set(0, player.yaw, 0);
     }
-    dropPhase = 'plane';
-    planeHumTimer = 0.1;
-    const planeState = brMode.getPlaneState();
-    if (planeState && planeState.pos) {
-      player.pos.copy(planeState.pos);
-    }
-    if (playerRig) playerRig.group.visible = false;
-    weaponSystem.weaponHolder.visible = false;
+    updatePlayerCamera(0.016);
 
-    const initialZone = brMode.getZoneState();
-    hud.updateDropHud({
-      phase: 'plane',
-      altitude: planeState ? Math.max(0, Math.round(planeState.pos.y - getGroundY(planeState.pos.x, planeState.pos.z))) : 72,
-      canJump: Boolean(planeState && planeState.canJump),
-      playersOnPlane: 16
+    matchStage = 'searching';
+    matchStageTimer = 2.2;
+    lastCountdownWhole = 3;
+    const totalOps = botManager.getAliveCount() + getLivingRemoteHostileCount() + 1;
+    hud.updateWarmupHud?.({
+      active: true,
+      phase: 'searching',
+      secondsLeft: 3,
+      playersText: `FINDING BR MATCH... ${totalOps} / 16 FOUND`,
+      canSkip: true
     });
     hud.updateBRStatus({
-      alive: botManager.getAliveCount() + getLivingRemoteHostileCount() + 1,
+      alive: totalOps,
       kills: 0,
-      phaseLabel: 'C-130 AIRDROP',
-      timerSec: 16,
+      phaseLabel: 'MATCHMAKING',
+      timerSec: 3,
       inZone: true,
       airdropBanner: ''
     });
     hud.updateCompass(player.yaw);
-    hud.updateMinimap(
-      activeArena.bounds,
-      activeArena.colliders,
-      { x: player.pos.x, z: player.pos.z, position: player.pos, yaw: player.yaw, alive: true, isDead: false, firingTimer: 0 },
-      getCombinedMinimapEntities(),
-      initialZone,
-      getActiveMapMeta()
-    );
   } else {
     weaponSystem.setInfiniteReserve(true);
     applyClassAndLoadout({ resetArmor: true });
@@ -2832,10 +3367,23 @@ function resetMatch() {
     camera.updateProjectionMatrix();
     hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
 
+    botManager.setPlayerTeam(getPlayerTeam());
     botManager.setMode('mp');
+    botManager.setWarmupMode(true);
     respawnPlayer(true);
     syncScorestreaksHUD();
     hud.updateScore(teamAScore, teamBScore, TARGET_SCORE, matchTimeSec);
+
+    matchStage = 'mp_ready';
+    matchStageTimer = 4.0;
+    lastCountdownWhole = 4;
+    hud.updateWarmupHud?.({
+      active: true,
+      phase: 'mp_ready',
+      secondsLeft: 4,
+      playersText: '5V5 TDM • READY UP!',
+      canSkip: true
+    });
   }
 
   const cls = getSelectedClass();
@@ -2846,6 +3394,9 @@ function resetMatch() {
 
 function returnToLobby() {
   gameState = 'lobby';
+  matchStage = 'idle';
+  matchStageTimer = 0;
+  lastCountdownWhole = -1;
   streakUavTimer = 0;
   currentPoiId = '';
   closeDeathBoxMenu({ relock: false });
@@ -2853,6 +3404,9 @@ function returnToLobby() {
   playerChute.visible = false;
   playerChute.rotation.z = 0;
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
+  hud.updateWarmupHud?.({ active: false, phase: 'live', secondsLeft: 0, playersText: '', canSkip: false });
+  hud.hideRadioMenu?.();
+  botManager.setWarmupMode(false);
   deactivateActiveSkill();
   syncUavState();
   player.isGrappling = false;
@@ -2916,12 +3470,18 @@ function returnToLobby() {
 
 function endMatch(playerWon, brPlacement = null) {
   gameState = 'ended';
+  matchStage = 'idle';
+  matchStageTimer = 0;
+  lastCountdownWhole = -1;
   streakUavTimer = 0;
   closeDeathBoxMenu({ relock: false });
   dropPhase = 'landed';
   playerChute.visible = false;
   playerChute.rotation.z = 0;
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
+  hud.updateWarmupHud?.({ active: false, phase: 'live', secondsLeft: 0, playersText: '', canSkip: false });
+  hud.hideRadioMenu?.();
+  botManager.setWarmupMode(false);
   deactivateActiveSkill();
   syncUavState();
   player.isGrappling = false;
@@ -3000,6 +3560,8 @@ function startOrResumeMatch() {
   hud.hideAuthModal?.();
   hud.hideFriendsPanel?.();
   hud.hideRoomInvite?.();
+  hud.hideSettingsModal?.();
+  hud.hideRadioMenu?.();
   if (gameState === 'lobby' || gameState === 'ended') {
     resetMatch();
   }
@@ -3097,7 +3659,7 @@ function handleMeleeAttack(config, origin, direction) {
       vfxSystem.spawnHitSparks(hitPoint, hitNormal, hitArm ? 'armor' : 'blood');
       spawnWorldDamageNumber(hitPoint, meleeDmg, { isHeadshot: false, hitArmor: hitArm });
     }
-    if (netClient.inRoom) {
+    if (netClient.inRoom && !isInvulnerableStage()) {
       netClient.sendDamage({
         targetId: hitRemote.id,
         amount: meleeDmg,
@@ -3329,7 +3891,7 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
         hitArmor: hitArm
       });
     }
-    if (netClient.inRoom) {
+    if (netClient.inRoom && !isInvulnerableStage()) {
       netClient.sendDamage({
         targetId: remote.id,
         amount: info.totalDamage,
@@ -3362,6 +3924,8 @@ hud.onRestartClick(() => {
   hud.hideAuthModal?.();
   hud.hideFriendsPanel?.();
   hud.hideRoomInvite?.();
+  hud.hideSettingsModal?.();
+  hud.hideRadioMenu?.();
   resetMatch();
   gameState = 'playing';
   hud.showOverlay('hidden');
@@ -3769,6 +4333,49 @@ hud.setCallbacks({
     soundFX.unlock();
     soundFX.playUiClick();
     closeDeathBoxMenu({ relock: true });
+  },
+  onSkipWarmup() {
+    soundFX.unlock();
+    soundFX.playUiClick();
+    skipWarmupStage();
+  },
+  onSettingsChanged(nextSettings) {
+    applyPlayerSettings(nextSettings || {});
+  },
+  onApplyServerUrl(url) {
+    soundFX.unlock();
+    soundFX.playUiClick();
+    const cleaned = String(url || '').trim();
+    if (typeof netClient.setServerUrl === 'function') {
+      netClient.setServerUrl(cleaned);
+    }
+    hud.applySettingsUI?.({
+      ...playerSettings,
+      serverUrl: netClient.getServerBaseUrl ? netClient.getServerBaseUrl() : cleaned
+    });
+    netClient.fetchServerInfo().then(() => {
+      syncNetStatusHUD();
+      refreshPublicRooms();
+    });
+    hud.showLootToast(cleaned ? 'SERVER URL UPDATED!' : 'USING DEFAULT SERVER', 'rare');
+  },
+  onSendQuickChat(text) {
+    soundFX.unlock();
+    const cleanText = String(text || '').trim().slice(0, 48);
+    if (!cleanText) return;
+    hud.hideRadioMenu?.();
+    soundFX.playRadioChime?.();
+    hud.addRadioMessage?.(playerCallsign, getPlayerTeam(), cleanText);
+    if (netClient.inRoom && typeof netClient.sendQuickChat === 'function') {
+      netClient.sendQuickChat(cleanText);
+    }
+  },
+  onSwitchTeam() {
+    soundFX.unlock();
+    soundFX.playUiClick();
+    if (netClient.inRoom && typeof netClient.switchTeam === 'function') {
+      netClient.switchTeam();
+    }
   }
 });
 
@@ -3890,10 +4497,12 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.()) {
+  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.()) {
     if (e.code === 'Escape') {
       hud.hideAuthModal?.();
       hud.hideFriendsPanel?.();
+      hud.hideSettingsModal?.();
+      hud.hideRadioMenu?.();
     }
     return;
   }
@@ -3952,9 +4561,19 @@ window.addEventListener('keydown', (e) => {
 
   keys.add(e.code);
 
+  if (e.code === 'KeyT' && !e.repeat) {
+    soundFX.unlock();
+    hud.toggleRadioMenu?.();
+    return;
+  }
+
   if (!player.alive) return;
 
   if (e.code === 'Space' && !e.repeat) {
+    if (matchStage === 'searching' || matchStage === 'mp_ready' || (matchStage === 'warmup' && !netClient.inRoom)) {
+      skipWarmupStage();
+      return;
+    }
     jumpRequested = true;
     return;
   }
@@ -4175,9 +4794,11 @@ function updatePlayer(dt) {
   }
 
   // Look input
-  const sensMult = weaponSystem.isScoped ? 0.24 : (weaponSystem.isAiming ? 0.55 : 1.0);
-  const rawLookX = pendingMouseDX * MOUSE_SENS + pendingTouchDX * TOUCH_LOOK_SENS;
-  const rawLookY = pendingMouseDY * MOUSE_SENS + pendingTouchDY * TOUCH_LOOK_SENS;
+  const sensMult = weaponSystem.isScoped
+    ? Math.min(0.45, playerSettings.adsSens * 0.45)
+    : (weaponSystem.isAiming ? playerSettings.adsSens : 1.0);
+  const rawLookX = pendingMouseDX * MOUSE_SENS + pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens;
+  const rawLookY = pendingMouseDY * MOUSE_SENS + pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens;
   pendingMouseDX = 0;
   pendingMouseDY = 0;
   pendingTouchDX = 0;
@@ -4188,6 +4809,20 @@ function updatePlayer(dt) {
 
   player.yaw -= appliedLookX;
   player.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, player.pitch - appliedLookY));
+
+  // Freeze locomotion during Searching / MP Ready countdown (allow free camera look!)
+  if (isFrozenReadyStage()) {
+    jumpRequested = false;
+    player.moveSpeedNorm = 0;
+    player.isSprinting = false;
+    updatePlayerCamera(dt);
+    hud.updateStance('stand');
+    syncPlayerCombatHUD();
+    return {
+      lookDeltaX: appliedLookX / MOUSE_SENS,
+      lookDeltaY: appliedLookY / MOUSE_SENS
+    };
+  }
 
   // Movement input (WASD + Touch Joystick)
   let inputForward = touchMoveY;
@@ -4554,6 +5189,9 @@ netClient.setHandlers({
       weaponSystem.spawnShotVFX(_remoteShotFrom.clone(), _remoteShotTo.clone(), null, msg.color || 0xffe066, 0.055);
       const dist = _remoteShotFrom.distanceTo(player.pos);
       soundFX.playBotShoot(dist);
+      if (r && isRemotePlayerHostile(r) && dist <= 42) {
+        emitSoundIndicatorFrom(_remoteShotFrom, 'gunshot');
+      }
     }
   },
   onIncomingDamage(msg) {
@@ -4700,12 +5338,74 @@ netClient.setHandlers({
     if (msg.ok) {
       hud.showLootToast(text, 'rare');
     }
+  },
+  onTeamSwitched(msg) {
+    if (!msg || !msg.id || !msg.team) return;
+    if (msg.id === netClient.playerId) {
+      botManager.setPlayerTeam(getPlayerTeam());
+      // Refresh all remote players so cyan ally / crimson enemy rims match our new team
+      for (const existing of Array.from(remotePlayers.values())) {
+        spawnRemotePlayer({
+          id: existing.id,
+          name: existing.name,
+          team: existing.team,
+          charId: existing.charId,
+          weaponId: existing.weaponId,
+          camoId: existing.camoId,
+          x: existing.pos.x,
+          y: existing.pos.y,
+          z: existing.pos.z,
+          yaw: existing.yaw,
+          pitch: existing.pitch,
+          hp: existing.hp,
+          armor: existing.armor,
+          alive: existing.alive,
+          dropPhase: existing.dropPhase,
+          state: existing.state
+        });
+      }
+      syncNetStatusHUD();
+      const label = msg.team === 'teamB' ? 'RED TEAM (TEAM B)' : 'BLUE TEAM (TEAM A)';
+      hud.showLootToast(`SWITCHED TO ${label}`, 'rare');
+    } else {
+      const r = remotePlayers.get(msg.id);
+      if (r) {
+        spawnRemotePlayer({
+          id: r.id,
+          name: r.name,
+          team: msg.team,
+          charId: r.charId,
+          weaponId: r.weaponId,
+          camoId: r.camoId,
+          x: r.pos.x,
+          y: r.pos.y,
+          z: r.pos.z,
+          yaw: r.yaw,
+          pitch: r.pitch,
+          hp: r.hp,
+          armor: r.armor,
+          alive: r.alive,
+          dropPhase: r.dropPhase,
+          state: r.state
+        });
+      }
+    }
+  },
+  onQuickChat(msg) {
+    if (!msg || !msg.text) return;
+    if (msg.id && msg.id === netClient.playerId) return; // already displayed locally
+    soundFX.playRadioChime?.();
+    hud.addRadioMessage?.(msg.name || 'OPERATOR', msg.team || 'teamA', msg.text);
   }
 });
 
 // --- Initialization, Network Discovery, Account Restore & Async GLB Preload ---
 applyRenderResolution();
 setTouchMode(isTouchMode);
+hud.applySettingsUI?.({
+  ...playerSettings,
+  serverUrl: netClient.getServerBaseUrl ? netClient.getServerBaseUrl() : ''
+});
 setActiveArena(mpArena);
 hud.updatePlayerProfile(getProfileSummary());
 hud.updateAccountUI(null);
@@ -4756,10 +5456,13 @@ function animate(now) {
   const dt = Math.min(Math.max(delta, 0.0001), 0.05);
 
   if (gameState === 'playing') {
-    matchTimeSec += dt;
+    updateMatchStage(dt);
+    if (matchStage === 'live') {
+      matchTimeSec += dt;
+    }
 
     // --- BR C-130 Plane Drop / Skydive / Parachute Phase ---
-    if (gameMode === 'br' && dropPhase !== 'landed') {
+    if (gameMode === 'br' && matchStage === 'live' && dropPhase !== 'landed') {
       const brStatus = brMode.update(dt, player.pos);
       const activeBrZoneState = {
         ...brMode.getZoneState(),
@@ -4839,7 +5542,10 @@ function animate(now) {
     }
 
     const { lookDeltaX, lookDeltaY } = updatePlayer(dt);
-    updateClassSkill(dt);
+    updateMobileAimAssist(dt);
+    if (matchStage === 'live') {
+      updateClassSkill(dt);
+    }
 
     // Auto-close Death Box modal if player walks > 4.5m away or dies
     if (isDeathBoxMenuOpen && (!player.alive || player.pos.distanceTo(openDeathBoxPos) > 4.5)) {
@@ -4851,10 +5557,13 @@ function animate(now) {
       : 0;
     const canFire =
       player.alive &&
+      !isFrozenReadyStage() &&
       !player.isPlating &&
       !isDeathBoxMenuOpen &&
       skillActiveId !== 'purifier' &&
       (isPointerLocked || isTouchMode);
+
+    updateAutoFire(dt, canFire);
 
     weaponSystem.update(dt, {
       lookDeltaX,
@@ -4924,7 +5633,7 @@ function animate(now) {
     }
 
     let activeBrZoneState = null;
-    if (gameMode === 'br') {
+    if (gameMode === 'br' && matchStage === 'live') {
       const brStatus = brMode.update(dt, player.pos);
       nearbyLoot = brStatus.nearbyLoot;
       activeBrZoneState = {
@@ -4965,8 +5674,12 @@ function animate(now) {
       });
       hud.updateCompass(player.yaw);
       hud.updateLootPrompt(isDeathBoxMenuOpen ? null : nearbyLoot);
+    } else if (gameMode === 'br') {
+      hud.updateCompass(player.yaw);
+      hud.updateLootPrompt(null);
     }
 
+    const botsCanFight = matchStage === 'live' || matchStage === 'warmup';
     botManager.update(
       dt,
       {
@@ -4976,11 +5689,12 @@ function animate(now) {
         alive: player.alive,
         team: getPlayerTeam()
       },
-      true,
+      botsCanFight,
       activeBrZoneState,
       _smokeCheckFn
     );
 
+    updateVisualSoundRadar(dt);
     updateRemotePlayers(dt);
     if (netClient.inRoom) {
       netClient.sendState({
@@ -5015,7 +5729,7 @@ function animate(now) {
       });
     }
 
-    if (gameMode === 'br' && gameState === 'playing' && player.alive && botManager.getAliveCount() + getLivingRemoteHostileCount() === 0) {
+    if (gameMode === 'br' && matchStage === 'live' && gameState === 'playing' && player.alive && botManager.getAliveCount() + getLivingRemoteHostileCount() === 0) {
       endMatch(true, 1);
     }
 

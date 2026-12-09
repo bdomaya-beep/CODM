@@ -974,21 +974,6 @@ export class HUDController {
       });
     }
 
-    // Dedicated Mobile HUD & Controls Settings Modal
-    this.settingsModalEl = document.getElementById('settings-modal');
-    this.btnSettingsClose = document.getElementById('btn-settings-close');
-    this.setAutoFireBtn = document.getElementById('set-auto-fire');
-    this.setAimAssistBtn = document.getElementById('set-aim-assist');
-    this.setHudLayoutBtn = document.getElementById('set-hud-layout');
-    this.setTouchSensEl = document.getElementById('set-touch-sens');
-    this.setTouchSensValEl = document.getElementById('set-touch-sens-val');
-    this.setAdsSensEl = document.getElementById('set-ads-sens');
-    this.setAdsSensValEl = document.getElementById('set-ads-sens-val');
-    this.setBtnScaleEl = document.getElementById('set-btn-scale');
-    this.setBtnScaleValEl = document.getElementById('set-btn-scale-val');
-    this.setServerUrlEl = document.getElementById('set-server-url');
-    this.btnApplyServer = document.getElementById('btn-apply-server');
-
     // Live Squad Room Invite Toast bindings
     if (this.btnInviteAccept) {
       this.btnInviteAccept.addEventListener('click', (e) => {

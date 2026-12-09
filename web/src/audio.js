@@ -1853,6 +1853,102 @@ export class SoundFX {
   }
 
   /**
+   * Crisp CODM pre-match countdown beep (higher double-tone horn/whistle when isFinal = true).
+   */
+  playCountdownTick(isFinal = false) {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    if (isFinal) {
+      // Bright GO! deployment horn / double-tone chime
+      this._playTone({
+        startTime: t,
+        duration: 0.26,
+        type: 'square',
+        freqStart: 1174.66,
+        freqEnd: 1174.66,
+        gain: 0.16,
+        attack: 0.004,
+      });
+      this._playTone({
+        startTime: t + 0.02,
+        duration: 0.28,
+        type: 'triangle',
+        freqStart: 1567.98,
+        freqEnd: 1567.98,
+        gain: 0.2,
+        attack: 0.004,
+      });
+      this._playNoise({
+        startTime: t,
+        duration: 0.075,
+        gain: 0.16,
+        filterType: 'bandpass',
+        freqStart: 2800,
+        freqEnd: 1600,
+        q: 1.8,
+      });
+      return;
+    }
+
+    // Crisp 3-2-1 tactical countdown pip
+    this._playTone({
+      startTime: t,
+      duration: 0.095,
+      type: 'triangle',
+      freqStart: 880,
+      freqEnd: 880,
+      gain: 0.18,
+      attack: 0.003,
+    });
+    this._playTone({
+      startTime: t,
+      duration: 0.065,
+      type: 'square',
+      freqStart: 1760,
+      freqEnd: 1760,
+      gain: 0.06,
+      attack: 0.002,
+    });
+  }
+
+  /**
+   * Short tactical radio squelch chime for Quick Radio Chat callouts.
+   */
+  playRadioChime() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    this._playNoise({
+      startTime: t,
+      duration: 0.055,
+      gain: 0.14,
+      filterType: 'bandpass',
+      freqStart: 2900,
+      freqEnd: 1800,
+      q: 2.6,
+    });
+    this._playTone({
+      startTime: t + 0.015,
+      duration: 0.055,
+      type: 'square',
+      freqStart: 1480,
+      freqEnd: 1480,
+      gain: 0.11,
+      attack: 0.002,
+    });
+    this._playTone({
+      startTime: t + 0.075,
+      duration: 0.07,
+      type: 'triangle',
+      freqStart: 1960,
+      freqEnd: 1960,
+      gain: 0.13,
+      attack: 0.002,
+    });
+  }
+
+  /**
    * Crisp UI button click tick.
    */
   playUiClick() {

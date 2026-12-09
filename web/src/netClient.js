@@ -1,8 +1,27 @@
 const AUTH_TOKEN_KEY = 'mini_codm_auth_token';
+const SERVER_URL_KEY = 'mini_codm_server_url';
+
+function normalizeServerUrl(raw) {
+  const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  let candidate = trimmed;
+  if (!/^https?:\/\//i.test(candidate)) {
+    const isLocal =
+      /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(candidate);
+    candidate = `${isLocal ? 'http' : 'https'}://${candidate}`;
+  }
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch (_) {
+    return '';
+  }
+}
 
 /**
- * Zero-dependency browser WebSocket + Persistent Accounts & Friends client for Mini-CODM.
- * Connects to /ws and /api/* on the local/LAN/cloud Node server with graceful offline fallback.
+ * Zero-dependency cross-platform WebSocket + Persistent Accounts & Friends client.
+ * Supports Web (localhost/LAN/Cloud) AND native Capacitor Android APK via dynamic Server URL.
  */
 export class NetClient {
   constructor() {
@@ -16,7 +35,8 @@ export class NetClient {
     this._playerCount = 0;
     this._lanUrl = '';
 
-    this._token = this._readStoredToken();
+    this._token = this._readStorage(AUTH_TOKEN_KEY);
+    this._customServerUrl = normalizeServerUrl(this._readStorage(SERVER_URL_KEY));
     this._account = null;
 
     this._pendingJoin = null;
@@ -39,30 +59,110 @@ export class NetClient {
       onFriendsUpdated: null,
       onRoomInvite: null,
       onInviteSent: null,
+      onTeamSwitched: null,
+      onQuickChat: null,
     };
   }
 
-  // --- Token Storage Helpers ---
+  // --- Storage & Cross-Platform Server URL Helpers ---
 
-  _readStoredToken() {
+  _readStorage(key) {
     try {
-      return window.localStorage.getItem(AUTH_TOKEN_KEY) || null;
+      return window.localStorage.getItem(key) || null;
     } catch (_) {
       return null;
     }
   }
 
-  _writeStoredToken(token) {
-    this._token = token || null;
+  _writeStorage(key, val) {
     try {
-      if (token) {
-        window.localStorage.setItem(AUTH_TOKEN_KEY, token);
+      if (val) {
+        window.localStorage.setItem(key, val);
       } else {
-        window.localStorage.removeItem(AUTH_TOKEN_KEY);
+        window.localStorage.removeItem(key);
       }
     } catch (_) {
-      // ignore private browsing storage errors
+      // ignore storage errors in private mode
     }
+  }
+
+  _writeStoredToken(token) {
+    this._token = token || null;
+    this._writeStorage(AUTH_TOKEN_KEY, this._token);
+  }
+
+  /**
+   * Resolves the active HTTP(S) base URL for REST APIs & WebSockets.
+   * Priority: saved custom URL -> window.CODM_DEFAULT_SERVER_URL -> page origin -> localhost:8089.
+   */
+  getServerBaseUrl() {
+    if (this._customServerUrl) {
+      return this._customServerUrl;
+    }
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.CODM_DEFAULT_SERVER_URL === 'string' &&
+      window.CODM_DEFAULT_SERVER_URL.trim()
+    ) {
+      const normalized = normalizeServerUrl(window.CODM_DEFAULT_SERVER_URL);
+      if (normalized) return normalized;
+    }
+    if (
+      typeof window !== 'undefined' &&
+      window.location &&
+      (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+      window.location.origin &&
+      window.location.origin !== 'null'
+    ) {
+      return window.location.origin.replace(/\/+$/, '');
+    }
+    return 'http://127.0.0.1:8089';
+  }
+
+  /**
+   * Returns the WebSocket URL derived from getServerBaseUrl() (https->wss, http->ws + /ws).
+   */
+  getWsUrl() {
+    const base = this.getServerBaseUrl();
+    const wsBase = base.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+    return `${wsBase}/ws`;
+  }
+
+  /**
+   * Saves (or clears) a custom cross-platform server URL, reconnects WS, and refreshes server info.
+   */
+  setServerUrl(url) {
+    const normalized = normalizeServerUrl(url);
+    this._customServerUrl = normalized;
+    this._writeStorage(SERVER_URL_KEY, normalized || null);
+
+    // Tear down existing socket cleanly before reconnecting to the new server
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    if (this._ws) {
+      const oldWs = this._ws;
+      this._ws = null;
+      try {
+        oldWs.close();
+      } catch (_) {
+        // ignore
+      }
+    }
+
+    this._connected = false;
+    this._inRoom = false;
+    this._roomCode = null;
+    this._roomMode = null;
+    this._team = null;
+    this._playerCount = 0;
+    this._reconnectDelay = 1500;
+    this._emitStatus();
+
+    this.connect();
+    this.fetchServerInfo();
+    return this.getServerBaseUrl();
   }
 
   // --- Getters ---
@@ -129,14 +229,20 @@ export class NetClient {
         lanUrl: this._lanUrl,
         playerId: this._playerId,
         team: this._team,
+        serverUrl: this.getServerBaseUrl(),
       });
     }
   }
 
-  async _apiRequest(url, { method = 'GET', body = null, auth = false } = {}) {
-    if (typeof fetch !== 'function' || !window.location || window.location.protocol === 'file:') {
+  async _apiRequest(endpointPath, { method = 'GET', body = null, auth = false } = {}) {
+    if (typeof fetch !== 'function') {
       return { ok: false, status: 0, data: null, error: 'Offline mode' };
     }
+    const base = this.getServerBaseUrl();
+    const url = /^https?:\/\//i.test(endpointPath)
+      ? endpointPath
+      : `${base}${endpointPath.startsWith('/') ? endpointPath : '/' + endpointPath}`;
+
     const headers = {};
     if (body !== null) {
       headers['Content-Type'] = 'application/json';
@@ -353,12 +459,7 @@ export class NetClient {
   // --- WebSocket Connection & Relay ---
 
   connect() {
-    if (
-      typeof WebSocket === 'undefined' ||
-      !window.location ||
-      !window.location.host ||
-      window.location.protocol === 'file:'
-    ) {
+    if (typeof WebSocket === 'undefined') {
       return;
     }
 
@@ -375,8 +476,7 @@ export class NetClient {
       this._reconnectTimer = null;
     }
 
-    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const wsUrl = `${proto}://${window.location.host}/ws`;
+    const wsUrl = this.getWsUrl();
 
     let ws;
     try {
@@ -554,6 +654,27 @@ export class NetClient {
         }
         break;
 
+      case 'team_switched':
+        if (msg.id && msg.id === this._playerId && msg.team) {
+          this._team = msg.team;
+          this._emitStatus();
+        }
+        if (typeof this._handlers.onTeamSwitched === 'function') {
+          this._handlers.onTeamSwitched({ id: msg.id, team: msg.team });
+        }
+        break;
+
+      case 'quick_chat':
+        if (typeof this._handlers.onQuickChat === 'function') {
+          this._handlers.onQuickChat({
+            id: msg.id,
+            name: msg.name,
+            team: msg.team,
+            text: msg.text,
+          });
+        }
+        break;
+
       default:
         break;
     }
@@ -561,7 +682,14 @@ export class NetClient {
 
   // --- Room Actions & Outbound Relay ---
 
-  joinRoom({ room = 'CODM-1', name = 'GHOST-OP', mode = 'mp', charId = 'ghost', weaponId = 'ar', camoId = 'default' } = {}) {
+  joinRoom({
+    room = 'CODM-1',
+    name = 'GHOST-OP',
+    mode = 'mp',
+    charId = 'ghost',
+    weaponId = 'ar',
+    camoId = 'default',
+  } = {}) {
     const joinPayload = {
       type: 'join',
       room: String(room || 'CODM-1').trim().toUpperCase() || 'CODM-1',
@@ -592,6 +720,18 @@ export class NetClient {
     this._team = null;
     this._playerCount = 0;
     this._emitStatus();
+  }
+
+  switchTeam() {
+    if (!this._inRoom || !this._connected) return false;
+    return this._send({ type: 'switch_team' });
+  }
+
+  sendQuickChat(text) {
+    if (!this._inRoom || !this._connected) return false;
+    const cleaned = String(text || '').trim().slice(0, 48);
+    if (!cleaned) return false;
+    return this._send({ type: 'quick_chat', text: cleaned });
   }
 
   /**

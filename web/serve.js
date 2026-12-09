@@ -20,10 +20,55 @@ const hasEnvPort = Boolean(process.env.PORT && /^\d+$/.test(String(process.env.P
 const DEFAULT_PORT = Number(process.env.PORT || portArg || 8080);
 const maxAttempts = hasEnvPort ? 0 : 50;
 
+// --- Security & Anti-Cheat Constants ---
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-const MAX_WS_PAYLOAD_BYTES = 256 * 1024;
+const MAX_WS_PAYLOAD_BYTES = 16 * 1024;
 const MAX_API_BODY_BYTES = 16 * 1024;
 const WS_PING_INTERVAL_MS = 25000;
+const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const MAX_SESSIONS_PER_UID = 5;
+const MAX_PLAYERS_PER_ROOM = 16;
+const MAX_WS_MSGS_PER_SEC = 45;
+const MAX_WS_CONCURRENT_PER_IP = 8;
+const MIN_DAMAGE_INTERVAL_MS = 55;
+const MIN_KILLED_COOLDOWN_MS = 1500;
+const MIN_QUICK_CHAT_INTERVAL_MS = 1500;
+const MIN_STAT_SYNC_COOLDOWN_MS = 2000;
+
+const VALID_DROP_PHASES = new Set(['none', 'plane', 'skydive', 'parachute', 'landed']);
+const VALID_WEAPON_IDS = new Set(['ar', 'smg', 'sniper', 'shotgun', 'lmg', 'pistol', 'knife']);
+
+const WEAPON_CAPS = {
+  'DLQ-PX SNIPER': 165,
+  'SNIPER': 165,
+  'KRM-PX SHOTGUN': 165,
+  'SHOTGUN': 165,
+  'COMBAT KNIFE': 105,
+  'KNIFE': 105,
+  'DEAGLE-PX': 85,
+  'PISTOL': 85,
+  'M4-PX AR': 65,
+  'AR': 65,
+  'RPD-PX LMG': 65,
+  'LMG': 65,
+  'MP5-PX SMG': 55,
+  'SMG': 55,
+  'PURIFIER': 45,
+  'FRAG GRENADE': 170,
+  'HUNTER DRONE': 200,
+  'PREDATOR MISSILE': 220,
+};
+
+const BLOCKED_STATIC_FILES = new Set([
+  'serve.js',
+  'serve.ps1',
+  'package.json',
+  'package-lock.json',
+  'render.yaml',
+  'dockerfile',
+]);
+
+const BLOCKED_STATIC_EXTS = new Set(['.bat', '.ps1', '.md', '.yaml', '.yml', '.tmp']);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -32,6 +77,7 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -48,6 +94,79 @@ const MIME_TYPES = {
   '.wasm': 'application/wasm',
   '.txt': 'text/plain; charset=utf-8',
 };
+
+// --- Security Headers, CORS & Rate Limiting ---
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+};
+
+function getClientIp(req) {
+  const xff = req.headers && req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    return xff.split(',')[0].trim();
+  }
+  return (req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function isAllowedCorsOrigin(origin, reqHost) {
+  if (typeof origin !== 'string' || !origin) return false;
+  if (
+    origin === 'https://localhost' ||
+    origin === 'http://localhost' ||
+    origin === 'capacitor://localhost' ||
+    origin === 'ionic://localhost'
+  ) {
+    return true;
+  }
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
+    if (reqHost && parsed.host.toLowerCase() === String(reqHost).toLowerCase()) return true;
+  } catch (_) {
+    return false;
+  }
+  return false;
+}
+
+function buildResponseHeaders(req, extra = {}) {
+  const headers = { ...SECURITY_HEADERS, ...extra };
+  const origin = req && req.headers ? req.headers.origin : null;
+  if (origin && isAllowedCorsOrigin(origin, req.headers.host)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization';
+    headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
+    headers['Vary'] = 'Origin';
+  }
+  return headers;
+}
+
+const authRateBuckets = new Map();
+const apiRateBuckets = new Map();
+const wsRateBuckets = new Map();
+const wsConcurrentByIp = new Map();
+const lastProfileStatSyncByUid = new Map();
+
+function checkRateLimit(bucketMap, key, maxRequests, windowMs) {
+  const now = Date.now();
+  let timestamps = bucketMap.get(key);
+  if (!timestamps) {
+    timestamps = [];
+    bucketMap.set(key, timestamps);
+  }
+  const cutoff = now - windowMs;
+  while (timestamps.length > 0 && timestamps[0] <= cutoff) {
+    timestamps.shift();
+  }
+  if (timestamps.length >= maxRequests) {
+    return false;
+  }
+  timestamps.push(now);
+  return true;
+}
 
 // --- Persistent Account & Session Storage ---
 
@@ -90,47 +209,8 @@ function atomicWriteJson(filePath, data) {
 
 ensureDataDir();
 
-const accountsStore = (() => {
-  const loaded = readJsonSafe(ACCOUNTS_FILE, null);
-  const byUid = loaded && loaded.byUid && typeof loaded.byUid === 'object' ? loaded.byUid : {};
-  let nextUid = loaded && Number.isInteger(loaded.nextUid) && loaded.nextUid >= 100001
-    ? loaded.nextUid
-    : 100001;
-
-  const byUsernameLower = {};
-  for (const uid of Object.keys(byUid)) {
-    const acc = byUid[uid];
-    if (!acc || typeof acc.username !== 'string') continue;
-    byUsernameLower[acc.username.toLowerCase()] = uid;
-    const num = Number.parseInt(uid, 10);
-    if (Number.isFinite(num) && num >= nextUid) {
-      nextUid = num + 1;
-    }
-    if (!Array.isArray(acc.friends)) acc.friends = [];
-    if (!Array.isArray(acc.incomingRequests)) acc.incomingRequests = [];
-    if (!Array.isArray(acc.outgoingRequests)) acc.outgoingRequests = [];
-    acc.profile = sanitizeProfile(acc.profile);
-  }
-  return { nextUid, byUid, byUsernameLower };
-})();
-
-const sessionsStore = (() => {
-  const loaded = readJsonSafe(SESSIONS_FILE, null);
-  const byToken = loaded && loaded.byToken && typeof loaded.byToken === 'object' ? loaded.byToken : {};
-  return { byToken };
-})();
-
-function saveAccounts() {
-  atomicWriteJson(ACCOUNTS_FILE, {
-    nextUid: accountsStore.nextUid,
-    byUid: accountsStore.byUid,
-  });
-}
-
-function saveSessions() {
-  atomicWriteJson(SESSIONS_FILE, {
-    byToken: sessionsStore.byToken,
-  });
+function deriveLevelFromXp(xp) {
+  return Math.max(1, Math.min(999, Math.floor(Math.max(0, Number(xp) || 0) / 200) + 1));
 }
 
 function computeRankFromLevel(level) {
@@ -162,24 +242,29 @@ function defaultProfile() {
   };
 }
 
+function cleanInt(val, fallback, min = 0, max = 100000000) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
+function cleanId(val, fallback) {
+  if (typeof val !== 'string') return fallback;
+  const trimmed = val.trim().slice(0, 24);
+  return /^[A-Za-z0-9_-]+$/.test(trimmed) ? trimmed : fallback;
+}
+
 function sanitizeProfile(raw, base = null) {
   const prev = base ? { ...defaultProfile(), ...base } : defaultProfile();
-  if (!raw || typeof raw !== 'object') return prev;
+  if (!raw || typeof raw !== 'object') {
+    prev.level = deriveLevelFromXp(prev.xp);
+    return prev;
+  }
 
-  const cleanInt = (val, fallback, min = 0, max = 100000000) => {
-    const n = Number(val);
-    if (!Number.isFinite(n)) return fallback;
-    return Math.max(min, Math.min(max, Math.floor(n)));
-  };
-  const cleanId = (val, fallback) => {
-    if (typeof val !== 'string') return fallback;
-    const trimmed = val.trim().slice(0, 24);
-    return /^[A-Za-z0-9_-]+$/.test(trimmed) ? trimmed : fallback;
-  };
-
+  const xp = cleanInt(raw.xp, prev.xp, 0);
   return {
-    xp: cleanInt(raw.xp, prev.xp, 0),
-    level: cleanInt(raw.level, prev.level, 1, 999),
+    xp,
+    level: deriveLevelFromXp(xp),
     credits: cleanInt(raw.credits, prev.credits, 0),
     kills: cleanInt(raw.kills, prev.kills, 0),
     deaths: cleanInt(raw.deaths, prev.deaths, 0),
@@ -194,13 +279,153 @@ function sanitizeProfile(raw, base = null) {
   };
 }
 
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+function sanitizeGuestProfile(raw) {
+  const p = sanitizeProfile(raw, defaultProfile());
+  p.xp = Math.min(500, p.xp);
+  p.level = deriveLevelFromXp(p.xp);
+  p.credits = Math.min(2000, p.credits);
+  p.kills = Math.min(50, p.kills);
+  p.deaths = Math.min(200, p.deaths);
+  p.wins = Math.min(5, p.wins);
+  p.matches = Math.min(20, p.matches);
+  return p;
 }
 
-function verifyPassword(password, storedHash) {
+function applyBoundedProfileSync(uid, incoming, current) {
+  const prev = sanitizeProfile(current);
+  if (!incoming || typeof incoming !== 'object') return prev;
+
+  const next = { ...prev };
+  // Cosmetics / loadout selections always apply cleanly
+  next.charId = cleanId(incoming.charId, prev.charId);
+  next.classId = cleanId(incoming.classId, prev.classId);
+  next.primaryId = cleanId(incoming.primaryId, prev.primaryId);
+  next.secondaryId = cleanId(incoming.secondaryId, prev.secondaryId);
+  next.camoId = cleanId(incoming.camoId, prev.camoId);
+  next.opticId = cleanId(incoming.opticId, prev.opticId);
+
+  // Progression stats enforce cooldown + monotonic/bounded delta anti-tamper rules
+  const now = Date.now();
+  const lastStatSync = lastProfileStatSyncByUid.get(uid) || 0;
+  const allowStatDelta = now - lastStatSync >= MIN_STAT_SYNC_COOLDOWN_MS;
+
+  if (allowStatDelta) {
+    const clampDelta = (rawVal, oldVal, maxUp, allowDown = false) => {
+      const n = Number(rawVal);
+      if (!Number.isFinite(n)) return oldVal;
+      const target = Math.max(0, Math.floor(n));
+      if (target < oldVal) return allowDown ? target : oldVal;
+      return Math.min(oldVal + maxUp, target);
+    };
+
+    const nextXp = clampDelta(incoming.xp, prev.xp, 800, false);
+    const nextCredits = clampDelta(incoming.credits, prev.credits, 600, true);
+    const nextKills = clampDelta(incoming.kills, prev.kills, 40, false);
+    const nextDeaths = clampDelta(incoming.deaths, prev.deaths, 40, false);
+    const nextMatches = clampDelta(incoming.matches, prev.matches, 2, false);
+    const nextWins = clampDelta(incoming.wins, prev.wins, 1, false);
+
+    const changed =
+      nextXp !== prev.xp ||
+      nextCredits !== prev.credits ||
+      nextKills !== prev.kills ||
+      nextDeaths !== prev.deaths ||
+      nextMatches !== prev.matches ||
+      nextWins !== prev.wins;
+
+    if (changed) {
+      lastProfileStatSyncByUid.set(uid, now);
+      next.xp = nextXp;
+      next.credits = nextCredits;
+      next.kills = nextKills;
+      next.deaths = nextDeaths;
+      next.matches = nextMatches;
+      next.wins = nextWins;
+    }
+  }
+
+  next.level = deriveLevelFromXp(next.xp);
+  return next;
+}
+
+const accountsStore = (() => {
+  const loaded = readJsonSafe(ACCOUNTS_FILE, null);
+  const byUid = loaded && loaded.byUid && typeof loaded.byUid === 'object' ? loaded.byUid : {};
+  let nextUid =
+    loaded && Number.isInteger(loaded.nextUid) && loaded.nextUid >= 100001
+      ? loaded.nextUid
+      : 100001;
+
+  const byUsernameLower = {};
+  for (const uid of Object.keys(byUid)) {
+    const acc = byUid[uid];
+    if (!acc || typeof acc.username !== 'string') continue;
+    byUsernameLower[acc.username.toLowerCase()] = uid;
+    const num = Number.parseInt(uid, 10);
+    if (Number.isFinite(num) && num >= nextUid) {
+      nextUid = num + 1;
+    }
+    if (!Array.isArray(acc.friends)) acc.friends = [];
+    if (!Array.isArray(acc.incomingRequests)) acc.incomingRequests = [];
+    if (!Array.isArray(acc.outgoingRequests)) acc.outgoingRequests = [];
+    acc.profile = sanitizeProfile(acc.profile);
+  }
+  return { nextUid, byUid, byUsernameLower };
+})();
+
+const sessionsStore = (() => {
+  const loaded = readJsonSafe(SESSIONS_FILE, null);
+  const byToken = loaded && loaded.byToken && typeof loaded.byToken === 'object' ? loaded.byToken : {};
+  const now = Date.now();
+  let pruned = false;
+  for (const token of Object.keys(byToken)) {
+    const s = byToken[token];
+    const expired =
+      !s ||
+      !s.uid ||
+      (s.expiresAt ? now > s.expiresAt : now - (s.createdAt || 0) > SESSION_TTL_MS);
+    if (expired) {
+      delete byToken[token];
+      pruned = true;
+    }
+  }
+  const store = { byToken };
+  if (pruned) {
+    atomicWriteJson(SESSIONS_FILE, { byToken: store.byToken });
+  }
+  return store;
+})();
+
+function saveAccounts() {
+  atomicWriteJson(ACCOUNTS_FILE, {
+    nextUid: accountsStore.nextUid,
+    byUid: accountsStore.byUid,
+  });
+}
+
+function saveSessions() {
+  atomicWriteJson(SESSIONS_FILE, {
+    byToken: sessionsStore.byToken,
+  });
+}
+
+// Async scrypt so auth hashing never stalls the WebSocket tick loop
+function scryptAsync(password, salt, keylen = 64) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, keylen, (err, derived) => {
+      if (err) reject(err);
+      else resolve(derived);
+    });
+  });
+}
+
+async function hashPasswordAsync(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = await scryptAsync(password, salt, 64);
+  return `${salt}:${derived.toString('hex')}`;
+}
+
+async function verifyPasswordAsync(password, storedHash) {
   if (typeof password !== 'string' || typeof storedHash !== 'string') return false;
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
@@ -208,7 +433,7 @@ function verifyPassword(password, storedHash) {
   if (!salt || !hashHex || hashHex.length !== 128) return false;
   try {
     const storedBuf = Buffer.from(hashHex, 'hex');
-    const derivedBuf = crypto.scryptSync(password, salt, 64);
+    const derivedBuf = await scryptAsync(password, salt, 64);
     if (storedBuf.length !== derivedBuf.length) return false;
     return crypto.timingSafeEqual(storedBuf, derivedBuf);
   } catch (_) {
@@ -216,11 +441,36 @@ function verifyPassword(password, storedHash) {
   }
 }
 
+function isSessionExpired(session, now = Date.now()) {
+  if (!session || !session.uid) return true;
+  if (typeof session.expiresAt === 'number') return now > session.expiresAt;
+  return now - (session.createdAt || 0) > SESSION_TTL_MS;
+}
+
 function createSessionToken(uid) {
+  const now = Date.now();
+  const uidTokens = [];
+
+  for (const [tok, sess] of Object.entries(sessionsStore.byToken)) {
+    if (isSessionExpired(sess, now)) {
+      delete sessionsStore.byToken[tok];
+    } else if (sess.uid === uid) {
+      uidTokens.push({ tok, createdAt: sess.createdAt || 0 });
+    }
+  }
+
+  // Cap max active sessions per UID (prune oldest)
+  uidTokens.sort((a, b) => a.createdAt - b.createdAt);
+  while (uidTokens.length >= MAX_SESSIONS_PER_UID) {
+    const oldest = uidTokens.shift();
+    if (oldest) delete sessionsStore.byToken[oldest.tok];
+  }
+
   const token = crypto.randomBytes(32).toString('hex');
   sessionsStore.byToken[token] = {
     uid,
-    createdAt: Date.now(),
+    createdAt: now,
+    expiresAt: now + SESSION_TTL_MS,
   };
   saveSessions();
   return token;
@@ -233,14 +483,23 @@ function getBearerToken(req) {
   return match ? match[1] : null;
 }
 
-function authenticateRequest(req) {
-  const token = getBearerToken(req);
+function authenticateToken(token) {
   if (!token) return null;
   const session = sessionsStore.byToken[token];
-  if (!session || !session.uid) return null;
+  if (!session) return null;
+  if (isSessionExpired(session)) {
+    delete sessionsStore.byToken[token];
+    saveSessions();
+    return null;
+  }
   const acc = accountsStore.byUid[session.uid];
   if (!acc) return null;
   return { token, account: acc };
+}
+
+function authenticateRequest(req) {
+  const token = getBearerToken(req);
+  return authenticateToken(token);
 }
 
 function toPublicAccount(acc) {
@@ -355,13 +614,81 @@ function wsClose(client, code = 1000) {
   }
 }
 
-// --- Room Relay & Live Online Presence Manager ---
+// --- Room Relay, Presence & Anti-Cheat Validation ---
 
 const rooms = new Map();
 const wsClients = new Set();
 const onlineUsers = new Map(); // uid -> Set<client>
 let nextPlayerId = 1;
 let activeServerPort = DEFAULT_PORT;
+
+function cleanFiniteNum(val, fallback, min, max) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function cleanVec3(v) {
+  if (!v || typeof v !== 'object') return null;
+  const x = Number(v.x);
+  const y = Number(v.y);
+  const z = Number(v.z);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+  return {
+    x: Math.max(-500, Math.min(500, x)),
+    y: Math.max(-50, Math.min(250, y)),
+    z: Math.max(-500, Math.min(500, z)),
+  };
+}
+
+function sanitizePlayerState(msg, prev) {
+  const dropPhase =
+    typeof msg.dropPhase === 'string' && VALID_DROP_PHASES.has(msg.dropPhase)
+      ? msg.dropPhase
+      : 'landed';
+  const weaponId =
+    typeof msg.weaponId === 'string' && VALID_WEAPON_IDS.has(msg.weaponId)
+      ? msg.weaponId
+      : prev.weaponId;
+  const camoId = cleanId(msg.camoId, prev.camoId);
+  const charId = cleanId(msg.charId, prev.charId);
+
+  return {
+    x: cleanFiniteNum(msg.x, 0, -400, 400),
+    y: cleanFiniteNum(msg.y, 0, -40, 200),
+    z: cleanFiniteNum(msg.z, 0, -400, 400),
+    yaw: cleanFiniteNum(msg.yaw, 0, -1000, 1000),
+    pitch: cleanFiniteNum(msg.pitch, 0, -2, 2),
+    speedNorm: cleanFiniteNum(msg.speedNorm, 0, 0, 3),
+    hp: cleanFiniteNum(msg.hp, 100, 0, 200),
+    armor: cleanFiniteNum(msg.armor, 0, 0, 200),
+    isSprinting: Boolean(msg.isSprinting),
+    isCrouching: Boolean(msg.isCrouching),
+    isSliding: Boolean(msg.isSliding),
+    isGrounded: msg.isGrounded === undefined ? true : Boolean(msg.isGrounded),
+    isAiming: Boolean(msg.isAiming),
+    isReloading: Boolean(msg.isReloading),
+    isPlating: Boolean(msg.isPlating),
+    isDead: Boolean(msg.isDead),
+    dropPhase,
+    weaponId,
+    camoId,
+    charId,
+  };
+}
+
+function getWeaponDamageCap(weaponName) {
+  const key = String(weaponName || '').trim().toUpperCase();
+  if (WEAPON_CAPS[key] !== undefined) return WEAPON_CAPS[key];
+  if (key.includes('MISSILE')) return 220;
+  if (key.includes('DRONE')) return 200;
+  if (key.includes('FRAG') || key.includes('GRENADE')) return 170;
+  if (key.includes('SNIPER') || key.includes('DLQ')) return 165;
+  if (key.includes('SHOTGUN') || key.includes('KRM')) return 165;
+  if (key.includes('KNIFE') || key.includes('MELEE')) return 105;
+  if (key.includes('DEAGLE') || key.includes('PISTOL')) return 85;
+  return 65;
+}
 
 function getUserPresence(uid) {
   const sockets = onlineUsers.get(uid);
@@ -455,7 +782,6 @@ function buildFriendsPayload(acc) {
     });
   }
 
-  // Sort online/in-room friends first, then alphabetically
   friends.sort((a, b) => {
     const scoreA = a.roomCode ? 2 : a.online ? 1 : 0;
     const scoreB = b.roomCode ? 2 : b.online ? 1 : 0;
@@ -548,6 +874,22 @@ function sanitizeRoomCode(raw) {
 }
 
 function handleClientMessage(client, rawText) {
+  // Per-socket sliding 1s rate limit
+  const now = Date.now();
+  if (now - client.msgWindowStart >= 1000) {
+    client.msgWindowStart = now;
+    client.msgCount = 0;
+  }
+  client.msgCount += 1;
+  if (client.msgCount > MAX_WS_MSGS_PER_SEC) {
+    client.rateStrikes += 1;
+    if (client.rateStrikes > 30) {
+      wsClose(client, 1008);
+      cleanupWsClient(client);
+    }
+    return;
+  }
+
   let msg;
   try {
     msg = JSON.parse(rawText);
@@ -558,9 +900,9 @@ function handleClientMessage(client, rawText) {
 
   if (msg.type === 'auth') {
     const token = typeof msg.token === 'string' ? msg.token.trim() : '';
-    const session = token ? sessionsStore.byToken[token] : null;
-    if (session && session.uid && accountsStore.byUid[session.uid]) {
-      bindClientUid(client, session.uid);
+    const auth = authenticateToken(token);
+    if (auth && auth.account) {
+      bindClientUid(client, auth.account.uid);
     }
     return;
   }
@@ -609,6 +951,10 @@ function handleClientMessage(client, rawText) {
     const code = sanitizeRoomCode(msg.room);
     const reqMode = msg.mode === 'br' ? 'br' : 'mp';
     let room = rooms.get(code);
+    if (room && room.players.size >= MAX_PLAYERS_PER_ROOM) {
+      wsSendJson(client, { type: 'error', error: `ROOM ${code} IS FULL (${MAX_PLAYERS_PER_ROOM}/${MAX_PLAYERS_PER_ROOM})` });
+      return;
+    }
     if (!room) {
       room = {
         code,
@@ -651,19 +997,19 @@ function handleClientMessage(client, rawText) {
       });
     }
 
-    const authedName = client.uid && accountsStore.byUid[client.uid]
-      ? accountsStore.byUid[client.uid].username
-      : null;
+    const authedName =
+      client.uid && accountsStore.byUid[client.uid] ? accountsStore.byUid[client.uid].username : null;
 
     const playerRecord = {
       id: playerId,
       client,
       name: String(msg.name || authedName || 'GHOST-OP').trim().slice(0, 16) || 'GHOST-OP',
       team,
-      charId: String(msg.charId || 'ghost'),
-      weaponId: String(msg.weaponId || 'ar'),
-      camoId: String(msg.camoId || 'default'),
+      charId: cleanId(msg.charId, 'ghost'),
+      weaponId: VALID_WEAPON_IDS.has(msg.weaponId) ? msg.weaponId : 'ar',
+      camoId: cleanId(msg.camoId, 'default'),
       state: null,
+      lastKilledAt: 0,
     };
     room.players.set(playerId, playerRecord);
 
@@ -713,22 +1059,50 @@ function handleClientMessage(client, rawText) {
   const sender = room.players.get(client.playerId);
   if (!sender) return;
 
+  if (msg.type === 'switch_team') {
+    if (room.mode !== 'mp') return;
+    sender.team = sender.team === 'teamA' ? 'teamB' : 'teamA';
+    broadcastRoom(room, {
+      type: 'team_switched',
+      id: sender.id,
+      team: sender.team,
+    });
+    return;
+  }
+
+  if (msg.type === 'quick_chat') {
+    if (now - client.lastQuickChatAt < MIN_QUICK_CHAT_INTERVAL_MS) return;
+    const rawChat = typeof msg.text === 'string' ? msg.text : '';
+    const cleanedText = rawChat.replace(/[\r\n\t\x00-\x1f]/g, ' ').trim().slice(0, 48);
+    if (!cleanedText) return;
+    client.lastQuickChatAt = now;
+
+    broadcastRoom(room, {
+      type: 'quick_chat',
+      id: sender.id,
+      name: sender.name,
+      team: sender.team,
+      text: cleanedText,
+    });
+    return;
+  }
+
   if (msg.type === 'state') {
-    if (typeof msg.charId === 'string') sender.charId = msg.charId;
-    if (typeof msg.weaponId === 'string') sender.weaponId = msg.weaponId;
-    if (typeof msg.camoId === 'string') sender.camoId = msg.camoId;
-    const cached = { ...msg };
-    delete cached.type;
-    sender.state = cached;
+    // Strict allowlist sanitization (never spread raw untrusted msg)
+    const sanitized = sanitizePlayerState(msg, sender);
+    sender.charId = sanitized.charId;
+    sender.weaponId = sanitized.weaponId;
+    sender.camoId = sanitized.camoId;
+    sender.state = sanitized;
 
     broadcastRoom(
       room,
       {
-        ...cached,
         type: 'player_state',
         id: sender.id,
         name: sender.name,
         team: sender.team,
+        ...sanitized,
       },
       sender.id
     );
@@ -736,15 +1110,16 @@ function handleClientMessage(client, rawText) {
   }
 
   if (msg.type === 'shoot') {
+    const colorVal = typeof msg.color === 'number' && Number.isFinite(msg.color) ? msg.color : 0xffe066;
     broadcastRoom(
       room,
       {
         type: 'player_shoot',
         id: sender.id,
-        from: msg.from || null,
-        to: msg.to || null,
-        color: msg.color !== undefined ? msg.color : 0xffe066,
-        weaponId: msg.weaponId || sender.weaponId,
+        from: cleanVec3(msg.from),
+        to: cleanVec3(msg.to),
+        color: colorVal,
+        weaponId: VALID_WEAPON_IDS.has(msg.weaponId) ? msg.weaponId : sender.weaponId,
       },
       sender.id
     );
@@ -752,39 +1127,69 @@ function handleClientMessage(client, rawText) {
   }
 
   if (msg.type === 'damage') {
-    const target = room.players.get(msg.targetId);
+    // Anti-cheat: fire-rate throttle, self-hit block, MP friendly-fire block, weapon damage cap
+    if (now - client.lastDamageSentAt < MIN_DAMAGE_INTERVAL_MS) return;
+    const targetId = String(msg.targetId || '');
+    if (!targetId || targetId === sender.id) return;
+
+    const target = room.players.get(targetId);
     if (!target || !target.client) return;
+    if (room.mode === 'mp' && target.team === sender.team) return;
+
+    const weaponName = String(msg.weaponName || '').trim().slice(0, 32);
+    const rawAmount = Number(msg.amount);
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0) return;
+
+    const cap = getWeaponDamageCap(weaponName);
+    const clampedAmount = Math.min(cap, Math.max(1, Math.round(rawAmount)));
+    client.lastDamageSentAt = now;
+
     wsSendJson(target.client, {
       type: 'incoming_damage',
       fromId: sender.id,
       fromName: sender.name,
       fromTeam: sender.team,
-      amount: Number(msg.amount) || 0,
+      amount: clampedAmount,
       isHeadshot: Boolean(msg.isHeadshot),
-      weaponName: String(msg.weaponName || ''),
-      fromPos: msg.fromPos || null,
+      weaponName,
+      fromPos: cleanVec3(msg.fromPos),
     });
     return;
   }
 
   if (msg.type === 'killed') {
-    if (room.mode === 'mp') {
-      if (msg.killerTeam === 'teamA') room.scores.teamA += 1;
-      else if (msg.killerTeam === 'teamB') room.scores.teamB += 1;
+    // Anti-cheat: enforce victim kill cooldown & derive killerTeam from server state when applicable
+    if (now - sender.lastKilledAt < MIN_KILLED_COOLDOWN_MS) return;
+    sender.lastKilledAt = now;
+
+    const killerId = typeof msg.killerId === 'string' ? msg.killerId : null;
+    const killerRec = killerId ? room.players.get(killerId) : null;
+    const verifiedKillerTeam = killerRec
+      ? killerRec.team
+      : msg.killerTeam === 'teamA' || msg.killerTeam === 'teamB'
+        ? msg.killerTeam
+        : null;
+
+    if (room.mode === 'mp' && (!killerRec || killerRec.id !== sender.id)) {
+      if (verifiedKillerTeam === 'teamA' && sender.team !== 'teamA') {
+        room.scores.teamA += 1;
+      } else if (verifiedKillerTeam === 'teamB' && sender.team !== 'teamB') {
+        room.scores.teamB += 1;
+      }
     }
 
     broadcastRoom(room, {
       type: 'player_killed',
-      killerId: msg.killerId || null,
-      killerName: String(msg.killerName || 'UNKNOWN'),
-      killerTeam: msg.killerTeam || null,
+      killerId,
+      killerName: killerRec ? killerRec.name : String(msg.killerName || 'UNKNOWN').slice(0, 24),
+      killerTeam: verifiedKillerTeam,
       victimId: sender.id,
-      victimName: String(msg.victimName || sender.name),
-      victimTeam: msg.victimTeam || sender.team,
-      weaponName: String(msg.weaponName || ''),
+      victimName: sender.name,
+      victimTeam: sender.team,
+      weaponName: String(msg.weaponName || '').slice(0, 32),
       isHeadshot: Boolean(msg.isHeadshot),
-      pos: msg.pos || null,
-      lootPayload: msg.lootPayload || null,
+      pos: cleanVec3(msg.pos),
+      lootPayload: msg.lootPayload && typeof msg.lootPayload === 'object' ? msg.lootPayload : null,
       scores: { ...room.scores },
     });
     return;
@@ -792,8 +1197,10 @@ function handleClientMessage(client, rawText) {
 
   if (msg.type === 'loot_taken') {
     if (!msg.lootId) return;
-    const lootId = String(msg.lootId);
-    room.takenLoot.add(lootId);
+    const lootId = String(msg.lootId).slice(0, 48);
+    if (room.takenLoot.size < 256) {
+      room.takenLoot.add(lootId);
+    }
     broadcastRoom(
       room,
       {
@@ -812,10 +1219,10 @@ function handleClientMessage(client, rawText) {
       {
         type: 'throw_fx',
         id: sender.id,
-        kind: String(msg.kind || 'frag'),
-        origin: msg.origin || null,
-        dir: msg.dir || null,
-        targetPos: msg.targetPos || null,
+        kind: String(msg.kind || 'frag').slice(0, 24),
+        origin: cleanVec3(msg.origin),
+        dir: cleanVec3(msg.dir),
+        targetPos: cleanVec3(msg.targetPos),
       },
       sender.id
     );
@@ -932,6 +1339,13 @@ function cleanupWsClient(client) {
   if (!client || client.closed) return;
   client.closed = true;
   wsClients.delete(client);
+
+  if (client.ip) {
+    const cur = wsConcurrentByIp.get(client.ip) || 0;
+    if (cur <= 1) wsConcurrentByIp.delete(client.ip);
+    else wsConcurrentByIp.set(client.ip, cur - 1);
+  }
+
   removeClientFromRoom(client);
   unbindClientUid(client);
   if (client.socket && !client.socket.destroyed) {
@@ -955,6 +1369,20 @@ function handleUpgrade(req, socket, head) {
 
   if (pathname !== '/ws') {
     socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const ip = getClientIp(req);
+  if (!checkRateLimit(wsRateBuckets, ip, 20, 60 * 1000)) {
+    socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const curConcurrent = wsConcurrentByIp.get(ip) || 0;
+  if (curConcurrent >= MAX_WS_CONCURRENT_PER_IP) {
+    socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
     socket.destroy();
     return;
   }
@@ -984,8 +1412,11 @@ function handleUpgrade(req, socket, head) {
     socket.setNoDelay(true);
   }
 
+  wsConcurrentByIp.set(ip, curConcurrent + 1);
+
   const client = {
     socket,
+    ip,
     buffer: head && head.length > 0 ? Buffer.from(head) : Buffer.alloc(0),
     fragOpcode: 0,
     fragChunks: [],
@@ -995,13 +1426,19 @@ function handleUpgrade(req, socket, head) {
     roomCode: null,
     isAlive: true,
     closed: false,
+    msgWindowStart: Date.now(),
+    msgCount: 0,
+    rateStrikes: 0,
+    lastDamageSentAt: 0,
+    lastQuickChatAt: 0,
   };
   wsClients.add(client);
 
   socket.on('data', (chunk) => {
     if (client.closed) return;
     client.isAlive = true;
-    client.buffer = client.buffer.length > 0 ? Buffer.concat([client.buffer, chunk]) : Buffer.from(chunk);
+    client.buffer =
+      client.buffer.length > 0 ? Buffer.concat([client.buffer, chunk]) : Buffer.from(chunk);
     if (client.buffer.length > MAX_WS_PAYLOAD_BYTES * 2) {
       wsClose(client, 1009);
       cleanupWsClient(client);
@@ -1033,15 +1470,45 @@ if (typeof pingTimer.unref === 'function') {
   pingTimer.unref();
 }
 
+// Periodic cleanup for rate-limit buckets & expired sessions
+const sweepTimer = setInterval(() => {
+  const now = Date.now();
+  const pruneMap = (map, windowMs) => {
+    const cutoff = now - windowMs;
+    for (const [k, list] of map.entries()) {
+      while (list.length > 0 && list[0] <= cutoff) list.shift();
+      if (list.length === 0) map.delete(k);
+    }
+  };
+  pruneMap(authRateBuckets, 15 * 60 * 1000);
+  pruneMap(apiRateBuckets, 60 * 1000);
+  pruneMap(wsRateBuckets, 60 * 1000);
+
+  let sessionPruned = false;
+  for (const [tok, sess] of Object.entries(sessionsStore.byToken)) {
+    if (isSessionExpired(sess, now)) {
+      delete sessionsStore.byToken[tok];
+      sessionPruned = true;
+    }
+  }
+  if (sessionPruned) saveSessions();
+}, 5 * 60 * 1000);
+if (typeof sweepTimer.unref === 'function') {
+  sweepTimer.unref();
+}
+
 // --- REST API Helpers & Endpoints ---
 
-function sendJson(res, statusCode, obj, isHead = false) {
+function sendJson(req, res, statusCode, obj, isHead = false) {
   const payload = Buffer.from(JSON.stringify(obj), 'utf8');
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': payload.length,
-    'Cache-Control': 'no-store',
-  });
+  res.writeHead(
+    statusCode,
+    buildResponseHeaders(req, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': payload.length,
+      'Cache-Control': 'no-store',
+    })
+  );
   if (isHead) {
     res.end();
   } else {
@@ -1093,8 +1560,31 @@ async function handleApiRequest(req, res, pathname) {
   const method = req.method;
   const isHead = method === 'HEAD';
 
+  if (method === 'OPTIONS') {
+    res.writeHead(204, buildResponseHeaders(req, { 'Cache-Control': 'no-store' }));
+    res.end();
+    return true;
+  }
+
+  const ip = getClientIp(req);
+  const isAuthMutation =
+    (pathname === '/api/auth/login' || pathname === '/api/auth/register') && method === 'POST';
+
+  if (isAuthMutation) {
+    if (!checkRateLimit(authRateBuckets, ip, 15, 15 * 60 * 1000)) {
+      sendJson(req, res, 429, { error: 'Too many auth attempts — wait a few minutes' });
+      return true;
+    }
+  } else if (pathname !== '/api/health') {
+    if (!checkRateLimit(apiRateBuckets, ip, 90, 60 * 1000)) {
+      sendJson(req, res, 429, { error: 'Too many requests — slow down' }, isHead);
+      return true;
+    }
+  }
+
   if (pathname === '/api/health' && (method === 'GET' || isHead)) {
     sendJson(
+      req,
       res,
       200,
       {
@@ -1111,6 +1601,7 @@ async function handleApiRequest(req, res, pathname) {
 
   if (pathname === '/api/server-info' && (method === 'GET' || isHead)) {
     sendJson(
+      req,
       res,
       200,
       {
@@ -1124,7 +1615,7 @@ async function handleApiRequest(req, res, pathname) {
   }
 
   if (pathname === '/api/rooms' && (method === 'GET' || isHead)) {
-    sendJson(res, 200, { rooms: getRoomSummaries() }, isHead);
+    sendJson(req, res, 200, { rooms: getRoomSummaries() }, isHead);
     return true;
   }
 
@@ -1133,7 +1624,7 @@ async function handleApiRequest(req, res, pathname) {
     try {
       body = await readJsonBody(req);
     } catch (err) {
-      sendJson(res, err.status || 400, { error: err.message || 'Bad request' });
+      sendJson(req, res, err.status || 400, { error: err.message || 'Bad request' });
       return true;
     }
 
@@ -1141,17 +1632,24 @@ async function handleApiRequest(req, res, pathname) {
     const password = typeof body.password === 'string' ? body.password : '';
 
     if (!/^[A-Za-z0-9_-]{3,16}$/.test(username)) {
-      sendJson(res, 400, { error: 'Username must be 3-16 chars (letters, numbers, _ or -)' });
+      sendJson(req, res, 400, { error: 'Username must be 3-16 chars (letters, numbers, _ or -)' });
       return true;
     }
     if (password.length < 4 || password.length > 64) {
-      sendJson(res, 400, { error: 'Password must be 4-64 characters' });
+      sendJson(req, res, 400, { error: 'Password must be 4-64 characters' });
       return true;
     }
 
     const lower = username.toLowerCase();
     if (accountsStore.byUsernameLower[lower]) {
-      sendJson(res, 409, { error: 'Username already taken' });
+      sendJson(req, res, 409, { error: 'Username already taken' });
+      return true;
+    }
+
+    const passwordHash = await hashPasswordAsync(password);
+    // Re-check uniqueness after async hash in case of concurrent registration
+    if (accountsStore.byUsernameLower[lower]) {
+      sendJson(req, res, 409, { error: 'Username already taken' });
       return true;
     }
 
@@ -1159,9 +1657,9 @@ async function handleApiRequest(req, res, pathname) {
     const account = {
       uid,
       username,
-      passwordHash: hashPassword(password),
+      passwordHash,
       createdAt: Date.now(),
-      profile: sanitizeProfile(body.guestProfile),
+      profile: sanitizeGuestProfile(body.guestProfile),
       friends: [],
       incomingRequests: [],
       outgoingRequests: [],
@@ -1171,7 +1669,7 @@ async function handleApiRequest(req, res, pathname) {
     saveAccounts();
 
     const token = createSessionToken(uid);
-    sendJson(res, 201, { token, account: toPublicAccount(account) });
+    sendJson(req, res, 201, { token, account: toPublicAccount(account) });
     return true;
   }
 
@@ -1180,7 +1678,7 @@ async function handleApiRequest(req, res, pathname) {
     try {
       body = await readJsonBody(req);
     } catch (err) {
-      sendJson(res, err.status || 400, { error: err.message || 'Bad request' });
+      sendJson(req, res, err.status || 400, { error: err.message || 'Bad request' });
       return true;
     }
 
@@ -1189,23 +1687,24 @@ async function handleApiRequest(req, res, pathname) {
     const uid = accountsStore.byUsernameLower[username.toLowerCase()];
     const account = uid ? accountsStore.byUid[uid] : null;
 
-    if (!account || !verifyPassword(password, account.passwordHash)) {
-      sendJson(res, 401, { error: 'Invalid username or password' });
+    const valid = account ? await verifyPasswordAsync(password, account.passwordHash) : false;
+    if (!account || !valid) {
+      sendJson(req, res, 401, { error: 'Invalid username or password' });
       return true;
     }
 
     const token = createSessionToken(account.uid);
-    sendJson(res, 200, { token, account: toPublicAccount(account) });
+    sendJson(req, res, 200, { token, account: toPublicAccount(account) });
     return true;
   }
 
   if (pathname === '/api/auth/me' && (method === 'GET' || isHead)) {
     const auth = authenticateRequest(req);
     if (!auth) {
-      sendJson(res, 401, { error: 'Unauthorized' }, isHead);
+      sendJson(req, res, 401, { error: 'Unauthorized' }, isHead);
       return true;
     }
-    sendJson(res, 200, { account: toPublicAccount(auth.account) }, isHead);
+    sendJson(req, res, 200, { account: toPublicAccount(auth.account) }, isHead);
     return true;
   }
 
@@ -1215,14 +1714,14 @@ async function handleApiRequest(req, res, pathname) {
       delete sessionsStore.byToken[token];
       saveSessions();
     }
-    sendJson(res, 200, { ok: true });
+    sendJson(req, res, 200, { ok: true });
     return true;
   }
 
   if (pathname === '/api/profile/sync' && method === 'POST') {
     const auth = authenticateRequest(req);
     if (!auth) {
-      sendJson(res, 401, { error: 'Unauthorized' });
+      sendJson(req, res, 401, { error: 'Unauthorized' });
       return true;
     }
 
@@ -1230,31 +1729,35 @@ async function handleApiRequest(req, res, pathname) {
     try {
       body = await readJsonBody(req);
     } catch (err) {
-      sendJson(res, err.status || 400, { error: err.message || 'Bad request' });
+      sendJson(req, res, err.status || 400, { error: err.message || 'Bad request' });
       return true;
     }
 
     const incomingProfile = body.profile && typeof body.profile === 'object' ? body.profile : body;
-    auth.account.profile = sanitizeProfile(incomingProfile, auth.account.profile);
+    auth.account.profile = applyBoundedProfileSync(
+      auth.account.uid,
+      incomingProfile,
+      auth.account.profile
+    );
     saveAccounts();
-    sendJson(res, 200, { account: toPublicAccount(auth.account) });
+    sendJson(req, res, 200, { account: toPublicAccount(auth.account) });
     return true;
   }
 
   if (pathname === '/api/friends' && (method === 'GET' || isHead)) {
     const auth = authenticateRequest(req);
     if (!auth) {
-      sendJson(res, 401, { error: 'Unauthorized' }, isHead);
+      sendJson(req, res, 401, { error: 'Unauthorized' }, isHead);
       return true;
     }
-    sendJson(res, 200, buildFriendsPayload(auth.account), isHead);
+    sendJson(req, res, 200, buildFriendsPayload(auth.account), isHead);
     return true;
   }
 
   if (pathname === '/api/friends/request' && method === 'POST') {
     const auth = authenticateRequest(req);
     if (!auth) {
-      sendJson(res, 401, { error: 'Unauthorized' });
+      sendJson(req, res, 401, { error: 'Unauthorized' });
       return true;
     }
 
@@ -1262,14 +1765,14 @@ async function handleApiRequest(req, res, pathname) {
     try {
       body = await readJsonBody(req);
     } catch (err) {
-      sendJson(res, err.status || 400, { error: err.message || 'Bad request' });
+      sendJson(req, res, err.status || 400, { error: err.message || 'Bad request' });
       return true;
     }
 
     const rawQuery = typeof body.query === 'string' ? body.query.trim() : '';
     const cleaned = rawQuery.replace(/^#/, '').trim();
     if (!cleaned) {
-      sendJson(res, 400, { error: 'Enter a username or UID' });
+      sendJson(req, res, 400, { error: 'Enter a username or UID' });
       return true;
     }
 
@@ -1280,25 +1783,24 @@ async function handleApiRequest(req, res, pathname) {
     }
 
     if (!target) {
-      sendJson(res, 404, { error: `Operator "${rawQuery}" not found` });
+      sendJson(req, res, 404, { error: `Operator "${rawQuery}" not found` });
       return true;
     }
 
     const sender = auth.account;
     if (target.uid === sender.uid) {
-      sendJson(res, 400, { error: 'Cannot add yourself' });
+      sendJson(req, res, 400, { error: 'Cannot add yourself' });
       return true;
     }
     if (sender.friends.includes(target.uid)) {
-      sendJson(res, 400, { error: `Already friends with ${target.username}` });
+      sendJson(req, res, 400, { error: `Already friends with ${target.username}` });
       return true;
     }
     if (sender.outgoingRequests.includes(target.uid)) {
-      sendJson(res, 400, { error: `Request already sent to ${target.username}` });
+      sendJson(req, res, 400, { error: `Request already sent to ${target.username}` });
       return true;
     }
 
-    // Auto-accept if target already sent sender a request!
     if (sender.incomingRequests.includes(target.uid)) {
       sender.incomingRequests = sender.incomingRequests.filter((id) => id !== target.uid);
       target.outgoingRequests = target.outgoingRequests.filter((id) => id !== sender.uid);
@@ -1310,7 +1812,7 @@ async function handleApiRequest(req, res, pathname) {
         type: 'friends_updated',
         toast: `${sender.username} ACCEPTED YOUR FRIEND REQUEST!`,
       });
-      sendJson(res, 200, {
+      sendJson(req, res, 200, {
         ok: true,
         autoAccepted: true,
         message: `NOW FRIENDS WITH ${target.username}!`,
@@ -1328,14 +1830,14 @@ async function handleApiRequest(req, res, pathname) {
       type: 'friends_updated',
       toast: `FRIEND REQUEST FROM ${sender.username}`,
     });
-    sendJson(res, 200, { ok: true, message: `REQUEST SENT TO ${target.username}` });
+    sendJson(req, res, 200, { ok: true, message: `REQUEST SENT TO ${target.username}` });
     return true;
   }
 
   if (pathname === '/api/friends/respond' && method === 'POST') {
     const auth = authenticateRequest(req);
     if (!auth) {
-      sendJson(res, 401, { error: 'Unauthorized' });
+      sendJson(req, res, 401, { error: 'Unauthorized' });
       return true;
     }
 
@@ -1343,7 +1845,7 @@ async function handleApiRequest(req, res, pathname) {
     try {
       body = await readJsonBody(req);
     } catch (err) {
-      sendJson(res, err.status || 400, { error: err.message || 'Bad request' });
+      sendJson(req, res, err.status || 400, { error: err.message || 'Bad request' });
       return true;
     }
 
@@ -1353,7 +1855,7 @@ async function handleApiRequest(req, res, pathname) {
     const requester = accountsStore.byUid[fromUid];
 
     if (!receiver.incomingRequests.includes(fromUid)) {
-      sendJson(res, 404, { error: 'Friend request not found' });
+      sendJson(req, res, 404, { error: 'Friend request not found' });
       return true;
     }
 
@@ -1377,14 +1879,14 @@ async function handleApiRequest(req, res, pathname) {
       }
     }
 
-    sendJson(res, 200, { ok: true });
+    sendJson(req, res, 200, { ok: true });
     return true;
   }
 
   if (pathname === '/api/friends/remove' && method === 'POST') {
     const auth = authenticateRequest(req);
     if (!auth) {
-      sendJson(res, 401, { error: 'Unauthorized' });
+      sendJson(req, res, 401, { error: 'Unauthorized' });
       return true;
     }
 
@@ -1392,7 +1894,7 @@ async function handleApiRequest(req, res, pathname) {
     try {
       body = await readJsonBody(req);
     } catch (err) {
-      sendJson(res, err.status || 400, { error: err.message || 'Bad request' });
+      sendJson(req, res, err.status || 400, { error: err.message || 'Bad request' });
       return true;
     }
 
@@ -1409,12 +1911,12 @@ async function handleApiRequest(req, res, pathname) {
     if (peer) {
       notifyUser(peer.uid, { type: 'friends_updated' });
     }
-    sendJson(res, 200, { ok: true });
+    sendJson(req, res, 200, { ok: true });
     return true;
   }
 
   if (pathname.startsWith('/api/')) {
-    sendJson(res, 404, { error: 'API endpoint not found' }, isHead);
+    sendJson(req, res, 404, { error: 'API endpoint not found' }, isHead);
     return true;
   }
 
@@ -1423,13 +1925,28 @@ async function handleApiRequest(req, res, pathname) {
 
 // --- Static File & API HTTP Handler ---
 
+function isBlockedStaticPath(normRel) {
+  const segments = normRel.split('/').filter(Boolean);
+  if (segments.length === 0) return false;
+  if (segments[0] === 'data' || segments[0] === 'mobile-apk') return true;
+  if (segments.some((seg) => seg.startsWith('.'))) return true;
+
+  const baseName = segments[segments.length - 1];
+  if (BLOCKED_STATIC_FILES.has(baseName)) return true;
+
+  const ext = path.extname(baseName);
+  if (BLOCKED_STATIC_EXTS.has(ext)) return true;
+
+  return false;
+}
+
 function handleRequest(req, res) {
   let pathname = '/';
   try {
     const parsed = new URL(req.url || '/', 'http://127.0.0.1');
     pathname = decodeURIComponent(parsed.pathname);
   } catch (_) {
-    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(400, buildResponseHeaders(req, { 'Content-Type': 'text/plain; charset=utf-8' }));
     res.end('400 Bad Request');
     return;
   }
@@ -1437,14 +1954,20 @@ function handleRequest(req, res) {
   if (pathname.startsWith('/api/')) {
     handleApiRequest(req, res, pathname).catch(() => {
       if (!res.headersSent) {
-        sendJson(res, 500, { error: 'Internal server error' });
+        sendJson(req, res, 500, { error: 'Internal server error' });
       }
     });
     return;
   }
 
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, buildResponseHeaders(req));
+    res.end();
+    return;
+  }
+
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(405, buildResponseHeaders(req, { 'Content-Type': 'text/plain; charset=utf-8' }));
     res.end('405 Method Not Allowed');
     return;
   }
@@ -1452,13 +1975,8 @@ function handleRequest(req, res) {
   const relPath = pathname.replace(/^\/+/, '') || 'index.html';
   const normRel = relPath.replace(/\\/g, '/').toLowerCase();
 
-  // Never expose persistent account/session data or hidden files over static HTTP
-  if (
-    normRel === 'data' ||
-    normRel.startsWith('data/') ||
-    normRel.split('/').some((seg) => seg.startsWith('.'))
-  ) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+  if (isBlockedStaticPath(normRel)) {
+    res.writeHead(403, buildResponseHeaders(req, { 'Content-Type': 'text/plain; charset=utf-8' }));
     res.end('403 Forbidden');
     return;
   }
@@ -1467,14 +1985,14 @@ function handleRequest(req, res) {
 
   // Prevent directory traversal outside web/
   if (filePath !== ROOT && !filePath.toLowerCase().startsWith(ROOT_WITH_SEP.toLowerCase())) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(403, buildResponseHeaders(req, { 'Content-Type': 'text/plain; charset=utf-8' }));
     res.end('403 Forbidden');
     return;
   }
 
   fs.stat(filePath, (statErr, stats) => {
     if (statErr) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, buildResponseHeaders(req, { 'Content-Type': 'text/plain; charset=utf-8' }));
       res.end(`404 Not Found: ${pathname}`);
       return;
     }
@@ -1485,18 +2003,21 @@ function handleRequest(req, res) {
 
     fs.readFile(filePath, (readErr, data) => {
       if (readErr) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.writeHead(404, buildResponseHeaders(req, { 'Content-Type': 'text/plain; charset=utf-8' }));
         res.end(`404 Not Found: ${pathname}`);
         return;
       }
 
       const ext = path.extname(filePath).toLowerCase();
       const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-      res.writeHead(200, {
-        'Content-Type': contentType,
-        'Content-Length': data.length,
-        'Cache-Control': 'no-cache',
-      });
+      res.writeHead(
+        200,
+        buildResponseHeaders(req, {
+          'Content-Type': contentType,
+          'Content-Length': data.length,
+          'Cache-Control': 'no-cache',
+        })
+      );
 
       if (req.method === 'HEAD') {
         res.end();

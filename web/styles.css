@@ -2485,7 +2485,7 @@ body {
 .touch-actions {
   position: fixed;
   right: calc(18px + env(safe-area-inset-right, 0px));
-  bottom: calc(162px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(222px + env(safe-area-inset-bottom, 0px));
   display: grid;
   grid-template-columns: repeat(2, 66px);
   gap: 7px;
@@ -2506,14 +2506,13 @@ body {
 
 /* 4-Finger Claw Ergonomic Mobile HUD Layout */
 .touch-controls.hud-layout-claw .touch-btn-fire {
-  position: fixed;
   top: calc(64px + env(safe-area-inset-top, 0px));
   left: calc(16px + env(safe-area-inset-left, 0px));
+  right: auto;
+  bottom: auto;
   width: 96px;
   height: 62px;
   padding: 12px 8px;
-  grid-column: auto;
-  transform: scale(var(--touch-scale, 1));
   transform-origin: top left;
 }
 
@@ -2617,18 +2616,25 @@ body {
 }
 
 .touch-btn-fire {
-  grid-column: 1 / -1;
+  position: fixed;
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  bottom: calc(160px + env(safe-area-inset-bottom, 0px));
+  width: 139px;
   padding: 15px 10px;
   font-size: 15px;
   background: rgba(168, 22, 34, 0.9);
   border: 2px solid #ff7a82;
   color: #ffffff;
   box-shadow: var(--shadow-lg);
+  z-index: 22;
+  transform: scale(var(--touch-scale, 1));
+  transform-origin: bottom right;
 }
 
 .touch-btn-fire.pressed {
   background: #ff253a;
   border-color: #ffffff;
+  transform: scale(var(--touch-scale, 1)) translate(2px, 2px);
 }
 
 /* ==========================================================================
@@ -4497,8 +4503,8 @@ body {
   }
 
   .touch-actions {
-    right: 12px;
-    bottom: 120px;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(164px + env(safe-area-inset-bottom, 0px));
     grid-template-columns: repeat(2, 56px);
     gap: 5px;
   }
@@ -4509,6 +4515,9 @@ body {
   }
 
   .touch-btn-fire {
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(114px + env(safe-area-inset-bottom, 0px));
+    width: 117px;
     padding: 12px 6px;
     font-size: 12px;
   }
