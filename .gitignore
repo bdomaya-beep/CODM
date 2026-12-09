@@ -2,6 +2,11 @@ node_modules/
 dist/
 mobile-apk/node_modules/
 mobile-apk/android/
+mobile-apk/www/
+mobile-apk/output/
+desktop-app/node_modules/
+desktop-app/app-web/
+desktop-app/dist-installers/
 web/data/sessions.json
 web/data/*.tmp
 *.log

@@ -152,6 +152,7 @@ const DEFAULT_SETTINGS = {
   autoFire: false,
   aimAssist: true,
   hudLayout: 'thumbs',
+  gfxQuality: 'med',
   touchSens: 1.0,
   adsSens: 0.55,
   btnScale: 1.0
@@ -166,6 +167,7 @@ function loadSettings() {
       autoFire: Boolean(p.autoFire),
       aimAssist: p.aimAssist !== undefined ? Boolean(p.aimAssist) : true,
       hudLayout: p.hudLayout === 'claw' ? 'claw' : 'thumbs',
+      gfxQuality: ['low', 'med', 'high'].includes(p.gfxQuality) ? p.gfxQuality : 'med',
       touchSens: Math.max(0.4, Math.min(2.2, Number(p.touchSens) || 1.0)),
       adsSens: Math.max(0.3, Math.min(1.4, Number(p.adsSens) || 0.55)),
       btnScale: Math.max(0.8, Math.min(1.3, Number(p.btnScale) || 1.0))
@@ -189,6 +191,7 @@ function applyPlayerSettings(next = {}) {
   if (typeof next.autoFire === 'boolean') playerSettings.autoFire = next.autoFire;
   if (typeof next.aimAssist === 'boolean') playerSettings.aimAssist = next.aimAssist;
   if (next.hudLayout === 'claw' || next.hudLayout === 'thumbs') playerSettings.hudLayout = next.hudLayout;
+  if (['low', 'med', 'high'].includes(next.gfxQuality)) playerSettings.gfxQuality = next.gfxQuality;
   if (Number.isFinite(Number(next.touchSens))) {
     playerSettings.touchSens = Math.max(0.4, Math.min(2.2, Number(next.touchSens)));
   }
@@ -199,6 +202,17 @@ function applyPlayerSettings(next = {}) {
     playerSettings.btnScale = Math.max(0.8, Math.min(1.3, Number(next.btnScale)));
   }
   saveSettings();
+  if (typeof applyRenderResolution === 'function') applyRenderResolution();
+  if (typeof setActiveArena === 'function' && activeArena) {
+    const isIso = activeArena === brMap;
+    const q = playerSettings.gfxQuality || 'med';
+    camera.far = isIso ? (q === 'low' ? 540 : (q === 'high' ? 980 : 760)) : 220;
+    camera.updateProjectionMatrix();
+    if (scene.fog) {
+      scene.fog.near = isIso ? (q === 'low' ? 160 : (q === 'high' ? 280 : 220)) : 28;
+      scene.fog.far = isIso ? (q === 'low' ? 480 : (q === 'high' ? 920 : 700)) : 115;
+    }
+  }
   hud.applySettingsUI?.({
     ...playerSettings,
     serverUrl: netClient.getServerBaseUrl ? netClient.getServerBaseUrl() : ''
@@ -438,6 +452,35 @@ function createPlayerParachute() {
 }
 
 const playerChute = createPlayerParachute();
+
+function createPlayerWingsuit() {
+  const suit = new THREE.Group();
+  suit.visible = false;
+  suit.position.set(0, 1.05, 0.08);
+  const wingMat = new THREE.MeshLambertMaterial({ color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.25 });
+  const trimMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const tipMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+
+  const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 1.05), wingMat);
+  wingL.position.set(-0.72, 0.02, 0.04);
+  wingL.rotation.z = 0.08;
+  const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 1.05), wingMat);
+  wingR.position.set(0.72, 0.02, 0.04);
+  wingR.rotation.z = -0.08;
+
+  const legWeb = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.85), trimMat);
+  legWeb.position.set(0, -0.42, 0.12);
+
+  const tipL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 1.08), tipMat);
+  tipL.position.set(-1.22, 0.05, 0.04);
+  const tipR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 1.08), tipMat);
+  tipR.position.set(1.22, 0.05, 0.04);
+
+  suit.add(wingL, wingR, legWeb, tipL, tipR);
+  return suit;
+}
+
+const playerWingsuit = createPlayerWingsuit();
 const playerSnowboard = createSnowboardMesh();
 playerSnowboard.visible = false;
 
@@ -503,6 +546,7 @@ function rebuildPlayerRig() {
   const prevVisible = playerRig ? playerRig.group.visible : true;
   if (playerRig) {
     playerRig.group.remove(playerChute);
+    playerRig.group.remove(playerWingsuit);
     playerRig.group.remove(playerSnowboard);
     scene.remove(playerRig.group);
     playerRig.dispose();
@@ -514,6 +558,7 @@ function rebuildPlayerRig() {
     allowGLB: true
   });
   playerRig.group.add(playerChute);
+  playerRig.group.add(playerWingsuit);
   playerRig.group.add(playerSnowboard);
   playerRig.group.visible = prevVisible;
   scene.add(playerRig.group);
@@ -530,6 +575,7 @@ let mpSubMode = 'tdm'; // 'tdm' | 'hardpoint' | 'duel' | 'ffa'
 let gameState = 'lobby'; // 'lobby' | 'playing' | 'paused' | 'ended'
 let isRetroPixel = true;
 let isTouchMode =
+  Boolean(window.CODM_IS_MOBILE_APK) ||
   ('ontouchstart' in window) ||
   (navigator.maxTouchPoints > 0) ||
   (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
@@ -1933,11 +1979,12 @@ function setActiveArena(targetArena) {
   vfxSystem.setArena(activeArena);
 
   const isIsolated = next === brMap;
-  camera.far = isIsolated ? 950 : 220;
+  const q = playerSettings.gfxQuality || 'med';
+  camera.far = isIsolated ? (q === 'low' ? 540 : (q === 'high' ? 980 : 760)) : 220;
   camera.updateProjectionMatrix();
   if (scene.fog) {
-    scene.fog.near = isIsolated ? 260 : 28;
-    scene.fog.far = isIsolated ? 880 : 115;
+    scene.fog.near = isIsolated ? (q === 'low' ? 160 : (q === 'high' ? 280 : 220)) : 28;
+    scene.fog.far = isIsolated ? (q === 'low' ? 480 : (q === 'high' ? 920 : 700)) : 115;
   }
 }
 
@@ -2554,11 +2601,16 @@ function handleExplosion({ pos, radius, maxDamage, ownerName, ownerTeam, weaponN
   }
 }
 
-// --- BR C-130 Plane Drop, Skydive, 3D Parachute & Ground Loot ---
+// --- BR C-130 Plane Drop, 3D Wingsuit Gliding, Parachute & Ground Loot ---
 function openPlayerParachute() {
-  if (dropPhase !== 'skydive') return;
+  if (dropPhase !== 'skydive' && dropPhase !== 'wingsuit') return;
   dropPhase = 'parachute';
   playerChute.visible = true;
+  playerWingsuit.visible = false;
+  if (playerRig) {
+    playerRig.group.rotation.x = 0;
+    playerRig.group.rotation.z = 0;
+  }
   chuteSwayPhase = 0;
   soundFX.playParachuteOpen();
 }
@@ -2568,12 +2620,14 @@ function ejectFromPlane(planePos) {
   dropPhase = 'skydive';
   const px = planePos ? planePos.x : 0;
   const pz = planePos ? planePos.z : 0;
-  const py = planePos ? planePos.y - 2.5 : 68;
+  const py = planePos ? planePos.y - 2.5 : 112;
   const gY = getGroundY(px, pz);
-  player.pos.set(px, Math.max(gY + 26, py), pz);
-  player.velY = -14;
+  player.pos.set(px, Math.max(gY + 28, py), pz);
+  player.velY = -10;
+  player.pitch = -0.08; // Start angled in smooth CODM Wingsuit Glide!
   player.grounded = false;
   playerChute.visible = false;
+  playerWingsuit.visible = true;
   soundFX.playSlide();
 }
 
@@ -2584,7 +2638,7 @@ function triggerDropAction() {
     if (!ps || ps.canJump || ps.progress >= 0.08) {
       ejectFromPlane(ps ? ps.pos : null);
     }
-  } else if (dropPhase === 'skydive') {
+  } else if (dropPhase === 'skydive' || dropPhase === 'wingsuit') {
     openPlayerParachute();
   }
 }
@@ -2661,18 +2715,40 @@ function updateBRDropPhase(dt, brStatus) {
 
   _forward.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   _right.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-  _moveDir.set(0, 0, 0);
-  _moveDir.addScaledVector(_forward, inputForward);
-  _moveDir.addScaledVector(_right, inputRight);
 
   const isChute = dropPhase === 'parachute';
-  const steerSpeed = isChute ? 11.0 : 16.5;
-  const fallSpeed = isChute ? 6.5 : 15.0;
+  const isCliffGlide = dropPhase === 'wingsuit';
+  // Pitch controls CODM Wingsuit Glide (look forward/up) vs Fast Dive (look down)
+  const glideFactor = isChute
+    ? 0
+    : THREE.MathUtils.clamp((player.pitch + 0.52) / 0.48, 0, 1);
+  const isGliding = !isChute && (isCliffGlide || glideFactor >= 0.45);
 
-  if (_moveDir.lengthSq() > 0.001) {
-    _moveDir.normalize();
-    player.pos.x += _moveDir.x * steerSpeed * dt;
-    player.pos.z += _moveDir.z * steerSpeed * dt;
+  let horizSpeed = 12.5;
+  let fallSpeed = 6.2;
+
+  if (isChute) {
+    _moveDir.set(0, 0, 0);
+    _moveDir.addScaledVector(_forward, inputForward);
+    _moveDir.addScaledVector(_right, inputRight);
+    horizSpeed = 12.5;
+    fallSpeed = 6.0;
+    if (_moveDir.lengthSq() > 0.001) {
+      _moveDir.normalize();
+      player.pos.x += _moveDir.x * horizSpeed * dt;
+      player.pos.z += _moveDir.z * horizSpeed * dt;
+    }
+  } else {
+    // Authentic CODM Wingsuit Gliding: auto-glides forward up to 38 m/s across the 8KM map!
+    const baseFwd = isCliffGlide ? 28.0 : THREE.MathUtils.lerp(18.0, 36.0, glideFactor);
+    const fwdBoost = inputForward > 0.1 ? 5.0 * inputForward : (inputForward < -0.1 ? 10.0 * inputForward : 0);
+    const fwdSpd = Math.max(10.0, baseFwd + fwdBoost);
+    const sideSpd = inputRight * 14.0;
+    horizSpeed = Math.hypot(fwdSpd, sideSpd);
+    fallSpeed = isCliffGlide ? 4.8 : THREE.MathUtils.lerp(21.0, 5.2, glideFactor);
+
+    player.pos.x += (_forward.x * fwdSpd + _right.x * sideSpd) * dt;
+    player.pos.z += (_forward.z * fwdSpd + _right.z * sideSpd) * dt;
   }
 
   const b = activeArena.bounds;
@@ -2685,11 +2761,12 @@ function updateBRDropPhase(dt, brStatus) {
   const groundY = getGroundY(player.pos.x, player.pos.z);
   const alt = player.pos.y - groundY;
 
-  if (dropPhase === 'skydive' && alt <= 22) {
+  // Auto-deploy Parachute at 24m during C-130 / Chopper drops (cliff wingsuit flares straight to landing!)
+  if (dropPhase === 'skydive' && alt <= 24) {
     openPlayerParachute();
   }
 
-  if (alt <= 0.15) {
+  if (alt <= 0.18) {
     player.pos.y = groundY;
     player.velY = 0;
     player.grounded = true;
@@ -2705,11 +2782,18 @@ function updateBRDropPhase(dt, brStatus) {
       player.pos.set(resolved.x, resolved.y, resolved.z);
     }
     player.pos.y = Math.max(player.pos.y, getGroundY(player.pos.x, player.pos.z));
+    const wasCliff = dropPhase === 'wingsuit';
     dropPhase = 'landed';
     playerChute.visible = false;
     playerChute.rotation.z = 0;
+    playerWingsuit.visible = false;
+    if (playerRig) {
+      playerRig.group.rotation.set(0, player.yaw, 0);
+    }
     hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
-    hud.showMedal('TOUCHDOWN', 'LOOT GUNS, AMMO & MODS!', '#38bdf8');
+    if (!wasCliff) {
+      hud.showMedal('TOUCHDOWN', 'LOOT HOUSES FOR GUNS, SCOPES & MODS!', '#38bdf8');
+    }
     updatePlayerCamera(dt);
     return;
   }
@@ -2717,7 +2801,14 @@ function updateBRDropPhase(dt, brStatus) {
   if (playerRig) {
     playerRig.group.visible = true;
     playerRig.group.position.copy(player.pos);
-    playerRig.group.rotation.set(0, player.yaw, 0);
+    playerRig.group.rotation.order = 'YXZ';
+    if (isChute) {
+      playerRig.group.rotation.set(0, player.yaw, 0);
+    } else {
+      // Horizontal wingsuit flying posture + bank roll when turning!
+      const bodyPitch = isGliding ? -1.16 : -1.44;
+      playerRig.group.rotation.set(bodyPitch, player.yaw, -inputRight * 0.36);
+    }
     playerRig.updateAnimation(dt, {
       speedNorm: Math.min(1, inputLen),
       isGrounded: false,
@@ -2729,17 +2820,21 @@ function updateBRDropPhase(dt, brStatus) {
 
   if (dropPhase === 'parachute') {
     playerChute.visible = true;
+    playerWingsuit.visible = false;
     chuteSwayPhase += dt * 2.6;
     playerChute.rotation.z = Math.sin(chuteSwayPhase) * 0.12 - inputRight * 0.18;
   } else {
     playerChute.visible = false;
+    playerWingsuit.visible = true;
   }
 
   updatePlayerCamera(dt);
   hud.updateDropHud({
     phase: dropPhase,
     altitude: Math.max(0, Math.round(alt)),
-    canJump: dropPhase === 'skydive',
+    canJump: dropPhase === 'skydive' || dropPhase === 'wingsuit',
+    gliding: isGliding,
+    speed: Math.round(horizSpeed),
     playersOnPlane: 0
   });
 }
@@ -3990,15 +4085,18 @@ function handleSlideOrCrouch() {
 function applyRenderResolution() {
   const w = Math.max(1, window.innerWidth);
   const h = Math.max(1, window.innerHeight);
+  const q = playerSettings.gfxQuality || 'med';
 
   if (isRetroPixel) {
     renderer.setPixelRatio(1);
-    const rw = Math.max(320, Math.floor(w / PIXEL_SCALE));
-    const rh = Math.max(180, Math.floor(h / PIXEL_SCALE));
+    const scale = q === 'low' ? 3.2 : (q === 'high' ? 2.0 : PIXEL_SCALE);
+    const rw = Math.max(300, Math.floor(w / scale));
+    const rh = Math.max(170, Math.floor(h / scale));
     renderer.setSize(rw, rh, false);
     canvas.style.imageRendering = 'pixelated';
   } else {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = q === 'low' ? 1.0 : (q === 'high' ? 2.0 : 1.5);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.setSize(w, h, false);
     canvas.style.imageRendering = 'auto';
   }
@@ -4192,6 +4290,7 @@ function enterBRWarmupIsland() {
   dropPhase = 'landed';
   playerChute.visible = false;
   playerChute.rotation.z = 0;
+  playerWingsuit.visible = false;
 
   weaponSystem.setInfiniteReserve(true);
   weaponSystem.setLoadout([selectedPrimaryId, selectedSecondaryId, selectedMeleeId]);
@@ -4481,6 +4580,7 @@ function resetMatch() {
   planeHumTimer = 0;
   playerChute.visible = false;
   playerChute.rotation.z = 0;
+  playerWingsuit.visible = false;
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
   hud.hideRadioMenu?.();
 
@@ -4635,6 +4735,7 @@ function returnToLobby() {
   dropPhase = 'landed';
   playerChute.visible = false;
   playerChute.rotation.z = 0;
+  playerWingsuit.visible = false;
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
   hud.updateWarmupHud?.({ active: false, phase: 'live', secondsLeft: 0, playersText: '', canSkip: false });
   hud.hideRadioMenu?.();
@@ -4726,6 +4827,7 @@ function endMatch(playerWon, brPlacement = null) {
   dropPhase = 'landed';
   playerChute.visible = false;
   playerChute.rotation.z = 0;
+  playerWingsuit.visible = false;
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
   hud.updateWarmupHud?.({ active: false, phase: 'live', secondsLeft: 0, playersText: '', canSkip: false });
   hud.updateHardpointHud?.({ active: false, zoneName: '', ownerState: 'neutral', timerSec: 0 });
@@ -5909,13 +6011,14 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.() || hud.isRanksPanelOpen?.()) {
+  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.() || hud.isRanksPanelOpen?.() || hud.isHudEditorOpen?.()) {
     if (e.code === 'Escape') {
       hud.hideAuthModal?.();
       hud.hideFriendsPanel?.();
       hud.hideSettingsModal?.();
       hud.hideRanksPanel?.();
       hud.hideRadioMenu?.();
+      hud.closeHudEditor?.(true);
     }
     return;
   }
@@ -6500,6 +6603,25 @@ function updatePlayer(dt) {
       player.grounded = false;
     }
   }
+  // Authentic CODM Mountain / Cliff / Rooftop Wingsuit Auto-Glide!
+  if (
+    gameMode === 'br' &&
+    matchStage === 'live' &&
+    dropPhase === 'landed' &&
+    !player.grounded &&
+    !player.isGrappling &&
+    !isKnocked &&
+    player.velY < -5.5 &&
+    player.pos.y - preGroundY >= 7.0
+  ) {
+    dropPhase = 'wingsuit';
+    playerWingsuit.visible = true;
+    playerChute.visible = false;
+    player.pitch = -0.06;
+    soundFX.playSlide();
+    hud.showLootToast('WINGSUIT GLIDE ACTIVE!', 'rare');
+  }
+
   if (player.pos.y <= preGroundY) {
     player.pos.y = preGroundY;
     player.velY = 0;

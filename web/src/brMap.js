@@ -544,18 +544,71 @@ export function buildIsolatedBRMap(scene) {
     }
   }
 
-  // Helper: Walk-Through Open-Door Building (wide 5.2m N/S doors!)
-  function addOpenBuilding({ cx, cz, baseY, w, h, d, wallTex, roofColor, wallColor = 0xffffff }) {
-    const t = 1.0;
-    const wingW = Math.max(2.0, (w - 5.2) * 0.5);
-    addBox({ cx: cx - w * 0.5 + t * 0.5, cz, baseY, w: t, h, d, texture: wallTex, color: wallColor, isCover: false });
-    addBox({ cx: cx + w * 0.5 - t * 0.5, cz, baseY, w: t, h, d, texture: wallTex, color: wallColor, isCover: false });
+  // Guaranteed indoor loot spots inside every enterable house & building
+  const houseLootAnchors = [];
+
+  // Helper: Walk-Through Open-Door Building with Peekable Sniper Windows & Indoor Loot!
+  function addOpenBuilding({ cx, cz, baseY, w, h, d, wallTex, roofColor, wallColor = 0xffffff, poiId = 'compound' }) {
+    const t = 0.85;
+    const doorW = Math.min(3.2, Math.max(2.4, w * 0.28));
+    const wingW = Math.max(1.8, (w - doorW) * 0.5);
     const wingOffX = w * 0.5 - wingW * 0.5;
-    addBox({ cx: cx - wingOffX, cz: cz + d * 0.5 - t * 0.5, baseY, w: wingW, h, d: t, texture: wallTex, color: wallColor, isCover: false });
-    addBox({ cx: cx + wingOffX, cz: cz + d * 0.5 - t * 0.5, baseY, w: wingW, h, d: t, texture: wallTex, color: wallColor, isCover: false });
-    addBox({ cx: cx - wingOffX, cz: cz - d * 0.5 + t * 0.5, baseY, w: wingW, h, d: t, texture: wallTex, color: wallColor, isCover: false });
-    addBox({ cx: cx + wingOffX, cz: cz - d * 0.5 + t * 0.5, baseY, w: wingW, h, d: t, texture: wallTex, color: wallColor, isCover: false });
-    addBox({ cx, cz, baseY: baseY + h, w: w + 0.9, h: 0.75, d: d + 0.9, texture: null, color: roofColor, collide: false });
+    const winW = Math.min(3.4, Math.max(2.0, d * 0.34));
+    const sideWingD = Math.max(1.6, (d - winW) * 0.5);
+    const sideOffZ = d * 0.5 - sideWingD * 0.5;
+    const sillH = 1.05;
+    const lintelBase = Math.min(h - 0.8, 2.75);
+    const lintelH = Math.max(0.65, h - lintelBase);
+
+    // Interior floor pad
+    addBox({ cx, cz, baseY: baseY - 0.04, w: w - 0.4, h: 0.14, d: d - 0.4, texture: textures.floor, color: 0xd6cfc2, collide: false });
+
+    // West & East walls with peekable waist-high sniper windows (shoot out / crouch to hide!)
+    for (const sx of [cx - w * 0.5 + t * 0.5, cx + w * 0.5 - t * 0.5]) {
+      addBox({ cx: sx, cz: cz - sideOffZ, baseY, w: t, h, d: sideWingD, texture: wallTex, color: wallColor, isCover: false });
+      addBox({ cx: sx, cz: cz + sideOffZ, baseY, w: t, h, d: sideWingD, texture: wallTex, color: wallColor, isCover: false });
+      // Window sill (crouch behind for full cover, stand to snipe!)
+      addBox({ cx: sx, cz, baseY, w: t, h: sillH, d: winW, texture: wallTex, color: wallColor, isCover: true });
+      // Window top header
+      addBox({ cx: sx, cz, baseY: baseY + lintelBase, w: t, h: lintelH, d: winW, texture: wallTex, color: wallColor, collide: false });
+    }
+
+    // North & South walls with walkable open doorways + overhead door lintels
+    for (const sz of [cz + d * 0.5 - t * 0.5, cz - d * 0.5 + t * 0.5]) {
+      addBox({ cx: cx - wingOffX, cz: sz, baseY, w: wingW, h, d: t, texture: wallTex, color: wallColor, isCover: false });
+      addBox({ cx: cx + wingOffX, cz: sz, baseY, w: wingW, h, d: t, texture: wallTex, color: wallColor, isCover: false });
+      addBox({ cx, cz: sz, baseY: baseY + lintelBase, w: doorW, h: lintelH, d: t, texture: wallTex, color: wallColor, collide: false });
+    }
+
+    // Solid roof slab (overhead cover from Choppers / skydivers)
+    addBox({ cx, cz, baseY: baseY + h, w: w + 0.9, h: 0.72, d: d + 0.9, texture: null, color: roofColor, collide: false });
+
+    // Interior tactical cover crate (offset from doorways so both doors stay 100% clear)
+    addBox({ cx: cx + (w * 0.24), cz: cz + (d * 0.14), baseY, w: 1.5, h: 1.15, d: 1.5, texture: textures.crate, isCover: true });
+
+    // Register 3 guaranteed indoor loot anchors (weapon + mod/scope + armor/ammo!)
+    houseLootAnchors.push(
+      { x: cx - w * 0.24, z: cz - d * 0.18, poiId, isIndoor: true },
+      { x: cx - w * 0.22, z: cz + d * 0.20, poiId, isIndoor: true },
+      { x: cx + w * 0.22, z: cz - d * 0.20, poiId, isIndoor: true }
+    );
+  }
+
+  // Helper: Dedicated Enterable Tactical Loot House (with pitched roof trim & front porch step)
+  function addLootHouse({ cx, cz, w = 10.6, h = 4.4, d = 9.0, style = 'suburban', poiId = 'house' }) {
+    const baseY = getGroundHeight(cx, cz);
+    if (baseY < 0.05) return;
+    const styleMap = {
+      alpine:   { wallTex: lodgeTex,      wallColor: 0xffffff, roofColor: 0xe2f1fb },
+      farm:     { wallTex: barnTex,       wallColor: 0xffffff, roofColor: 0x7f1d1d },
+      desert:   { wallTex: textures.wall, wallColor: 0xe2c799, roofColor: 0x9a6b3e },
+      tactical: { wallTex: textures.wall, wallColor: 0xcbd5e1, roofColor: 0x334155 },
+      suburban: { wallTex: textures.wall, wallColor: 0xf1ece1, roofColor: 0x8c3b2b },
+    };
+    const st = styleMap[style] || styleMap.suburban;
+    addOpenBuilding({ cx, cz, baseY, w, h, d, wallTex: st.wallTex, roofColor: st.roofColor, wallColor: st.wallColor, poiId });
+    // Second pitched roof cap for unmistakable house silhouette from skydiving/chopper!
+    addBox({ cx, cz, baseY: baseY + h + 0.68, w: w * 0.72, h: 0.9, d: d * 0.72, texture: null, color: st.roofColor, collide: false });
   }
 
   // Helper: Ground Chopper Helipad Decal
@@ -714,6 +767,34 @@ export function buildIsolatedBRMap(scene) {
   addBox({ cx: 277, cz: 298, baseY: dkY + 15.0, w: 20.0, h: 1.4, d: 1.8, texture: textures.metal, color: 0xfacc15, collide: false });
   addBox({ cx: 270, cz: 282, baseY: dkY, w: 3.6, h: 3.4, d: 7.4, texture: textures.metal, color: 0x0ea5e9, isCover: false });
   addBox({ cx: 288, cz: 300, baseY: dkY, w: 3.6, h: 3.4, d: 7.4, texture: textures.metal, color: 0xf97316, isCover: false });
+
+  // ---------------------------------------------------------------------------
+  // 14.5. 16 Roadside & Compound Enterable Tactical Loot Houses (Camp / Peek / Loot)
+  // ---------------------------------------------------------------------------
+  const EXTRA_LOOT_HOUSES = [
+    // Alpine Snow Cabins (North)
+    { cx: -162, cz: -288, style: 'alpine',   poiId: 'ski_town' },
+    { cx: -292, cz: -214, style: 'alpine',   poiId: 'ski_town' },
+    { cx: 112,  cz: -296, style: 'alpine',   poiId: 'launch_base' },
+    { cx: -120, cz: -212, style: 'alpine',   poiId: 'nuclear_plant' },
+    // Central Valley & Riverbank Houses (Mid)
+    { cx: -136, cz: -124, style: 'suburban', poiId: 'black_market' },
+    { cx: 136,  cz: -124, style: 'tactical', poiId: 'pipeline' },
+    { cx: -158, cz: 36,   style: 'farm',     poiId: 'farm' },
+    { cx: 148,  cz: 42,   style: 'suburban', poiId: 'firing_range' },
+    { cx: -122, cz: 128,  style: 'suburban', poiId: 'standoff' },
+    { cx: 118,  cz: 132,  style: 'suburban', poiId: 'standoff' },
+    { cx: -268, cz: 152,  style: 'farm',     poiId: 'farm' },
+    { cx: 266,  cz: 158,  style: 'tactical', poiId: 'firing_range' },
+    // Southern Desert Compounds (South)
+    { cx: -134, cz: 264,  style: 'desert',   poiId: 'crash_hill' },
+    { cx: 144,  cz: 268,  style: 'desert',   poiId: 'docks' },
+    { cx: -18,  cz: 222,  style: 'desert',   poiId: 'bus_station' },
+    { cx: 22,   cz: 344,  style: 'desert',   poiId: 'bus_station' },
+  ];
+  for (const hSpec of EXTRA_LOOT_HOUSES) {
+    addLootHouse(hSpec);
+  }
 
   // ---------------------------------------------------------------------------
   // 15. Procedural Biome Pine Forests & Boulders (Deterministic, 60 FPS)
@@ -885,10 +966,13 @@ export function buildIsolatedBRMap(scene) {
     };
   });
 
-  const lootAnchors = rawLootAnchors.map(([rx, rz, poiId]) => {
-    const [lx, lz] = verifyPoint(rx, rz, 0.9);
-    return { x: lx, z: lz, poiId };
-  });
+  const lootAnchors = [
+    ...houseLootAnchors,
+    ...rawLootAnchors.map(([rx, rz, poiId]) => {
+      const [lx, lz] = verifyPoint(rx, rz, 0.9);
+      return { x: lx, z: lz, poiId, isIndoor: false };
+    }),
+  ];
 
   function makeLane(points) {
     return points.map(([px, pz]) => {
@@ -931,6 +1015,7 @@ export function buildIsolatedBRMap(scene) {
     waterRects: WATER_RECTS.map((r) => ({ ...r })),
     roadSegments: ROAD_SEGMENTS.map((s) => ({ ...s })),
     lootAnchors,
+    houseLootAnchors,
     biomeSplitZ: { ...BIOME_SPLIT_Z },
     getGroundHeight,
   };

@@ -1,12 +1,23 @@
 {
   "appId": "com.minicodm.pixelops",
-  "appName": "Pixel CODM",
+  "appName": "MINI-CODM Pixel Ops",
   "webDir": "www",
+  "bundledWebRuntime": false,
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "cleartext": true
   },
   "android": {
     "allowMixedContent": true,
-    "webContentsDebuggingEnabled": true
+    "backgroundColor": "#0b111c",
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": true,
+      "style": "DARK",
+      "backgroundColor": "#0b111c"
+    }
   }
 }

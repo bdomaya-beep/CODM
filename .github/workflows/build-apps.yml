@@ -1,0 +1,83 @@
+name: Build Android APK & Windows Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Optional Cross-Platform Server URL (e.g. https://your-app.onrender.com)'
+        required: false
+        default: ''
+
+jobs:
+  build-android-apk:
+    name: Build Android APK (Cross-Platform Mobile Edition)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (for Gradle Android Build)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Mobile APK dependencies
+        working-directory: mobile-apk
+        run: npm install
+
+      - name: Prepare Mobile Web Bundle & Initialize Android Project
+        working-directory: mobile-apk
+        env:
+          CODM_SERVER_URL: ${{ github.event.inputs.server_url }}
+        run: |
+          npm run sync:web
+          npx cap add android
+          node scripts/patch-android-manifest.js
+          chmod +x android/gradlew
+
+      - name: Compile Android APK
+        working-directory: mobile-apk
+        run: node scripts/build-gradle-apk.js
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-codm-mobile-apk
+          path: mobile-apk/output/mini-codm-mobile.apk
+
+  build-windows-installer:
+    name: Build Windows Installable Software (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Desktop App dependencies
+        working-directory: desktop-app
+        run: npm install
+
+      - name: Build Windows NSIS Setup & Portable EXE
+        working-directory: desktop-app
+        env:
+          CODM_SERVER_URL: ${{ github.event.inputs.server_url }}
+        run: npm run build:win
+
+      - name: Upload Windows Installer Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-codm-windows-installer
+          path: desktop-app/dist-installers/*.exe

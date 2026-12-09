@@ -1,0 +1,150 @@
+/* ==========================================================================
+   MINI-CODM // PIXEL OPS — Dedicated Mobile APK Landscape UI Theme
+   Loaded only inside the Android APK build (cross-platform compatible with PC/Web)
+   ========================================================================== */
+
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+/* Mobile APK Badge in Lobby */
+body.codm-apk-mode .lobby-brand-title::after {
+  content: " APK";
+  font-size: 10px;
+  padding: 2px 6px;
+  margin-left: 6px;
+  background: #22c55e;
+  color: #052e16;
+  border: 1px solid #86efac;
+  vertical-align: middle;
+  letter-spacing: 0.08em;
+}
+
+/* Compact, Thumb-Friendly Mobile Lobby Layout */
+body.codm-apk-mode .codm-lobby {
+  padding:
+    calc(6px + env(safe-area-inset-top, 0px))
+    calc(12px + env(safe-area-inset-right, 0px))
+    calc(8px + env(safe-area-inset-bottom, 0px))
+    calc(12px + env(safe-area-inset-left, 0px));
+}
+
+body.codm-apk-mode .lobby-left-stack {
+  max-width: 276px;
+  gap: 5px;
+}
+
+body.codm-apk-mode .lobby-profile {
+  padding: 6px 8px;
+  min-width: 0;
+}
+
+body.codm-apk-mode .mp-net-panel {
+  padding: 6px 8px;
+  gap: 4px;
+}
+
+body.codm-apk-mode .net-rooms-list {
+  max-height: 54px;
+}
+
+body.codm-apk-mode .lobby-mode-column {
+  width: 236px;
+  gap: 7px;
+}
+
+body.codm-apk-mode .lobby-mode-card {
+  padding: 9px 11px;
+  border-width: 2px;
+}
+
+body.codm-apk-mode .lobby-start-btn {
+  min-width: 175px;
+  padding: 13px 24px;
+  font-size: 16px;
+  border-width: 3px;
+  box-shadow: 0 0 18px rgba(245, 197, 24, 0.55), var(--shadow-lg);
+}
+
+/* Hide PC-only lobby toggles in native APK (touch & fullscreen are always native) */
+body.codm-apk-mode #btn-lobby-touch,
+body.codm-apk-mode #btn-touch-mode,
+body.codm-apk-mode #btn-install-app {
+  display: none !important;
+}
+
+/* Ergonomic Larger CODM Mobile Touch Controls */
+body.codm-apk-mode .touch-joystick {
+  width: 128px;
+  height: 128px;
+  left: calc(18px + env(safe-area-inset-left, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  border-width: 2px;
+  background: rgba(10, 18, 30, 0.52);
+}
+
+body.codm-apk-mode .touch-joystick-thumb {
+  width: 48px;
+  height: 48px;
+}
+
+body.codm-apk-mode .touch-btn-fire {
+  width: 126px;
+  height: 62px;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(136px + env(safe-area-inset-bottom, 0px));
+  font-size: 15px;
+  border-radius: 4px;
+}
+
+body.codm-apk-mode .touch-actions {
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  gap: 6px;
+}
+
+body.codm-apk-mode .touch-left-actions {
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  bottom: calc(156px + env(safe-area-inset-bottom, 0px));
+  gap: 5px;
+}
+
+body.codm-apk-mode .touch-btn {
+  min-height: 36px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Bigger Mobile Vehicle / Chopper Flight Controls */
+body.codm-apk-mode .vehicle-hud {
+  padding: 7px 10px;
+  gap: 8px;
+}
+
+body.codm-apk-mode .vehicle-mini-btn {
+  min-width: 54px;
+  min-height: 38px;
+  font-size: 11px;
+  padding: 8px 10px;
+}
+
+/* Cleaner Mobile Modals (Arsenal, Death Box, Settings, Tactical Map) */
+body.codm-apk-mode .arsenal-panel,
+body.codm-apk-mode .deathbox-panel {
+  width: min(440px, 88vw);
+  max-height: 86vh;
+}
+
+body.codm-apk-mode .arsenal-slot-btn {
+  padding: 12px 14px;
+}
+
+/* Hide desktop keybind legend clutter inside Pause overlay on APK */
+body.codm-apk-mode .overlay-controls-bar {
+  display: none;
+}

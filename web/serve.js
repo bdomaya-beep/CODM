@@ -43,7 +43,7 @@ const STAT_SYNC_BUDGET_LIMITS = {
   wins: 1,
 };
 
-const VALID_DROP_PHASES = new Set(['none', 'plane', 'skydive', 'parachute', 'landed']);
+const VALID_DROP_PHASES = new Set(['none', 'plane', 'skydive', 'wingsuit', 'parachute', 'landed']);
 const VALID_WEAPON_IDS = new Set(['ar', 'smg', 'sniper', 'shotgun', 'lmg', 'pistol', 'knife']);
 const VALID_MP_SUBMODES = new Set(['tdm', 'hardpoint', 'duel', 'ffa']);
 const POS_HISTORY_MAX = 6;

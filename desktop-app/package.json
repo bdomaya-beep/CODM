@@ -1,0 +1,54 @@
+{
+  "name": "mini-codm-desktop",
+  "version": "1.0.0",
+  "description": "MINI-CODM // PIXEL OPS - Installable Native Desktop Software (Cross-Platform)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "sync:web": "node scripts/prepare-desktop-www.js",
+    "start": "npm run sync:web && electron .",
+    "build:win": "npm run sync:web && electron-builder --win",
+    "build:mac": "npm run sync:web && electron-builder --mac",
+    "build:linux": "npm run sync:web && electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^32.2.5",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.minicodm.pixelops.desktop",
+    "productName": "MINI-CODM Pixel Ops",
+    "directories": {
+      "output": "dist-installers"
+    },
+    "files": [
+      "main.js",
+      "app-web/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "MINI-CODM Pixel Ops"
+    },
+    "mac": {
+      "target": ["dmg"]
+    },
+    "linux": {
+      "target": ["AppImage"]
+    }
+  }
+}

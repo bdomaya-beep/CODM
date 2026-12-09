@@ -386,6 +386,9 @@
 
     <!-- Mobile Touch Controls Layer -->
     <div id="touch-controls" class="touch-controls hidden">
+      <!-- Left-half floating joystick capture zone (CODM-style easy thumb control!) -->
+      <div id="touch-move-zone" class="touch-move-zone" aria-hidden="true"></div>
+
       <!-- Right-half look pad behind action buttons -->
       <div id="touch-look-pad" class="touch-look-pad" aria-label="Touch Look Pad">
         <span class="touch-pad-hint">LOOK</span>
@@ -738,6 +741,22 @@
           <button id="set-hud-layout" class="px-btn setting-toggle-btn" type="button">2-FINGER THUMBS</button>
         </div>
 
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-name">CUSTOMIZE BUTTON LAYOUT</span>
+            <span class="setting-desc">DRAG ANY BUTTON ANYWHERE + RESIZE &amp; SET OPACITY</span>
+          </div>
+          <button id="btn-customize-hud" class="px-btn setting-toggle-btn active" type="button">CUSTOMIZE HUD</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-name">GRAPHICS QUALITY (FPS)</span>
+            <span class="setting-desc">LOWER QUALITY BOOSTS 60 FPS ON PHONES &amp; 8KM BR</span>
+          </div>
+          <button id="set-gfx-quality" class="px-btn setting-toggle-btn active" type="button">MEDIUM</button>
+        </div>
+
         <div class="setting-row setting-slider-row">
           <div class="setting-slider-head">
             <span class="setting-name">TOUCH SENSITIVITY</span>
@@ -820,6 +839,26 @@
           <div id="camo-swatches-row" class="camo-swatches-row"></div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen CODM Custom HUD Drag-and-Drop Editor Bar -->
+  <div id="hud-editor-bar" class="hud-editor-bar hidden" role="dialog" aria-label="Custom HUD Layout Editor">
+    <div class="hud-ed-top">
+      <span class="hud-ed-title">CUSTOM HUD EDITOR &bull; DRAG ANY BUTTON TO MOVE</span>
+      <span id="hud-ed-selected" class="hud-ed-selected">TAP A BUTTON TO EDIT SIZE &amp; OPACITY</span>
+    </div>
+    <div class="hud-ed-controls">
+      <label class="hud-ed-slider-wrap">
+        <span>SIZE <strong id="hud-ed-size-val">100%</strong></span>
+        <input id="hud-ed-size" class="setting-slider" type="range" min="0.65" max="1.5" step="0.05" value="1.0">
+      </label>
+      <label class="hud-ed-slider-wrap">
+        <span>OPACITY <strong id="hud-ed-alpha-val">100%</strong></span>
+        <input id="hud-ed-alpha" class="setting-slider" type="range" min="0.3" max="1.0" step="0.05" value="1.0">
+      </label>
+      <button id="btn-hud-ed-reset" class="px-btn hud-ed-btn reset" type="button">RESET</button>
+      <button id="btn-hud-ed-save" class="px-btn hud-ed-btn save" type="button">SAVE &amp; EXIT</button>
     </div>
   </div>
 

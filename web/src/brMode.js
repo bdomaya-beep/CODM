@@ -726,28 +726,38 @@ export class BRModeManager {
   _spawnInitialLoot() {
     const is8km = this.halfSpan >= 200;
     const isIsolated = this.halfSpan >= 80;
-    const targetCount = is8km ? 96 : (isIsolated ? 64 : (this.halfSpan > 45 ? 32 : 16));
+    const targetCount = is8km ? 140 : (isIsolated ? 64 : (this.halfSpan > 45 ? 32 : 16));
     const lootDefs = this._buildLootSchedule(targetCount);
 
-    let anchors = [];
+    let indoorAnchors = [];
+    let outdoorAnchors = [];
     if (Array.isArray(this.arena?.lootAnchors) && this.arena.lootAnchors.length > 0) {
-      anchors = this.arena.lootAnchors.map((a) => ({ x: a.x, z: a.z }));
+      for (const a of this.arena.lootAnchors) {
+        if (a.isIndoor) indoorAnchors.push({ x: a.x, z: a.z });
+        else outdoorAnchors.push({ x: a.x, z: a.z });
+      }
     } else if (this.halfSpan > 45) {
       const pois = this.arena?.pois || [];
       const offsets = [[0, 7], [7, 0], [-7, 0], [0, -7], [9, 9], [-9, -9]];
       for (const poi of pois) {
-        for (const [ox, oz] of offsets) anchors.push({ x: poi.x + ox, z: poi.z + oz });
+        for (const [ox, oz] of offsets) outdoorAnchors.push({ x: poi.x + ox, z: poi.z + oz });
       }
     } else {
-      anchors = COMPACT_LOOT_CANDIDATES.slice();
+      outdoorAnchors = COMPACT_LOOT_CANDIDATES.slice();
     }
 
-    for (let i = anchors.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      const tmp = anchors[i];
-      anchors[i] = anchors[j];
-      anchors[j] = tmp;
-    }
+    const shuffle = (arr) => {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = tmp;
+      }
+    };
+    shuffle(indoorAnchors);
+    shuffle(outdoorAnchors);
+    // Prioritize indoor house anchors first so every enterable house is packed with guns, mods & scopes!
+    const anchors = [...indoorAnchors, ...outdoorAnchors];
 
     const chosen = [];
     const minSpaceSq = (isIsolated ? 2.8 : 2.4) ** 2;

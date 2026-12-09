@@ -1,7 +1,7 @@
 {
   "name": "MINI-CODM // PIXEL OPS",
   "short_name": "Pixel CODM",
-  "description": "Instant-play 3D Pixel Call of Duty Mobile — 5v5 MP & 240x240 Pixel Isolated Battle Royale",
+  "description": "Instant-play 3D Pixel Call of Duty — 5v5 MP & 8KM Isolated Battle Royale with Choppers, Snowboards & Arsenal Drops",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

@@ -5291,3 +5291,122 @@ body {
 .leg-dot.cyan   { background: #22d3ee; }
 .leg-dot.yellow { background: #facc15; }
 .leg-dot.purple { background: #c084fc; }
+
+/* ==========================================================================
+   Floating Mobile Move Zone & CODM Drag-and-Drop Custom HUD Layout Editor
+   ========================================================================== */
+.touch-move-zone {
+  position: fixed;
+  left: 0;
+  top: 24%;
+  width: 46%;
+  height: 76%;
+  z-index: 17;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-controls.hud-editing {
+  background: rgba(6, 12, 22, 0.72);
+  pointer-events: auto;
+  z-index: 62 !important;
+}
+
+.touch-controls.hud-editing .touch-move-zone,
+.touch-controls.hud-editing .touch-look-pad {
+  pointer-events: none;
+  opacity: 0.2;
+}
+
+.touch-controls.hud-editing .touch-btn,
+.touch-controls.hud-editing .touch-joystick {
+  pointer-events: auto !important;
+  cursor: move;
+  outline: 2px dashed rgba(255, 255, 255, 0.55);
+  outline-offset: 2px;
+}
+
+.touch-controls.hud-editing .hud-ed-active {
+  outline: 3px solid var(--codm-gold) !important;
+  box-shadow: 0 0 18px rgba(245, 197, 24, 0.85) !important;
+  z-index: 70 !important;
+}
+
+.hud-custom-placed {
+  position: fixed !important;
+  right: auto !important;
+  bottom: auto !important;
+  margin: 0 !important;
+  transform-origin: center center !important;
+}
+
+.hud-editor-bar {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(620px, 94vw);
+  z-index: 75;
+  background: rgba(10, 17, 28, 0.96);
+  border: 2px solid var(--codm-gold);
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.8);
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.hud-ed-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hud-ed-title {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--codm-gold);
+  letter-spacing: 0.06em;
+}
+
+.hud-ed-selected {
+  font-size: 9px;
+  color: #67e8f9;
+  font-weight: 700;
+}
+
+.hud-ed-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hud-ed-slider-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 135px;
+  font-size: 9px;
+  color: #e2e8f0;
+}
+
+.hud-ed-btn {
+  padding: 7px 12px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.hud-ed-btn.reset {
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.hud-ed-btn.save {
+  background: var(--codm-gold);
+  color: #0b111c;
+  border-color: #fef08a;
+}

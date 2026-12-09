@@ -195,6 +195,8 @@ export class HUDController {
     this.setAutoFireBtn = document.getElementById('set-auto-fire');
     this.setAimAssistBtn = document.getElementById('set-aim-assist');
     this.setHudLayoutBtn = document.getElementById('set-hud-layout');
+    this.btnCustomizeHud = document.getElementById('btn-customize-hud');
+    this.setGfxQualityBtn = document.getElementById('set-gfx-quality');
     this.setTouchSensEl = document.getElementById('set-touch-sens');
     this.setTouchSensValEl = document.getElementById('set-touch-sens-val');
     this.setAdsSensEl = document.getElementById('set-ads-sens');
@@ -203,6 +205,21 @@ export class HUDController {
     this.setBtnScaleValEl = document.getElementById('set-btn-scale-val');
     this.setServerUrlEl = document.getElementById('set-server-url');
     this.btnApplyServer = document.getElementById('btn-apply-server');
+
+    // Fullscreen Drag-and-Drop Custom HUD Layout Editor
+    this.hudEditorBarEl = document.getElementById('hud-editor-bar');
+    this.hudEdSelectedEl = document.getElementById('hud-ed-selected');
+    this.hudEdSizeEl = document.getElementById('hud-ed-size');
+    this.hudEdSizeValEl = document.getElementById('hud-ed-size-val');
+    this.hudEdAlphaEl = document.getElementById('hud-ed-alpha');
+    this.hudEdAlphaValEl = document.getElementById('hud-ed-alpha-val');
+    this.btnHudEdReset = document.getElementById('btn-hud-ed-reset');
+    this.btnHudEdSave = document.getElementById('btn-hud-ed-save');
+    this._hudEditing = false;
+    this._hudEdSelectedId = null;
+    this._hudEdWasTouchVisible = false;
+    this._hudEdHiddenSnapshot = [];
+    this._customHudLayout = this._loadCustomHudLayout();
 
     // Live Squad Room Invite Toast
     this.inviteToastEl = document.getElementById('invite-toast');
@@ -400,6 +417,7 @@ export class HUDController {
 
     // Touch controls
     this.touchControlsEl = document.getElementById('touch-controls');
+    this.touchMoveZoneEl = document.getElementById('touch-move-zone');
     this.touchJoystickEl = document.getElementById('touch-joystick');
     this.joystickSprintBadgeEl = document.getElementById('joystick-sprint-badge');
     this.touchJoystickThumbEl = document.getElementById('touch-joystick-thumb');
@@ -1267,6 +1285,7 @@ export class HUDController {
     }
     if (this.btnTouchBoard) {
       this.btnTouchBoard.addEventListener('pointerdown', (e) => {
+        if (this._hudEditing) return;
         e.stopPropagation();
         e.preventDefault();
         if (this._callbacks.onToggleSnowboard) this._callbacks.onToggleSnowboard();
@@ -1398,6 +1417,58 @@ export class HUDController {
         emitSettings();
       });
     }
+    if (this.btnCustomizeHud) {
+      this.btnCustomizeHud.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openHudEditor();
+      });
+    }
+    if (this.setGfxQualityBtn) {
+      this.setGfxQualityBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const order = ['low', 'med', 'high'];
+        const curIdx = order.indexOf(this._settings.gfxQuality || 'med');
+        this._settings.gfxQuality = order[(curIdx + 1) % order.length];
+        emitSettings();
+      });
+    }
+    if (this.hudEditorBarEl) {
+      this.hudEditorBarEl.addEventListener('pointerdown', stopEvent);
+    }
+    if (this.hudEdSizeEl) {
+      this.hudEdSizeEl.addEventListener('input', () => {
+        const val = clamp(Number(this.hudEdSizeEl.value) || 1.0, 0.65, 1.5);
+        if (this.hudEdSizeValEl) this.hudEdSizeValEl.textContent = `${Math.round(val * 100)}%`;
+        if (this._hudEdSelectedId) {
+          this._ensureCustomEntry(this._hudEdSelectedId);
+          this._customHudLayout[this._hudEdSelectedId].scale = val;
+          this._applyCustomHudLayout();
+        }
+      });
+    }
+    if (this.hudEdAlphaEl) {
+      this.hudEdAlphaEl.addEventListener('input', () => {
+        const val = clamp(Number(this.hudEdAlphaEl.value) || 1.0, 0.3, 1.0);
+        if (this.hudEdAlphaValEl) this.hudEdAlphaValEl.textContent = `${Math.round(val * 100)}%`;
+        if (this._hudEdSelectedId) {
+          this._ensureCustomEntry(this._hudEdSelectedId);
+          this._customHudLayout[this._hudEdSelectedId].opacity = val;
+          this._applyCustomHudLayout();
+        }
+      });
+    }
+    if (this.btnHudEdReset) {
+      this.btnHudEdReset.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.resetCustomHudLayout();
+      });
+    }
+    if (this.btnHudEdSave) {
+      this.btnHudEdSave.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.closeHudEditor(true);
+      });
+    }
     if (this.setTouchSensEl) {
       this.setTouchSensEl.addEventListener('input', () => {
         this._settings.touchSens = Number(this.setTouchSensEl.value) || 1.0;
@@ -1489,18 +1560,29 @@ export class HUDController {
     }
   }
 
+  _emitSmoothTouchLook(dx, dy) {
+    if (!this._callbacks.onLook || (dx === 0 && dy === 0)) return;
+    // CODM-style dual-curve look acceleration: precise micro-aim on small drags, crisp 180° turns on fast swipes
+    const mag = Math.hypot(dx, dy);
+    const curve = mag < 5 ? 0.72 : (mag > 14 ? Math.min(1.42, 1.0 + (mag - 14) * 0.022) : 1.0);
+    this._callbacks.onLook({ dx: dx * curve, dy: dy * curve });
+  }
+
   _bindTouchControls() {
     if (this.touchControlsEl) {
       this.touchControlsEl.addEventListener('contextmenu', (e) => e.preventDefault());
     }
 
-    // Left-side Virtual Joystick
+    // Left-side Virtual Joystick + Floating Left Move Zone (CODM smooth deadzone + curve!)
     if (this.touchJoystickEl) {
-      const updateStickFromEvent = (e) => {
+      this._stickOriginX = null;
+      this._stickOriginY = null;
+
+      const updateStickFromEvent = (e, originX = null, originY = null) => {
         const rect = this.touchJoystickEl.getBoundingClientRect();
-        const cx = rect.left + rect.width * 0.5;
-        const cy = rect.top + rect.height * 0.5;
-        const maxRadius = Math.max(18, rect.width * 0.36);
+        const cx = originX !== null ? originX : (rect.left + rect.width * 0.5);
+        const cy = originY !== null ? originY : (rect.top + rect.height * 0.5);
+        const maxRadius = Math.max(22, rect.width * 0.38);
 
         let dx = e.clientX - cx;
         let dy = e.clientY - cy;
@@ -1516,9 +1598,18 @@ export class HUDController {
             `translate(calc(-50% + ${Math.round(dx)}px), calc(-50% + ${Math.round(dy)}px))`;
         }
 
-        const normX = clamp(dx / maxRadius, -1, 1);
-        const normY = clamp(-dy / maxRadius, -1, 1); // +y is forward (upward drag)
-        const autoSprint = normY > 0.82;
+        // Smooth 12% deadzone so thumb rest never drifts player
+        const rawNorm = dist / maxRadius;
+        if (rawNorm < 0.12) {
+          if (this._callbacks.onMove) this._callbacks.onMove({ x: 0, y: 0, sprint: false });
+          return;
+        }
+        const adj = clamp((rawNorm - 0.12) / 0.88, 0, 1);
+        const dirX = dist > 0.001 ? dx / dist : 0;
+        const dirY = dist > 0.001 ? -dy / dist : 0;
+        const normX = clamp(dirX * adj, -1, 1);
+        const normY = clamp(dirY * adj, -1, 1);
+        const autoSprint = normY > 0.78;
         if (this.touchJoystickEl) {
           this.touchJoystickEl.classList.toggle('auto-sprint', autoSprint);
         }
@@ -1530,39 +1621,51 @@ export class HUDController {
         }
       };
 
-      this.touchJoystickEl.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        if (this._joystickPointerId !== null) return;
-        this._joystickPointerId = e.pointerId;
-        try {
-          this.touchJoystickEl.setPointerCapture(e.pointerId);
-        } catch (_) {
-          // Ignore pointer capture errors on synthetic events
-        }
-        updateStickFromEvent(e);
-      });
+      const bindStickSurface = (el, isFloatingZone) => {
+        if (!el) return;
+        el.addEventListener('pointerdown', (e) => {
+          if (this._hudEditing) return;
+          e.stopPropagation();
+          e.preventDefault();
+          if (this._joystickPointerId !== null) return;
+          this._joystickPointerId = e.pointerId;
+          this._stickOriginX = isFloatingZone ? e.clientX : null;
+          this._stickOriginY = isFloatingZone ? e.clientY : null;
+          try {
+            el.setPointerCapture(e.pointerId);
+          } catch (_) {
+            // Ignore pointer capture errors on synthetic events
+          }
+          updateStickFromEvent(e, this._stickOriginX, this._stickOriginY);
+        });
 
-      this.touchJoystickEl.addEventListener('pointermove', (e) => {
-        if (e.pointerId !== this._joystickPointerId) return;
-        e.stopPropagation();
-        e.preventDefault();
-        updateStickFromEvent(e);
-      });
+        el.addEventListener('pointermove', (e) => {
+          if (this._hudEditing || e.pointerId !== this._joystickPointerId) return;
+          e.stopPropagation();
+          e.preventDefault();
+          updateStickFromEvent(e, this._stickOriginX, this._stickOriginY);
+        });
 
-      const releaseJoystick = (e) => {
-        if (e.pointerId !== this._joystickPointerId) return;
-        e.stopPropagation();
-        this._resetJoystick();
+        const releaseJoystick = (e) => {
+          if (e.pointerId !== this._joystickPointerId) return;
+          e.stopPropagation();
+          this._stickOriginX = null;
+          this._stickOriginY = null;
+          this._resetJoystick();
+        };
+
+        el.addEventListener('pointerup', releaseJoystick);
+        el.addEventListener('pointercancel', releaseJoystick);
       };
 
-      this.touchJoystickEl.addEventListener('pointerup', releaseJoystick);
-      this.touchJoystickEl.addEventListener('pointercancel', releaseJoystick);
+      bindStickSurface(this.touchJoystickEl, false);
+      bindStickSurface(this.touchMoveZoneEl, true);
     }
 
-    // Right-side Touch Look Pad
+    // Right-side Touch Look Pad (with smooth acceleration curve)
     if (this.touchLookPadEl) {
       this.touchLookPadEl.addEventListener('pointerdown', (e) => {
+        if (this._hudEditing) return;
         e.stopPropagation();
         e.preventDefault();
         if (this._lookPointerId !== null) return;
@@ -1577,16 +1680,14 @@ export class HUDController {
       });
 
       this.touchLookPadEl.addEventListener('pointermove', (e) => {
-        if (e.pointerId !== this._lookPointerId) return;
+        if (this._hudEditing || e.pointerId !== this._lookPointerId) return;
         e.stopPropagation();
         e.preventDefault();
         const dx = e.clientX - this._lookLastX;
         const dy = e.clientY - this._lookLastY;
         this._lookLastX = e.clientX;
         this._lookLastY = e.clientY;
-        if (this._callbacks.onLook && (dx !== 0 || dy !== 0)) {
-          this._callbacks.onLook({ dx, dy });
-        }
+        this._emitSmoothTouchLook(dx, dy);
       });
 
       const releaseLook = (e) => {
@@ -1599,9 +1700,10 @@ export class HUDController {
       this.touchLookPadEl.addEventListener('pointercancel', releaseLook);
     }
 
-    // FIRE button (hold + CODM drag-to-aim on same finger!)
+    // FIRE button (hold + CODM smooth drag-to-aim on same finger!)
     if (this.btnTouchFire) {
       this.btnTouchFire.addEventListener('pointerdown', (e) => {
+        if (this._hudEditing) return;
         e.stopPropagation();
         e.preventDefault();
         this._firePointerId = e.pointerId;
@@ -1617,16 +1719,14 @@ export class HUDController {
       });
 
       this.btnTouchFire.addEventListener('pointermove', (e) => {
-        if (e.pointerId !== this._firePointerId) return;
+        if (this._hudEditing || e.pointerId !== this._firePointerId) return;
         e.stopPropagation();
         e.preventDefault();
         const dx = e.clientX - this._fireLastX;
         const dy = e.clientY - this._fireLastY;
         this._fireLastX = e.clientX;
         this._fireLastY = e.clientY;
-        if (this._callbacks.onLook && (dx !== 0 || dy !== 0)) {
-          this._callbacks.onLook({ dx, dy });
-        }
+        this._emitSmoothTouchLook(dx, dy);
       });
 
       const releaseFire = (e) => {
@@ -1639,10 +1739,46 @@ export class HUDController {
       this.btnTouchFire.addEventListener('pointercancel', releaseFire);
     }
 
+    // ADS button (tap to toggle + drag-to-aim while finger is on ADS!)
+    if (this.btnTouchAds) {
+      let adsPtr = null;
+      let adsLastX = 0;
+      let adsLastY = 0;
+      this.btnTouchAds.addEventListener('pointerdown', (e) => {
+        if (this._hudEditing) return;
+        e.stopPropagation();
+        e.preventDefault();
+        adsPtr = e.pointerId;
+        adsLastX = e.clientX;
+        adsLastY = e.clientY;
+        this.btnTouchAds.classList.add('pressed');
+        try { this.btnTouchAds.setPointerCapture(e.pointerId); } catch (_) {}
+        if (this._callbacks.onAimToggle) this._callbacks.onAimToggle();
+      });
+      this.btnTouchAds.addEventListener('pointermove', (e) => {
+        if (this._hudEditing || e.pointerId !== adsPtr) return;
+        e.stopPropagation();
+        e.preventDefault();
+        const dx = e.clientX - adsLastX;
+        const dy = e.clientY - adsLastY;
+        adsLastX = e.clientX;
+        adsLastY = e.clientY;
+        this._emitSmoothTouchLook(dx, dy);
+      });
+      const relAds = (e) => {
+        if (adsPtr !== null && e.pointerId !== adsPtr) return;
+        adsPtr = null;
+        this.btnTouchAds.classList.remove('pressed');
+      };
+      this.btnTouchAds.addEventListener('pointerup', relAds);
+      this.btnTouchAds.addEventListener('pointercancel', relAds);
+    }
+
     // Tap / toggle action buttons
     const bindTapButton = (btn, callbackKey) => {
       if (!btn) return;
       btn.addEventListener('pointerdown', (e) => {
+        if (this._hudEditing) return;
         e.stopPropagation();
         e.preventDefault();
         btn.classList.add('pressed');
@@ -1658,7 +1794,6 @@ export class HUDController {
       btn.addEventListener('pointerleave', clearPressed);
     };
 
-    bindTapButton(this.btnTouchAds, 'onAimToggle');
     bindTapButton(this.btnTouchReload, 'onReload');
     bindTapButton(this.btnTouchJump, 'onJump');
     bindTapButton(this.btnTouchSwap, 'onSwitchWeapon');
@@ -1670,12 +1805,214 @@ export class HUDController {
     bindTapButton(this.btnTouchView, 'onToggleViewMode');
     if (this.btnTouchChat) {
       this.btnTouchChat.addEventListener('pointerdown', (e) => {
+        if (this._hudEditing) return;
         e.stopPropagation();
         e.preventDefault();
         this.toggleRadioMenu();
       });
     }
     bindTapButton(this.btnTouchLoot, 'onPickupLoot');
+
+    // Wire Drag-and-Drop Custom HUD Layout Editor on every mobile control
+    this._bindHudEditorDraggables();
+    this._applyCustomHudLayout();
+  }
+
+  _getCustomizableHudElements() {
+    return [
+      { id: 'touch-joystick',  label: 'MOVE JOYSTICK', el: this.touchJoystickEl },
+      { id: 'btn-touch-fire',  label: 'FIRE BUTTON',   el: this.btnTouchFire },
+      { id: 'btn-touch-ads',   label: 'ADS BUTTON',    el: this.btnTouchAds },
+      { id: 'btn-touch-jump',  label: 'JUMP',          el: this.btnTouchJump },
+      { id: 'btn-touch-slide', label: 'SLIDE / CROUCH', el: this.btnTouchSlide },
+      { id: 'btn-touch-reload', label: 'RELOAD',       el: this.btnTouchReload },
+      { id: 'btn-touch-swap',  label: 'SWAP WEAPON',   el: this.btnTouchSwap },
+      { id: 'btn-touch-plate', label: 'ARMOR PLATE',   el: this.btnTouchPlate },
+      { id: 'btn-touch-frag',  label: 'FRAG GRENADE',  el: this.btnTouchFrag },
+      { id: 'btn-smoke',       label: 'SMOKE GRENADE', el: this.btnTouchSmoke },
+      { id: 'btn-touch-skill', label: 'CLASS SKILL',   el: this.btnTouchSkill },
+      { id: 'btn-view',        label: 'TPP / FPP',     el: this.btnTouchView },
+      { id: 'btn-touch-board', label: 'SNOWBOARD',     el: this.btnTouchBoard },
+      { id: 'btn-touch-chat',  label: 'RADIO CHAT',    el: this.btnTouchChat },
+      { id: 'btn-touch-loot',  label: 'LOOT / INTERACT', el: this.btnTouchLoot },
+    ].filter((entry) => Boolean(entry.el));
+  }
+
+  _loadCustomHudLayout() {
+    try {
+      const raw = window.localStorage.getItem('mini_codm_custom_hud_v1');
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  _saveCustomHudLayout() {
+    try {
+      window.localStorage.setItem('mini_codm_custom_hud_v1', JSON.stringify(this._customHudLayout || {}));
+    } catch (_) {
+      // ignore storage errors
+    }
+  }
+
+  _ensureCustomEntry(id) {
+    if (!this._customHudLayout[id]) {
+      this._customHudLayout[id] = { xPct: null, yPct: null, scale: 1.0, opacity: 1.0 };
+    }
+  }
+
+  _applyCustomHudLayout() {
+    const items = this._getCustomizableHudElements();
+    for (const item of items) {
+      const cfg = this._customHudLayout[item.id];
+      const el = item.el;
+      if (!cfg) {
+        el.classList.remove('hud-custom-placed');
+        el.style.left = '';
+        el.style.top = '';
+        el.style.opacity = '';
+        el.style.transform = '';
+        continue;
+      }
+      if (Number.isFinite(cfg.xPct) && Number.isFinite(cfg.yPct)) {
+        el.classList.add('hud-custom-placed');
+        el.style.left = `${cfg.xPct.toFixed(2)}%`;
+        el.style.top = `${cfg.yPct.toFixed(2)}%`;
+      }
+      const sc = Number.isFinite(cfg.scale) ? clamp(cfg.scale, 0.65, 1.5) : 1.0;
+      el.style.transform = sc !== 1.0 ? `scale(${sc.toFixed(2)})` : '';
+      const op = Number.isFinite(cfg.opacity) ? clamp(cfg.opacity, 0.3, 1.0) : 1.0;
+      el.style.opacity = op !== 1.0 ? op.toFixed(2) : '';
+    }
+  }
+
+  _selectHudEditorItem(id, label) {
+    this._hudEdSelectedId = id;
+    const items = this._getCustomizableHudElements();
+    for (const it of items) {
+      it.el.classList.toggle('hud-ed-active', it.id === id);
+    }
+    const cfg = this._customHudLayout[id] || { scale: 1.0, opacity: 1.0 };
+    const sc = Number.isFinite(cfg.scale) ? cfg.scale : 1.0;
+    const op = Number.isFinite(cfg.opacity) ? cfg.opacity : 1.0;
+    if (this.hudEdSelectedEl) this.hudEdSelectedEl.textContent = `EDITING: ${label}`;
+    if (this.hudEdSizeEl) this.hudEdSizeEl.value = String(sc);
+    if (this.hudEdSizeValEl) this.hudEdSizeValEl.textContent = `${Math.round(sc * 100)}%`;
+    if (this.hudEdAlphaEl) this.hudEdAlphaEl.value = String(op);
+    if (this.hudEdAlphaValEl) this.hudEdAlphaValEl.textContent = `${Math.round(op * 100)}%`;
+  }
+
+  _bindHudEditorDraggables() {
+    const items = this._getCustomizableHudElements();
+    for (const item of items) {
+      const el = item.el;
+      let dragPtr = null;
+      let offsetX = 0;
+      let offsetY = 0;
+
+      el.addEventListener('pointerdown', (e) => {
+        if (!this._hudEditing) return;
+        e.stopPropagation();
+        e.preventDefault();
+        this._selectHudEditorItem(item.id, item.label);
+        const rect = el.getBoundingClientRect();
+        dragPtr = e.pointerId;
+        offsetX = e.clientX - rect.left;
+        offsetY = e.clientY - rect.top;
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      el.addEventListener('pointermove', (e) => {
+        if (!this._hudEditing || e.pointerId !== dragPtr) return;
+        e.stopPropagation();
+        e.preventDefault();
+        const vw = Math.max(1, window.innerWidth);
+        const vh = Math.max(1, window.innerHeight);
+        const rect = el.getBoundingClientRect();
+        const newLeft = clamp(e.clientX - offsetX, 4, Math.max(4, vw - rect.width - 4));
+        const newTop = clamp(e.clientY - offsetY, 64, Math.max(64, vh - rect.height - 4));
+        this._ensureCustomEntry(item.id);
+        this._customHudLayout[item.id].xPct = (newLeft / vw) * 100;
+        this._customHudLayout[item.id].yPct = (newTop / vh) * 100;
+        this._applyCustomHudLayout();
+      });
+
+      const endDrag = (e) => {
+        if (dragPtr !== null && e.pointerId !== dragPtr) return;
+        dragPtr = null;
+      };
+      el.addEventListener('pointerup', endDrag);
+      el.addEventListener('pointercancel', endDrag);
+    }
+  }
+
+  openHudEditor() {
+    if (!this.touchControlsEl || !this.hudEditorBarEl) return;
+    this.hideSettingsModal();
+    this._hudEditing = true;
+    this._hudEdWasLobbyHidden = Boolean(this.hudRoot && this.hudRoot.classList.contains('lobby-hidden'));
+    if (this.hudRoot) {
+      this.hudRoot.classList.remove('lobby-hidden');
+      this.hudRoot.style.zIndex = '62';
+    }
+    this._hudEdWasTouchVisible = !this.touchControlsEl.classList.contains('hidden');
+    this.touchControlsEl.classList.remove('hidden');
+    this.touchControlsEl.classList.add('hud-editing');
+    this.hudEditorBarEl.classList.remove('hidden');
+
+    // Temporarily reveal contextual buttons (LOOT, BOARD) so players can place them too!
+    this._hudEdHiddenSnapshot = [];
+    for (const item of this._getCustomizableHudElements()) {
+      if (item.el.classList.contains('hidden')) {
+        this._hudEdHiddenSnapshot.push(item.el);
+        item.el.classList.remove('hidden');
+      }
+    }
+    this._selectHudEditorItem('btn-touch-fire', 'FIRE BUTTON');
+  }
+
+  closeHudEditor(save = true) {
+    if (!this._hudEditing) return;
+    this._hudEditing = false;
+    if (save) this._saveCustomHudLayout();
+    for (const item of this._getCustomizableHudElements()) {
+      item.el.classList.remove('hud-ed-active');
+    }
+    for (const el of this._hudEdHiddenSnapshot) {
+      el.classList.add('hidden');
+    }
+    this._hudEdHiddenSnapshot = [];
+    if (this.touchControlsEl) {
+      this.touchControlsEl.classList.remove('hud-editing');
+      if (!this._hudEdWasTouchVisible) {
+        this.touchControlsEl.classList.add('hidden');
+      }
+    }
+    if (this.hudRoot) {
+      this.hudRoot.style.zIndex = '';
+      if (this._hudEdWasLobbyHidden) {
+        this.hudRoot.classList.add('lobby-hidden');
+      }
+    }
+    if (this.hudEditorBarEl) {
+      this.hudEditorBarEl.classList.add('hidden');
+    }
+  }
+
+  isHudEditorOpen() {
+    return Boolean(this._hudEditing);
+  }
+
+  resetCustomHudLayout() {
+    this._customHudLayout = {};
+    this._saveCustomHudLayout();
+    this._applyCustomHudLayout();
+    if (this._hudEdSelectedId) {
+      const found = this._getCustomizableHudElements().find((i) => i.id === this._hudEdSelectedId);
+      this._selectHudEditorItem(this._hudEdSelectedId, found ? found.label : 'BUTTON');
+    }
   }
 
   _resetJoystick() {
@@ -1991,6 +2328,15 @@ export class HUDController {
       const isClaw = this._settings.hudLayout === 'claw';
       this.setHudLayoutBtn.textContent = isClaw ? '4-FINGER CLAW' : '2-FINGER THUMBS';
       this.setHudLayoutBtn.classList.toggle('active', isClaw);
+    }
+    if (this.setGfxQualityBtn) {
+      const q = ['low', 'med', 'high'].includes(settings.gfxQuality || this._settings.gfxQuality)
+        ? (settings.gfxQuality || this._settings.gfxQuality)
+        : 'med';
+      this._settings.gfxQuality = q;
+      const labels = { low: 'LOW (60 FPS)', med: 'MEDIUM', high: 'HIGH (ULTRA)' };
+      this.setGfxQualityBtn.textContent = labels[q];
+      this.setGfxQualityBtn.classList.toggle('active', q !== 'low');
     }
     if (this.setTouchSensEl) this.setTouchSensEl.value = String(this._settings.touchSens);
     if (this.setTouchSensValEl) this.setTouchSensValEl.textContent = `${this._settings.touchSens.toFixed(2)}X`;
@@ -4342,10 +4688,18 @@ export class HUDController {
         this.btnDropAction.textContent = 'JUMP!';
         this.btnDropAction.classList.toggle('hidden', !canJump);
       }
-    } else if (phase === 'skydive') {
-      if (this.dropTitleEl) this.dropTitleEl.textContent = 'SKYDIVING';
+    } else if (phase === 'skydive' || phase === 'wingsuit') {
+      const spd = Math.round(Number(dropState.speed) || 0);
+      const isGliding = phase === 'wingsuit' || Boolean(dropState.gliding);
+      if (this.dropTitleEl) {
+        this.dropTitleEl.textContent = isGliding
+          ? `WINGSUIT GLIDE${spd ? ` \u2022 ${spd} M/S` : ''}`
+          : `FAST DIVE${spd ? ` \u2022 ${spd} M/S` : ''}`;
+      }
       if (this.dropSubtitleEl) {
-        this.dropSubtitleEl.textContent = `ALT ${alt}m \u2022 [SPACE] OPEN CHUTE \u2022 WASD STEER`;
+        this.dropSubtitleEl.textContent = phase === 'wingsuit'
+          ? `ALT ${alt}m \u2022 STEER TO GLIDE ACROSS TERRAIN \u2022 [SPACE] CHUTE`
+          : `ALT ${alt}m \u2022 LOOK LEVEL = GLIDE \u2022 LOOK DOWN = DIVE \u2022 AUTO-CHUTE 24m`;
       }
       if (this.btnDropAction) {
         this.btnDropAction.textContent = 'OPEN CHUTE!';
