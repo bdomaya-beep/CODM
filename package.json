@@ -5,7 +5,8 @@
   "description": "Mini-CODM Pixel Ops — Cross-Platform 3D Pixel FPS (MP & Isolated BR) with Persistent Accounts, Friends & WebSocket Multiplayer",
   "main": "web/serve.js",
   "scripts": {
-    "start": "node web/serve.js"
+    "start": "node web/serve.js",
+    "build": "node build-vercel.js"
   },
   "engines": {
     "node": ">=18.0.0"

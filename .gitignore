@@ -1,4 +1,5 @@
 node_modules/
+dist/
 mobile-apk/node_modules/
 mobile-apk/android/
 web/data/sessions.json

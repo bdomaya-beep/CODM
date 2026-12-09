@@ -152,6 +152,13 @@ const SECURITY_HEADERS = {
   'X-Frame-Options': 'DENY',
 };
 
+const EXTRA_ALLOWED_ORIGINS = new Set(
+  String(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean)
+);
+
 function getClientIp(req) {
   const xff = req.headers && req.headers['x-forwarded-for'];
   if (typeof xff === 'string' && xff.trim()) {
@@ -162,11 +169,14 @@ function getClientIp(req) {
 
 function isAllowedCorsOrigin(origin, reqHost) {
   if (typeof origin !== 'string' || !origin) return false;
+  const normalized = origin.trim().replace(/\/+$/, '').toLowerCase();
+  if (EXTRA_ALLOWED_ORIGINS.has(normalized)) return true;
+
   if (
-    origin === 'https://localhost' ||
-    origin === 'http://localhost' ||
-    origin === 'capacitor://localhost' ||
-    origin === 'ionic://localhost'
+    normalized === 'https://localhost' ||
+    normalized === 'http://localhost' ||
+    normalized === 'capacitor://localhost' ||
+    normalized === 'ionic://localhost'
   ) {
     return true;
   }
@@ -174,6 +184,12 @@ function isAllowedCorsOrigin(origin, reqHost) {
     const parsed = new URL(origin);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
     if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'vercel.app' || parsed.hostname.endsWith('.vercel.app'))
+    ) {
+      return true;
+    }
     if (reqHost && parsed.host.toLowerCase() === String(reqHost).toLowerCase()) return true;
   } catch (_) {
     return false;
@@ -1605,6 +1621,13 @@ function handleUpgrade(req, socket, head) {
 
   if (pathname !== '/ws') {
     socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const wsOrigin = req.headers && req.headers.origin;
+  if (wsOrigin && !isAllowedCorsOrigin(wsOrigin, req.headers.host)) {
+    socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     socket.destroy();
     return;
   }

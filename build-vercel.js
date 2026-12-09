@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const ROOT_DIR = __dirname;
+const WEB_SRC_DIR = path.join(ROOT_DIR, 'web');
+const DIST_OUT_DIR = path.join(ROOT_DIR, 'dist');
+
+// Strict client-only allowlist for static Vercel hosting
+// (Never copies serve.js, data/, *.bat, *.ps1, *.md, Dockerfile, render.yaml, package.json, or dotfiles)
+const CLIENT_FILES = [
+  'index.html',
+  'styles.css',
+  'manifest.webmanifest',
+  'sw.js',
+];
+
+const CLIENT_DIRS = [
+  'src',
+  'assets',
+];
+
+const BLOCKED_EXTENSIONS = new Set(['.md', '.bat', '.ps1', '.log', '.yaml', '.yml']);
+const BLOCKED_NAMES = new Set([
+  'serve.js',
+  'serve.ps1',
+  'package.json',
+  'package-lock.json',
+  'Dockerfile',
+  'render.yaml',
+  'railway.json',
+]);
+
+function shouldCopyFile(fileName) {
+  if (!fileName || fileName.startsWith('.')) return false;
+  if (BLOCKED_NAMES.has(fileName)) return false;
+  const ext = path.extname(fileName).toLowerCase();
+  if (BLOCKED_EXTENSIONS.has(ext)) return false;
+  return true;
+}
+
+function copyDirRecursive(srcDir, dstDir) {
+  if (!fs.existsSync(srcDir)) return 0;
+  fs.mkdirSync(dstDir, { recursive: true });
+  let count = 0;
+
+  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue;
+    const srcPath = path.join(srcDir, entry.name);
+    const dstPath = path.join(dstDir, entry.name);
+
+    if (entry.isDirectory()) {
+      if (entry.name === 'data' || entry.name === 'node_modules') continue;
+      count += copyDirRecursive(srcPath, dstPath);
+    } else if (entry.isFile()) {
+      if (!shouldCopyFile(entry.name)) continue;
+      fs.copyFileSync(srcPath, dstPath);
+      count++;
+    }
+  }
+  return count;
+}
+
+function injectDefaultServerUrl(indexHtmlPath, rawUrl) {
+  const cleanUrl = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!cleanUrl) return false;
+
+  let html = fs.readFileSync(indexHtmlPath, 'utf8');
+  const safeJsonUrl = JSON.stringify(cleanUrl).replace(/</g, '\\u003c');
+  const scriptTag = `  <script>window.CODM_DEFAULT_SERVER_URL = ${safeJsonUrl};</script>\n`;
+
+  const mainTag = '<script type="module" src="./src/main.js"></script>';
+  if (html.includes(mainTag)) {
+    html = html.replace(mainTag, `${scriptTag}  ${mainTag}`);
+  } else if (html.includes('</head>')) {
+    html = html.replace('</head>', `${scriptTag}</head>`);
+  } else {
+    html = `${scriptTag}${html}`;
+  }
+
+  fs.writeFileSync(indexHtmlPath, html, 'utf8');
+  return true;
+}
+
+function main() {
+  if (!fs.existsSync(WEB_SRC_DIR)) {
+    console.error(`[build-vercel] Error: web directory not found at ${WEB_SRC_DIR}`);
+    process.exit(1);
+  }
+
+  // Clean output directory completely
+  fs.rmSync(DIST_OUT_DIR, { recursive: true, force: true });
+  fs.mkdirSync(DIST_OUT_DIR, { recursive: true });
+
+  let copied = 0;
+
+  for (const relFile of CLIENT_FILES) {
+    const src = path.join(WEB_SRC_DIR, relFile);
+    const dst = path.join(DIST_OUT_DIR, relFile);
+    if (fs.existsSync(src) && fs.statSync(src).isFile()) {
+      fs.copyFileSync(src, dst);
+      copied++;
+    } else {
+      console.warn(`[build-vercel] Warning: missing expected client file: ${relFile}`);
+    }
+  }
+
+  for (const relDir of CLIENT_DIRS) {
+    copied += copyDirRecursive(
+      path.join(WEB_SRC_DIR, relDir),
+      path.join(DIST_OUT_DIR, relDir)
+    );
+  }
+
+  const serverUrl =
+    process.env.CODM_SERVER_URL ||
+    process.env.NEXT_PUBLIC_CODM_SERVER_URL ||
+    process.env.VITE_CODM_SERVER_URL ||
+    '';
+
+  const distIndex = path.join(DIST_OUT_DIR, 'index.html');
+  if (serverUrl && fs.existsSync(distIndex)) {
+    if (injectDefaultServerUrl(distIndex, serverUrl)) {
+      console.log(`[build-vercel] Injected CODM_DEFAULT_SERVER_URL = ${serverUrl}`);
+    }
+  }
+
+  console.log(`[build-vercel] Staged ${copied} static client files into ${DIST_OUT_DIR}`);
+}
+
+main();
