@@ -32,6 +32,8 @@ export class NetClient {
     this._team = null;
     this._roomCode = null;
     this._roomMode = null;
+    this._roomSubMode = 'tdm';
+    this._hostId = null;
     this._playerCount = 0;
     this._lanUrl = '';
 
@@ -61,6 +63,9 @@ export class NetClient {
       onInviteSent: null,
       onTeamSwitched: null,
       onQuickChat: null,
+      onJoinError: null,
+      onKicked: null,
+      onPlayerRevived: null,
     };
   }
 
@@ -155,6 +160,8 @@ export class NetClient {
     this._inRoom = false;
     this._roomCode = null;
     this._roomMode = null;
+    this._roomSubMode = 'tdm';
+    this._hostId = null;
     this._team = null;
     this._playerCount = 0;
     this._reconnectDelay = 1500;
@@ -191,6 +198,14 @@ export class NetClient {
     return this._roomMode;
   }
 
+  get roomSubMode() {
+    return this._roomSubMode;
+  }
+
+  get isHost() {
+    return Boolean(this._inRoom && this._playerId && this._hostId === this._playerId);
+  }
+
   get playerCount() {
     return this._playerCount;
   }
@@ -225,6 +240,8 @@ export class NetClient {
         inRoom: this._inRoom,
         roomCode: this._roomCode,
         mode: this._roomMode,
+        subMode: this._roomSubMode,
+        isHost: this.isHost,
         playerCount: this._playerCount,
         lanUrl: this._lanUrl,
         playerId: this._playerId,
@@ -304,12 +321,32 @@ export class NetClient {
       body: { username, password, guestProfile },
     });
     if (!res.ok || !res.data || !res.data.token || !res.data.account) {
-      return { ok: false, account: null, error: res.error || 'Registration failed' };
+      return { ok: false, account: null, recoveryCode: null, error: res.error || 'Registration failed' };
     }
     this._writeStoredToken(res.data.token);
     this._account = res.data.account;
     this._authenticateWs();
-    return { ok: true, account: this._account, error: null };
+    return {
+      ok: true,
+      account: this._account,
+      recoveryCode: res.data.recoveryCode || null,
+      error: null,
+    };
+  }
+
+  async recoverPassword(username, recoveryCode, newPassword) {
+    const res = await this._apiRequest('/api/auth/recover', {
+      method: 'POST',
+      body: { username, recoveryCode, newPassword },
+    });
+    if (!res.ok) {
+      return { ok: false, message: '', error: res.error || 'Password recovery failed' };
+    }
+    return {
+      ok: true,
+      message: (res.data && res.data.message) || 'Password reset! Sign in now.',
+      error: null,
+    };
   }
 
   async login(username, password) {
@@ -354,13 +391,14 @@ export class NetClient {
     return { ok: true };
   }
 
-  async syncProfile(profile) {
+  async syncProfile(profile, missionDeltas = null) {
     if (!this._token) {
       return { ok: false, account: null };
     }
+    const payload = missionDeltas ? { profile, missionDeltas } : { profile };
     const res = await this._apiRequest('/api/profile/sync', {
       method: 'POST',
-      body: { profile },
+      body: payload,
       auth: true,
     });
     if (!res.ok || !res.data || !res.data.account) {
@@ -368,6 +406,33 @@ export class NetClient {
     }
     this._account = res.data.account;
     return { ok: true, account: this._account };
+  }
+
+  async fetchLeaderboard() {
+    const res = await this._apiRequest('/api/leaderboard');
+    if (!res.ok || !res.data) {
+      return { ok: false, leaderboard: [] };
+    }
+    return {
+      ok: true,
+      leaderboard: Array.isArray(res.data.leaderboard) ? res.data.leaderboard : [],
+    };
+  }
+
+  async claimMission(missionId) {
+    if (!this._token) {
+      return { ok: false, account: null, error: 'Sign in required' };
+    }
+    const res = await this._apiRequest('/api/missions/claim', {
+      method: 'POST',
+      body: { missionId },
+      auth: true,
+    });
+    if (!res.ok || !res.data || !res.data.account) {
+      return { ok: false, account: this._account, error: res.error || 'Could not claim mission' };
+    }
+    this._account = res.data.account;
+    return { ok: true, account: this._account, error: null };
   }
 
   async fetchFriends() {
@@ -529,6 +594,8 @@ export class NetClient {
       this._inRoom = false;
       this._roomCode = null;
       this._roomMode = null;
+      this._roomSubMode = 'tdm';
+      this._hostId = null;
       this._team = null;
       this._playerCount = 0;
       this._emitStatus();
@@ -570,6 +637,8 @@ export class NetClient {
         this._team = msg.team || null;
         this._roomCode = msg.room || null;
         this._roomMode = msg.mode || null;
+        this._roomSubMode = msg.subMode || 'tdm';
+        this._hostId = msg.hostId || null;
         this._playerCount =
           typeof msg.playerCount === 'number'
             ? msg.playerCount
@@ -590,6 +659,9 @@ export class NetClient {
         break;
 
       case 'player_left':
+        if (msg.hostId !== undefined) {
+          this._hostId = msg.hostId;
+        }
         this._playerCount =
           typeof msg.playerCount === 'number'
             ? msg.playerCount
@@ -675,6 +747,32 @@ export class NetClient {
         }
         break;
 
+      case 'join_error':
+        if (typeof this._handlers.onJoinError === 'function') {
+          this._handlers.onJoinError(msg);
+        }
+        break;
+
+      case 'kicked':
+        this._inRoom = false;
+        this._roomCode = null;
+        this._roomMode = null;
+        this._roomSubMode = 'tdm';
+        this._hostId = null;
+        this._team = null;
+        this._playerCount = 0;
+        this._emitStatus();
+        if (typeof this._handlers.onKicked === 'function') {
+          this._handlers.onKicked(msg);
+        }
+        break;
+
+      case 'player_revived':
+        if (typeof this._handlers.onPlayerRevived === 'function') {
+          this._handlers.onPlayerRevived(msg);
+        }
+        break;
+
       default:
         break;
     }
@@ -686,6 +784,8 @@ export class NetClient {
     room = 'CODM-1',
     name = 'GHOST-OP',
     mode = 'mp',
+    subMode = 'tdm',
+    password = '',
     charId = 'ghost',
     weaponId = 'ar',
     camoId = 'default',
@@ -695,6 +795,8 @@ export class NetClient {
       room: String(room || 'CODM-1').trim().toUpperCase() || 'CODM-1',
       name: String(name || 'GHOST-OP').trim().slice(0, 16) || 'GHOST-OP',
       mode: mode === 'br' ? 'br' : 'mp',
+      subMode: String(subMode || 'tdm'),
+      password: String(password || '').trim().slice(0, 16),
       charId: String(charId || 'ghost'),
       weaponId: String(weaponId || 'ar'),
       camoId: String(camoId || 'default'),
@@ -717,9 +819,21 @@ export class NetClient {
     this._inRoom = false;
     this._roomCode = null;
     this._roomMode = null;
+    this._roomSubMode = 'tdm';
+    this._hostId = null;
     this._team = null;
     this._playerCount = 0;
     this._emitStatus();
+  }
+
+  kickPlayer(targetId) {
+    if (!this._inRoom || !this._connected || !targetId) return false;
+    return this._send({ type: 'kick_player', targetId: String(targetId) });
+  }
+
+  sendRevivePlayer(targetId) {
+    if (!this._inRoom || !this._connected || !targetId) return false;
+    return this._send({ type: 'revive_player', targetId: String(targetId) });
   }
 
   switchTeam() {

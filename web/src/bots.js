@@ -171,6 +171,7 @@ export class BotManager {
     this.onDamagePlayerCallback = onDamagePlayerCallback;
 
     this.mode = 'mp'; // 'mp' | 'br'
+    this.mpSubMode = 'tdm'; // 'tdm' | 'hardpoint' | 'duel' | 'ffa'
     this.playerTeam = 'teamA';
     this.warmupMode = false;
     this.bots = [];
@@ -512,6 +513,11 @@ export class BotManager {
 
   setMode(mode, opts = {}) {
     this.mode = mode === 'br' ? 'br' : 'mp';
+    if (opts && typeof opts.mpSubMode === 'string') {
+      this.mpSubMode = opts.mpSubMode;
+    } else if (this.mode === 'mp' && !this.mpSubMode) {
+      this.mpSubMode = 'tdm';
+    }
     this.warmupMode = Boolean(opts && opts.warmupStaging);
     this.resetAll(opts);
   }
@@ -526,7 +532,7 @@ export class BotManager {
     for (let i = 0; i < this.bots.length; i++) {
       const bot = this.bots[i];
       if (!bot.activeInMode) continue;
-      const isAlly = bot.team === this.playerTeam;
+      const isAlly = this.mpSubMode !== 'ffa' && bot.team === this.playerTeam;
       this._applyTeamRim(bot, isAlly ? 'teamA' : 'teamB');
     }
   }
@@ -536,7 +542,7 @@ export class BotManager {
     for (let i = 0; i < this.bots.length; i++) {
       const bot = this.bots[i];
       if (!bot.activeInMode) continue;
-      const isHostile = this.mode === 'br' ? true : bot.team !== this.playerTeam;
+      const isHostile = this.mode === 'br' || this.mpSubMode === 'ffa' ? true : bot.team !== this.playerTeam;
       if (isHostile) {
         bot.rig.setRim(RIM_TEAM_B, this.uavRevealActive ? RIM_INTENSITY_UAV : RIM_INTENSITY_HOSTILE);
       }
@@ -685,13 +691,16 @@ export class BotManager {
   }
 
   _pickSafeSpawn(team, playerPos = null, initialIndex = -1) {
+    const isFfa = this.mode === 'mp' && this.mpSubMode === 'ffa';
     const spawnKey = team === 'teamA' ? 'teamA' : 'teamB';
-    const list = this.arena.spawns[spawnKey];
+    const list = isFfa
+      ? [...(this.arena.spawns.teamA || []), ...(this.arena.spawns.teamB || [])]
+      : this.arena.spawns[spawnKey];
     if (!list || list.length === 0) {
       return { x: 0, y: this._groundY(0, spawnKey === 'teamA' ? 18 : -18), z: spawnKey === 'teamA' ? 18 : -18, yaw: spawnKey === 'teamA' ? 0 : Math.PI };
     }
     if (initialIndex >= 0) {
-      const slot = spawnKey === 'teamA' ? (initialIndex + 1) % list.length : initialIndex % list.length;
+      const slot = spawnKey === 'teamA' || isFfa ? (initialIndex + 1) % list.length : initialIndex % list.length;
       return list[slot];
     }
 
@@ -814,6 +823,44 @@ export class BotManager {
         bot.team = `br_${i}`;
         this._applyTeamRim(bot, 'teamB');
         this._spawnBot(bot, null, i, brSpawns[i], warmupStaging ? false : parachuteDrop);
+      }
+    } else if (this.mpSubMode === 'duel') {
+      // 1v1 Duel: pure human PvP (0 bots)
+      for (let i = 0; i < this.bots.length; i++) {
+        const bot = this.bots[i];
+        bot.activeInMode = false;
+        bot.alive = false;
+        bot.hp = 0;
+        bot.armor = 0;
+        bot.deathAnimTimer = 0;
+        bot.dropAlt = 0;
+        bot.chuteGroup.visible = false;
+        bot.target = null;
+        bot.rig.group.visible = false;
+        bot.hpBarGroup.visible = false;
+      }
+    } else if (this.mpSubMode === 'ffa') {
+      // Free-For-All: 9 solo bots hostile to player and each other with respawns
+      let ffaIdx = 0;
+      for (let i = 0; i < this.bots.length; i++) {
+        const bot = this.bots[i];
+        bot.activeInMode = bot.mpActive;
+        if (bot.activeInMode) {
+          bot.team = `ffa_${ffaIdx}`;
+          this._applyTeamRim(bot, 'teamB');
+          this._spawnBot(bot, null, ffaIdx, null, false);
+          ffaIdx++;
+        } else {
+          bot.alive = false;
+          bot.hp = 0;
+          bot.armor = 0;
+          bot.deathAnimTimer = 0;
+          bot.dropAlt = 0;
+          bot.chuteGroup.visible = false;
+          bot.target = null;
+          bot.rig.group.visible = false;
+          bot.hpBarGroup.visible = false;
+        }
       }
     } else {
       for (let i = 0; i < this.bots.length; i++) {
@@ -970,6 +1017,24 @@ export class BotManager {
       }
     }
     return count;
+  }
+
+  getLivingBots() {
+    const out = [];
+    for (let i = 0; i < this.bots.length; i++) {
+      const b = this.bots[i];
+      if (b.activeInMode && b.alive) {
+        out.push({
+          bot: b,
+          id: b.id,
+          name: b.name,
+          pos: b.pos,
+          yaw: b.yaw,
+          team: b.team
+        });
+      }
+    }
+    return out;
   }
 
   getNearestEnemyBot(pos, ignoreTeam = null) {
@@ -1262,7 +1327,7 @@ export class BotManager {
     }
   }
 
-  update(dt, playerState, isRoundActive, brZoneState = null, smokeCheckFn = null) {
+  update(dt, playerState, isRoundActive, brZoneState = null, smokeCheckFn = null, hardpointPos = null) {
     this._updateParticles(dt);
 
     const playerPos = playerState ? (playerState.pos || playerState.position || null) : null;
@@ -1470,6 +1535,28 @@ export class BotManager {
         moveX = zoneDirX;
         moveZ = zoneDirZ;
         desiredYaw = Math.atan2(-moveX, -moveZ);
+      } else if (this.mode === 'mp' && this.mpSubMode === 'hardpoint' && hardpointPos && (bot.globalIndex % 5 < 3)) {
+        // 60% of bots actively push and contest the rotating Hardpoint zone!
+        const hx = hardpointPos.x + bot.laneJitterX * 1.4;
+        const hz = hardpointPos.z + bot.laneJitterZ * 1.4;
+        const dx = hx - bot.pos.x;
+        const dz = hz - bot.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 3.6) {
+          moveX = dx / dist;
+          moveZ = dz / dist;
+          desiredYaw = Math.atan2(-moveX, -moveZ);
+        } else {
+          // Strafe defensively inside the Hardpoint ring
+          bot.strafeTimer -= dt;
+          if (bot.strafeTimer <= 0) {
+            bot.strafeTimer = 1.2 + Math.random() * 1.2;
+            bot.strafeDir = -bot.strafeDir;
+          }
+          const ang = bot.yaw + Math.PI * 0.5 * bot.strafeDir;
+          moveX = -Math.sin(ang) * 0.55;
+          moveZ = -Math.cos(ang) * 0.55;
+        }
       } else {
         const waypoints = this.arena.lanes[bot.lane] || [];
         if (waypoints.length > 0) {
@@ -1608,11 +1695,11 @@ export class BotManager {
     for (let i = 0; i < this.bots.length; i++) {
       const b = this.bots[i];
       if (!b.activeInMode) continue;
-      const isHostile = this.mode === 'br' ? true : b.team !== this.playerTeam;
+      const isHostile = this.mode === 'br' || this.mpSubMode === 'ffa' ? true : b.team !== this.playerTeam;
       out.push({
         x: b.pos.x,
         z: b.pos.z,
-        team: b.team,
+        team: isHostile ? (this.mode === 'br' || this.mpSubMode === 'ffa' ? b.team : 'teamB') : 'teamA',
         alive: b.alive,
         firingTimer: b.firingTimer,
         uavRevealed: Boolean(this.uavRevealActive && b.alive && isHostile)

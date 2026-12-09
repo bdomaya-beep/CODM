@@ -12,6 +12,7 @@ export class SoundFX {
     this._lastFlameBurstTime = 0;
     this._lastPlaneHumTime = 0;
     this._lastAutoLootTime = 0;
+    this._lastVehicleEngineTime = 0;
   }
 
   /**
@@ -1946,6 +1947,213 @@ export class SoundFX {
       gain: 0.13,
       attack: 0.002,
     });
+  }
+
+  /**
+   * Throttled low ATV tactical vehicle engine rumble.
+   */
+  playVehicleEngine() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    if (t - this._lastVehicleEngineTime < 0.16) return;
+    this._lastVehicleEngineTime = t;
+
+    const jitter = 0.96 + Math.random() * 0.08;
+    this._playTone({
+      startTime: t,
+      duration: 0.2,
+      type: 'sawtooth',
+      freqStart: 64 * jitter,
+      freqEnd: 58 * jitter,
+      gain: 0.12,
+      attack: 0.02,
+    });
+    this._playTone({
+      startTime: t,
+      duration: 0.19,
+      type: 'triangle',
+      freqStart: 96 * jitter,
+      freqEnd: 88 * jitter,
+      gain: 0.1,
+      attack: 0.02,
+    });
+    this._playNoise({
+      startTime: t,
+      duration: 0.18,
+      gain: 0.08,
+      filterType: 'lowpass',
+      freqStart: 240,
+      freqEnd: 160,
+      q: 0.8,
+    });
+  }
+
+  /**
+   * Crisp 2-tone tactical ATV horn beep.
+   */
+  playVehicleHorn() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    const honk = (offset, dur) => {
+      this._playTone({
+        startTime: t + offset,
+        duration: dur,
+        type: 'sawtooth',
+        freqStart: 440,
+        freqEnd: 438,
+        gain: 0.14,
+        attack: 0.008,
+      });
+      this._playTone({
+        startTime: t + offset,
+        duration: dur,
+        type: 'square',
+        freqStart: 554.37,
+        freqEnd: 552,
+        gain: 0.1,
+        attack: 0.008,
+      });
+    };
+    honk(0.0, 0.12);
+    honk(0.15, 0.16);
+  }
+
+  /**
+   * Fast metallic zipline pulley whirr + rushing wind.
+   */
+  playZiplineWhoosh() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    // Pulley latch snap
+    this._playTone({
+      startTime: t,
+      duration: 0.04,
+      type: 'square',
+      freqStart: 1680,
+      freqEnd: 940,
+      gain: 0.14,
+      attack: 0.001,
+    });
+    // High-speed steel cable whirr
+    this._playTone({
+      startTime: t + 0.02,
+      duration: 0.72,
+      type: 'sawtooth',
+      freqStart: 520,
+      freqEnd: 1480,
+      gain: 0.1,
+      attack: 0.04,
+    });
+    // Wind rush
+    this._playNoise({
+      startTime: t + 0.02,
+      duration: 0.76,
+      gain: 0.24,
+      filterType: 'bandpass',
+      freqStart: 900,
+      freqEnd: 2600,
+      q: 1.3,
+    });
+  }
+
+  /**
+   * Futuristic ascending power-up synth for BR Skill Chip Upgrade Terminal (LV 2).
+   */
+  playTerminalUpgrade() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    const notes = [
+      { freq: 440, offset: 0.0, dur: 0.12 },
+      { freq: 554.37, offset: 0.09, dur: 0.12 },
+      { freq: 659.25, offset: 0.18, dur: 0.14 },
+      { freq: 880, offset: 0.28, dur: 0.32 },
+      { freq: 1318.5, offset: 0.3, dur: 0.34 },
+    ];
+    for (const n of notes) {
+      this._playTone({
+        startTime: t + n.offset,
+        duration: n.dur,
+        type: 'triangle',
+        freqStart: n.freq,
+        freqEnd: n.freq * 1.03,
+        gain: 0.16,
+        attack: 0.006,
+      });
+    }
+    this._playNoise({
+      startTime: t + 0.24,
+      duration: 0.26,
+      gain: 0.14,
+      filterType: 'bandpass',
+      freqStart: 1800,
+      freqEnd: 4400,
+      q: 2.0,
+    });
+  }
+
+  /**
+   * Crisp objective secured chime for MP Hardpoint capture.
+   */
+  playHardpointCapture() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    this._playTone({
+      startTime: t,
+      duration: 0.1,
+      type: 'square',
+      freqStart: 659.25,
+      freqEnd: 659.25,
+      gain: 0.13,
+      attack: 0.003,
+    });
+    this._playTone({
+      startTime: t + 0.09,
+      duration: 0.22,
+      type: 'triangle',
+      freqStart: 987.77,
+      freqEnd: 987.77,
+      gain: 0.2,
+      attack: 0.004,
+    });
+  }
+
+  /**
+   * Bright arcade reward fanfare when claiming a Daily Mission.
+   */
+  playMissionClaim() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    const notes = [
+      { freq: 587.33, offset: 0.0, dur: 0.09 },    // D5
+      { freq: 739.99, offset: 0.08, dur: 0.09 },   // F#5
+      { freq: 880.0, offset: 0.16, dur: 0.1 },     // A5
+      { freq: 1174.66, offset: 0.25, dur: 0.3 },   // D6
+    ];
+    for (const n of notes) {
+      this._playTone({
+        startTime: t + n.offset,
+        duration: n.dur,
+        type: 'square',
+        freqStart: n.freq,
+        freqEnd: n.freq,
+        gain: 0.12,
+        attack: 0.003,
+      });
+      this._playTone({
+        startTime: t + n.offset,
+        duration: n.dur,
+        type: 'triangle',
+        freqStart: n.freq * 0.5,
+        freqEnd: n.freq * 0.5,
+        gain: 0.15,
+        attack: 0.003,
+      });
+    }
   }
 
   /**

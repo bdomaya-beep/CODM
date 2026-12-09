@@ -33,10 +33,57 @@ const MAX_WS_CONCURRENT_PER_IP = 8;
 const MIN_DAMAGE_INTERVAL_MS = 55;
 const MIN_KILLED_COOLDOWN_MS = 1500;
 const MIN_QUICK_CHAT_INTERVAL_MS = 1500;
-const MIN_STAT_SYNC_COOLDOWN_MS = 2000;
+const STAT_SYNC_BUDGET_WINDOW_MS = 10000;
+const STAT_SYNC_BUDGET_LIMITS = {
+  xp: 800,
+  credits: 600,
+  kills: 40,
+  deaths: 40,
+  matches: 2,
+  wins: 1,
+};
 
 const VALID_DROP_PHASES = new Set(['none', 'plane', 'skydive', 'parachute', 'landed']);
 const VALID_WEAPON_IDS = new Set(['ar', 'smg', 'sniper', 'shotgun', 'lmg', 'pistol', 'knife']);
+const VALID_MP_SUBMODES = new Set(['tdm', 'hardpoint', 'duel', 'ffa']);
+const POS_HISTORY_MAX = 6;
+const POS_HISTORY_LAG_MS = 250;
+
+const DAILY_MISSIONS = {
+  m_kills: { id: 'm_kills', title: 'GET 10 KILLS', stat: 'kills', target: 10, xp: 300, credits: 150 },
+  m_headshots: { id: 'm_headshots', title: 'LAND 3 HEADSHOTS', stat: 'headshots', target: 3, xp: 250, credits: 120 },
+  m_win: { id: 'm_win', title: 'WIN 1 MATCH', stat: 'wins', target: 1, xp: 500, credits: 250 },
+};
+
+const PROFANITY_REGEX = /\b(fuck\w*|shit\w*|bitch\w*|asshole\w*|cunt\w*|nigg\w*|fagg\w*|retard\w*|slut\w*|whore\w*)\b/gi;
+
+function sanitizeCallsignOrText(str) {
+  return String(str || '').replace(PROFANITY_REGEX, '***');
+}
+
+function getUtcDateKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function ensureDailyMissions(acc) {
+  const today = getUtcDateKey();
+  if (!acc.missions || typeof acc.missions !== 'object' || acc.missions.dateKey !== today) {
+    acc.missions = {
+      dateKey: today,
+      kills: 0,
+      headshots: 0,
+      wins: 0,
+      claimed: [],
+    };
+  }
+  if (!Array.isArray(acc.missions.claimed)) acc.missions.claimed = [];
+  return acc.missions;
+}
+
+function generateRecoveryCode() {
+  const hex = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `CODM-${hex.slice(0, 4)}-${hex.slice(4, 6)}`;
+}
 
 const WEAPON_CAPS = {
   'DLQ-PX SNIPER': 165,
@@ -54,6 +101,8 @@ const WEAPON_CAPS = {
   'MP5-PX SMG': 55,
   'SMG': 55,
   'PURIFIER': 45,
+  'ROADKILL': 180,
+  'ATV': 180,
   'FRAG GRENADE': 170,
   'HUNTER DRONE': 200,
   'PREDATOR MISSILE': 220,
@@ -148,7 +197,7 @@ const authRateBuckets = new Map();
 const apiRateBuckets = new Map();
 const wsRateBuckets = new Map();
 const wsConcurrentByIp = new Map();
-const lastProfileStatSyncByUid = new Map();
+const statSyncBudgetByUid = new Map();
 
 function checkRateLimit(bucketMap, key, maxRequests, windowMs) {
   const now = Date.now();
@@ -304,48 +353,85 @@ function applyBoundedProfileSync(uid, incoming, current) {
   next.camoId = cleanId(incoming.camoId, prev.camoId);
   next.opticId = cleanId(incoming.opticId, prev.opticId);
 
-  // Progression stats enforce cooldown + monotonic/bounded delta anti-tamper rules
+  // Per-UID 10s rolling delta budget so rapid kill -> match-end bursts save reliably while capping tampering
   const now = Date.now();
-  const lastStatSync = lastProfileStatSyncByUid.get(uid) || 0;
-  const allowStatDelta = now - lastStatSync >= MIN_STAT_SYNC_COOLDOWN_MS;
-
-  if (allowStatDelta) {
-    const clampDelta = (rawVal, oldVal, maxUp, allowDown = false) => {
-      const n = Number(rawVal);
-      if (!Number.isFinite(n)) return oldVal;
-      const target = Math.max(0, Math.floor(n));
-      if (target < oldVal) return allowDown ? target : oldVal;
-      return Math.min(oldVal + maxUp, target);
+  let budget = statSyncBudgetByUid.get(uid);
+  if (!budget || now - budget.windowStart >= STAT_SYNC_BUDGET_WINDOW_MS) {
+    budget = {
+      windowStart: now,
+      xp: 0,
+      credits: 0,
+      kills: 0,
+      deaths: 0,
+      matches: 0,
+      wins: 0,
+      missionKills: 0,
+      missionHeadshots: 0,
+      missionWins: 0,
     };
-
-    const nextXp = clampDelta(incoming.xp, prev.xp, 800, false);
-    const nextCredits = clampDelta(incoming.credits, prev.credits, 600, true);
-    const nextKills = clampDelta(incoming.kills, prev.kills, 40, false);
-    const nextDeaths = clampDelta(incoming.deaths, prev.deaths, 40, false);
-    const nextMatches = clampDelta(incoming.matches, prev.matches, 2, false);
-    const nextWins = clampDelta(incoming.wins, prev.wins, 1, false);
-
-    const changed =
-      nextXp !== prev.xp ||
-      nextCredits !== prev.credits ||
-      nextKills !== prev.kills ||
-      nextDeaths !== prev.deaths ||
-      nextMatches !== prev.matches ||
-      nextWins !== prev.wins;
-
-    if (changed) {
-      lastProfileStatSyncByUid.set(uid, now);
-      next.xp = nextXp;
-      next.credits = nextCredits;
-      next.kills = nextKills;
-      next.deaths = nextDeaths;
-      next.matches = nextMatches;
-      next.wins = nextWins;
-    }
+    statSyncBudgetByUid.set(uid, budget);
   }
 
+  const applyBudgetedStat = (field, rawVal, oldVal, allowDown = false) => {
+    const n = Number(rawVal);
+    if (!Number.isFinite(n)) return oldVal;
+    const target = Math.max(0, Math.floor(n));
+    if (target < oldVal) return allowDown ? target : oldVal;
+    const delta = target - oldVal;
+    if (delta === 0) return oldVal;
+    const remaining = Math.max(0, STAT_SYNC_BUDGET_LIMITS[field] - budget[field]);
+    const allowedDelta = Math.min(delta, remaining);
+    budget[field] += allowedDelta;
+    return oldVal + allowedDelta;
+  };
+
+  next.xp = applyBudgetedStat('xp', incoming.xp, prev.xp, false);
+  next.credits = applyBudgetedStat('credits', incoming.credits, prev.credits, true);
+  next.kills = applyBudgetedStat('kills', incoming.kills, prev.kills, false);
+  next.deaths = applyBudgetedStat('deaths', incoming.deaths, prev.deaths, false);
+  next.matches = applyBudgetedStat('matches', incoming.matches, prev.matches, false);
+  next.wins = applyBudgetedStat('wins', incoming.wins, prev.wins, false);
   next.level = deriveLevelFromXp(next.xp);
   return next;
+}
+
+function applyBoundedMissionDeltas(acc, missionDeltas) {
+  const m = ensureDailyMissions(acc);
+  if (!missionDeltas || typeof missionDeltas !== 'object') return m;
+
+  const now = Date.now();
+  let budget = statSyncBudgetByUid.get(acc.uid);
+  if (!budget || now - budget.windowStart >= STAT_SYNC_BUDGET_WINDOW_MS) {
+    budget = {
+      windowStart: now,
+      xp: 0,
+      credits: 0,
+      kills: 0,
+      deaths: 0,
+      matches: 0,
+      wins: 0,
+      missionKills: 0,
+      missionHeadshots: 0,
+      missionWins: 0,
+    };
+    statSyncBudgetByUid.set(acc.uid, budget);
+  }
+
+  const addCapped = (rawDelta, budgetKey, maxPerWindow, missionField) => {
+    const n = Math.floor(Number(rawDelta) || 0);
+    if (n <= 0) return;
+    const used = budget[budgetKey] || 0;
+    const allowed = Math.min(n, Math.max(0, maxPerWindow - used));
+    if (allowed > 0) {
+      budget[budgetKey] = used + allowed;
+      m[missionField] = Math.min(999, (m[missionField] || 0) + allowed);
+    }
+  };
+
+  addCapped(missionDeltas.kills, 'missionKills', 40, 'kills');
+  addCapped(missionDeltas.headshots, 'missionHeadshots', 40, 'headshots');
+  addCapped(missionDeltas.wins, 'missionWins', 1, 'wins');
+  return m;
 }
 
 const accountsStore = (() => {
@@ -504,12 +590,20 @@ function authenticateRequest(req) {
 
 function toPublicAccount(acc) {
   const profile = sanitizeProfile(acc.profile);
+  const missions = ensureDailyMissions(acc);
   return {
     uid: acc.uid,
     username: acc.username,
     createdAt: acc.createdAt,
     rank: computeRankFromLevel(profile.level),
     profile,
+    missions: {
+      dateKey: missions.dateKey,
+      kills: missions.kills || 0,
+      headshots: missions.headshots || 0,
+      wins: missions.wins || 0,
+      claimed: Array.isArray(missions.claimed) ? [...missions.claimed] : [],
+    },
     friendsCount: Array.isArray(acc.friends) ? acc.friends.length : 0,
     incomingCount: Array.isArray(acc.incomingRequests) ? acc.incomingRequests.length : 0,
   };
@@ -682,12 +776,75 @@ function getWeaponDamageCap(weaponName) {
   if (WEAPON_CAPS[key] !== undefined) return WEAPON_CAPS[key];
   if (key.includes('MISSILE')) return 220;
   if (key.includes('DRONE')) return 200;
+  if (key.includes('ROADKILL') || key.includes('ATV')) return 180;
   if (key.includes('FRAG') || key.includes('GRENADE')) return 170;
   if (key.includes('SNIPER') || key.includes('DLQ')) return 165;
   if (key.includes('SHOTGUN') || key.includes('KRM')) return 165;
   if (key.includes('KNIFE') || key.includes('MELEE')) return 105;
   if (key.includes('DEAGLE') || key.includes('PISTOL')) return 85;
+  if (key.includes('PURIFIER')) return 45;
   return 65;
+}
+
+function getWeaponMaxHitDistance(weaponName) {
+  const key = String(weaponName || '').trim().toUpperCase();
+  if (key.includes('MISSILE') || key.includes('DRONE')) return Infinity; // remote ordnance exempt
+  if (key.includes('KNIFE') || key.includes('MELEE')) return 8;
+  if (key.includes('ROADKILL') || key.includes('ATV')) return 18;
+  if (key.includes('PURIFIER')) return 24;
+  if (key.includes('FRAG') || key.includes('GRENADE') || key.includes('EXPLOSION')) return 25;
+  if (key.includes('SHOTGUN') || key.includes('KRM')) return 42;
+  if (key.includes('SMG') || key.includes('MP5')) return 80;
+  if (key.includes('PISTOL') || key.includes('DEAGLE')) return 85;
+  if (key.includes('SNIPER') || key.includes('DLQ')) return 200;
+  return 125; // AR / LMG / default
+}
+
+function isHitWithinAuthoritativeRange(sender, target, weaponName, fromPos, now) {
+  const baseMax = getWeaponMaxHitDistance(weaponName);
+  if (!Number.isFinite(baseMax)) return true;
+
+  const targetSamples = getRecentPositions(target, now);
+  if (targetSamples.length === 0) return true; // allow if victim hasn't sent initial state yet
+
+  const key = String(weaponName || '').trim().toUpperCase();
+  const isBlast = key.includes('FRAG') || key.includes('GRENADE') || key.includes('EXPLOSION');
+  const allowedDist = isBlast ? baseMax + 6 : baseMax + 14;
+  const allowedSq = allowedDist * allowedDist;
+
+  // For thrown explosions, compare blast center (fromPos) to victim's recent positions
+  if (isBlast && fromPos) {
+    for (const tp of targetSamples) {
+      const dx = fromPos.x - tp.x;
+      const dy = fromPos.y - tp.y;
+      const dz = fromPos.z - tp.z;
+      if (dx * dx + dy * dy + dz * dz <= allowedSq) return true;
+    }
+    return false;
+  }
+
+  const attackerSamples = getRecentPositions(sender, now);
+  if (attackerSamples.length === 0) return true;
+
+  for (const ap of attackerSamples) {
+    for (const tp of targetSamples) {
+      const dx = ap.x - tp.x;
+      const dy = ap.y - tp.y;
+      const dz = ap.z - tp.z;
+      if (dx * dx + dy * dy + dz * dz <= allowedSq) return true;
+    }
+  }
+  return false;
+}
+
+function getRecentPositions(playerRec, now) {
+  if (!playerRec || !Array.isArray(playerRec.posHistory) || playerRec.posHistory.length === 0) {
+    return [];
+  }
+  const cutoff = now - POS_HISTORY_LAG_MS;
+  const recent = playerRec.posHistory.filter((p) => p.t >= cutoff);
+  if (recent.length > 0) return recent;
+  return [playerRec.posHistory[playerRec.posHistory.length - 1]];
 }
 
 function getUserPresence(uid) {
@@ -811,10 +968,14 @@ function buildFriendsPayload(acc) {
 function getRoomSummaries() {
   const list = [];
   for (const r of rooms.values()) {
-    const firstPlayer = r.players.values().next().value;
+    const hostPlayer = r.hostId ? r.players.get(r.hostId) : null;
+    const firstPlayer = hostPlayer || r.players.values().next().value;
     list.push({
       code: r.code,
       mode: r.mode,
+      subMode: r.subMode || 'tdm',
+      hasPassword: Boolean(r.password),
+      hostId: r.hostId || null,
       players: r.players.size,
       playerCount: r.players.size,
       hostName: firstPlayer ? firstPlayer.name : 'HOST',
@@ -851,9 +1012,14 @@ function removeClientFromRoom(client) {
     if (room.players.size === 0) {
       rooms.delete(code);
     } else {
+      if (room.hostId === playerId) {
+        const nextHost = room.players.values().next().value;
+        room.hostId = nextHost ? nextHost.id : null;
+      }
       broadcastRoom(room, {
         type: 'player_left',
         id: playerId,
+        hostId: room.hostId,
         playerCount: room.players.size,
       });
     }
@@ -865,7 +1031,8 @@ function removeClientFromRoom(client) {
 }
 
 function sanitizeRoomCode(raw) {
-  const cleaned = String(raw || 'CODM-1')
+  const filtered = sanitizeCallsignOrText(String(raw || 'CODM-1'));
+  const cleaned = filtered
     .trim()
     .toUpperCase()
     .replace(/[^A-Z0-9_-]/g, '')
@@ -950,15 +1117,36 @@ function handleClientMessage(client, rawText) {
 
     const code = sanitizeRoomCode(msg.room);
     const reqMode = msg.mode === 'br' ? 'br' : 'mp';
+    const reqSubMode =
+      reqMode === 'mp' && typeof msg.subMode === 'string' && VALID_MP_SUBMODES.has(msg.subMode)
+        ? msg.subMode
+        : 'tdm';
+    const reqPassword =
+      typeof msg.password === 'string' ? msg.password.trim().slice(0, 16) : '';
+
     let room = rooms.get(code);
     if (room && room.players.size >= MAX_PLAYERS_PER_ROOM) {
-      wsSendJson(client, { type: 'error', error: `ROOM ${code} IS FULL (${MAX_PLAYERS_PER_ROOM}/${MAX_PLAYERS_PER_ROOM})` });
+      const errMsg = `ROOM ${code} IS FULL (${MAX_PLAYERS_PER_ROOM}/${MAX_PLAYERS_PER_ROOM})`;
+      wsSendJson(client, { type: 'join_error', error: errMsg });
+      wsSendJson(client, { type: 'error', error: errMsg });
       return;
     }
+
+    if (room && room.password && reqPassword !== room.password) {
+      wsSendJson(client, { type: 'join_error', error: 'WRONG ROOM PASSWORD' });
+      return;
+    }
+
+    const playerId = client.playerId || `p_${nextPlayerId++}`;
+    client.playerId = playerId;
+
     if (!room) {
       room = {
         code,
         mode: reqMode,
+        subMode: reqSubMode,
+        password: reqPassword,
+        hostId: playerId,
         players: new Map(),
         scores: { teamA: 0, teamB: 0 },
         takenLoot: new Set(),
@@ -967,13 +1155,13 @@ function handleClientMessage(client, rawText) {
       rooms.set(code, room);
     }
 
-    const playerId = client.playerId || `p_${nextPlayerId++}`;
-    client.playerId = playerId;
     client.roomCode = code;
 
     let team;
     if (room.mode === 'br') {
       team = `br_p_${playerId}`;
+    } else if (room.subMode === 'ffa') {
+      team = `ffa_p_${playerId}`;
     } else {
       let teamA = 0;
       let teamB = 0;
@@ -1000,15 +1188,20 @@ function handleClientMessage(client, rawText) {
     const authedName =
       client.uid && accountsStore.byUid[client.uid] ? accountsStore.byUid[client.uid].username : null;
 
+    const cleanDisplayName =
+      sanitizeCallsignOrText(String(msg.name || authedName || 'GHOST-OP').trim()).slice(0, 16) ||
+      'GHOST-OP';
+
     const playerRecord = {
       id: playerId,
       client,
-      name: String(msg.name || authedName || 'GHOST-OP').trim().slice(0, 16) || 'GHOST-OP',
+      name: cleanDisplayName,
       team,
       charId: cleanId(msg.charId, 'ghost'),
       weaponId: VALID_WEAPON_IDS.has(msg.weaponId) ? msg.weaponId : 'ar',
       camoId: cleanId(msg.camoId, 'default'),
       state: null,
+      posHistory: [],
       lastKilledAt: 0,
     };
     room.players.set(playerId, playerRecord);
@@ -1019,6 +1212,9 @@ function handleClientMessage(client, rawText) {
       team,
       room: room.code,
       mode: room.mode,
+      subMode: room.subMode || 'tdm',
+      hasPassword: Boolean(room.password),
+      hostId: room.hostId,
       seed: room.seed,
       scores: { ...room.scores },
       takenLoot: Array.from(room.takenLoot),
@@ -1059,8 +1255,35 @@ function handleClientMessage(client, rawText) {
   const sender = room.players.get(client.playerId);
   if (!sender) return;
 
+  if (msg.type === 'kick_player') {
+    if (room.hostId !== sender.id) return;
+    const targetId = String(msg.targetId || '');
+    if (!targetId || targetId === sender.id) return;
+    const target = room.players.get(targetId);
+    if (!target || !target.client) return;
+
+    wsSendJson(target.client, {
+      type: 'kicked',
+      reason: 'Removed by room host',
+    });
+    removeClientFromRoom(target.client);
+    return;
+  }
+
+  if (msg.type === 'revive_player') {
+    const targetId = String(msg.targetId || '');
+    if (!targetId) return;
+    broadcastRoom(room, {
+      type: 'player_revived',
+      targetId,
+      byId: sender.id,
+      byName: sender.name,
+    });
+    return;
+  }
+
   if (msg.type === 'switch_team') {
-    if (room.mode !== 'mp') return;
+    if (room.mode !== 'mp' || room.subMode === 'ffa') return;
     sender.team = sender.team === 'teamA' ? 'teamB' : 'teamA';
     broadcastRoom(room, {
       type: 'team_switched',
@@ -1073,7 +1296,9 @@ function handleClientMessage(client, rawText) {
   if (msg.type === 'quick_chat') {
     if (now - client.lastQuickChatAt < MIN_QUICK_CHAT_INTERVAL_MS) return;
     const rawChat = typeof msg.text === 'string' ? msg.text : '';
-    const cleanedText = rawChat.replace(/[\r\n\t\x00-\x1f]/g, ' ').trim().slice(0, 48);
+    const cleanedText = sanitizeCallsignOrText(rawChat.replace(/[\r\n\t\x00-\x1f]/g, ' '))
+      .trim()
+      .slice(0, 48);
     if (!cleanedText) return;
     client.lastQuickChatAt = now;
 
@@ -1094,6 +1319,12 @@ function handleClientMessage(client, rawText) {
     sender.weaponId = sanitized.weaponId;
     sender.camoId = sanitized.camoId;
     sender.state = sanitized;
+
+    // Maintain 250ms rolling posHistory (last 6 samples) for authoritative hit distance checks
+    sender.posHistory.push({ t: now, x: sanitized.x, y: sanitized.y, z: sanitized.z });
+    if (sender.posHistory.length > POS_HISTORY_MAX) {
+      sender.posHistory.shift();
+    }
 
     broadcastRoom(
       room,
@@ -1127,18 +1358,23 @@ function handleClientMessage(client, rawText) {
   }
 
   if (msg.type === 'damage') {
-    // Anti-cheat: fire-rate throttle, self-hit block, MP friendly-fire block, weapon damage cap
+    // Anti-cheat: fire-rate throttle, self-hit block, MP friendly-fire block, weapon damage cap, authoritative 3D hit distance check
     if (now - client.lastDamageSentAt < MIN_DAMAGE_INTERVAL_MS) return;
     const targetId = String(msg.targetId || '');
     if (!targetId || targetId === sender.id) return;
 
     const target = room.players.get(targetId);
     if (!target || !target.client) return;
-    if (room.mode === 'mp' && target.team === sender.team) return;
+    if (room.mode === 'mp' && room.subMode !== 'ffa' && target.team === sender.team) return;
 
     const weaponName = String(msg.weaponName || '').trim().slice(0, 32);
     const rawAmount = Number(msg.amount);
     if (!Number.isFinite(rawAmount) || rawAmount <= 0) return;
+
+    const cleanFromPos = cleanVec3(msg.fromPos);
+    if (!isHitWithinAuthoritativeRange(sender, target, weaponName, cleanFromPos, now)) {
+      return;
+    }
 
     const cap = getWeaponDamageCap(weaponName);
     const clampedAmount = Math.min(cap, Math.max(1, Math.round(rawAmount)));
@@ -1152,7 +1388,7 @@ function handleClientMessage(client, rawText) {
       amount: clampedAmount,
       isHeadshot: Boolean(msg.isHeadshot),
       weaponName,
-      fromPos: cleanVec3(msg.fromPos),
+      fromPos: cleanFromPos,
     });
     return;
   }
@@ -1483,6 +1719,11 @@ const sweepTimer = setInterval(() => {
   pruneMap(authRateBuckets, 15 * 60 * 1000);
   pruneMap(apiRateBuckets, 60 * 1000);
   pruneMap(wsRateBuckets, 60 * 1000);
+  for (const [uid, b] of statSyncBudgetByUid.entries()) {
+    if (now - b.windowStart >= STAT_SYNC_BUDGET_WINDOW_MS) {
+      statSyncBudgetByUid.delete(uid);
+    }
+  }
 
   let sessionPruned = false;
   for (const [tok, sess] of Object.entries(sessionsStore.byToken)) {
@@ -1568,7 +1809,10 @@ async function handleApiRequest(req, res, pathname) {
 
   const ip = getClientIp(req);
   const isAuthMutation =
-    (pathname === '/api/auth/login' || pathname === '/api/auth/register') && method === 'POST';
+    (pathname === '/api/auth/login' ||
+      pathname === '/api/auth/register' ||
+      pathname === '/api/auth/recover') &&
+    method === 'POST';
 
   if (isAuthMutation) {
     if (!checkRateLimit(authRateBuckets, ip, 15, 15 * 60 * 1000)) {
@@ -1619,6 +1863,83 @@ async function handleApiRequest(req, res, pathname) {
     return true;
   }
 
+  if (pathname === '/api/leaderboard' && (method === 'GET' || isHead)) {
+    const allAccounts = Object.values(accountsStore.byUid).filter(
+      (a) => a && typeof a.username === 'string' && a.profile
+    );
+    allAccounts.sort((a, b) => {
+      const xpDiff = (b.profile.xp || 0) - (a.profile.xp || 0);
+      if (xpDiff !== 0) return xpDiff;
+      const killDiff = (b.profile.kills || 0) - (a.profile.kills || 0);
+      if (killDiff !== 0) return killDiff;
+      return (b.profile.wins || 0) - (a.profile.wins || 0);
+    });
+
+    const leaderboard = allAccounts.slice(0, 15).map((acc, idx) => {
+      const p = sanitizeProfile(acc.profile);
+      const kd = Number(((p.kills || 0) / Math.max(1, p.deaths || 0)).toFixed(2));
+      return {
+        rankPos: idx + 1,
+        uid: acc.uid,
+        username: acc.username,
+        level: p.level,
+        rank: computeRankFromLevel(p.level),
+        xp: p.xp,
+        kills: p.kills,
+        wins: p.wins,
+        kd,
+        charId: p.charId,
+      };
+    });
+
+    sendJson(req, res, 200, { leaderboard }, isHead);
+    return true;
+  }
+
+  if (pathname === '/api/missions/claim' && method === 'POST') {
+    const auth = authenticateRequest(req);
+    if (!auth) {
+      sendJson(req, res, 401, { error: 'Unauthorized' });
+      return true;
+    }
+
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(req, res, err.status || 400, { error: err.message || 'Bad request' });
+      return true;
+    }
+
+    const missionId = String(body.missionId || '').trim();
+    const def = DAILY_MISSIONS[missionId];
+    if (!def) {
+      sendJson(req, res, 400, { error: 'Unknown mission' });
+      return true;
+    }
+
+    const acc = auth.account;
+    const missions = ensureDailyMissions(acc);
+    if (missions.claimed.includes(missionId)) {
+      sendJson(req, res, 400, { error: 'Mission already claimed today' });
+      return true;
+    }
+    if ((missions[def.stat] || 0) < def.target) {
+      sendJson(req, res, 400, { error: 'Mission target not reached yet' });
+      return true;
+    }
+
+    missions.claimed.push(missionId);
+    acc.profile = sanitizeProfile(acc.profile);
+    acc.profile.xp += def.xp;
+    acc.profile.credits += def.credits;
+    acc.profile.level = deriveLevelFromXp(acc.profile.xp);
+    saveAccounts();
+
+    sendJson(req, res, 200, { ok: true, account: toPublicAccount(acc) });
+    return true;
+  }
+
   if (pathname === '/api/auth/register' && method === 'POST') {
     let body;
     try {
@@ -1635,6 +1956,10 @@ async function handleApiRequest(req, res, pathname) {
       sendJson(req, res, 400, { error: 'Username must be 3-16 chars (letters, numbers, _ or -)' });
       return true;
     }
+    if (sanitizeCallsignOrText(username) !== username) {
+      sendJson(req, res, 400, { error: 'Username contains disallowed words' });
+      return true;
+    }
     if (password.length < 4 || password.length > 64) {
       sendJson(req, res, 400, { error: 'Password must be 4-64 characters' });
       return true;
@@ -1646,7 +1971,11 @@ async function handleApiRequest(req, res, pathname) {
       return true;
     }
 
-    const passwordHash = await hashPasswordAsync(password);
+    const recoveryCode = generateRecoveryCode();
+    const [passwordHash, recoveryHash] = await Promise.all([
+      hashPasswordAsync(password),
+      hashPasswordAsync(recoveryCode),
+    ]);
     // Re-check uniqueness after async hash in case of concurrent registration
     if (accountsStore.byUsernameLower[lower]) {
       sendJson(req, res, 409, { error: 'Username already taken' });
@@ -1658,8 +1987,16 @@ async function handleApiRequest(req, res, pathname) {
       uid,
       username,
       passwordHash,
+      recoveryHash,
       createdAt: Date.now(),
       profile: sanitizeGuestProfile(body.guestProfile),
+      missions: {
+        dateKey: getUtcDateKey(),
+        kills: 0,
+        headshots: 0,
+        wins: 0,
+        claimed: [],
+      },
       friends: [],
       incomingRequests: [],
       outgoingRequests: [],
@@ -1669,7 +2006,58 @@ async function handleApiRequest(req, res, pathname) {
     saveAccounts();
 
     const token = createSessionToken(uid);
-    sendJson(req, res, 201, { token, account: toPublicAccount(account) });
+    sendJson(req, res, 201, { token, account: toPublicAccount(account), recoveryCode });
+    return true;
+  }
+
+  if (pathname === '/api/auth/recover' && method === 'POST') {
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendJson(req, res, err.status || 400, { error: err.message || 'Bad request' });
+      return true;
+    }
+
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const recoveryCode = typeof body.recoveryCode === 'string' ? body.recoveryCode.trim().toUpperCase() : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (newPassword.length < 4 || newPassword.length > 64) {
+      sendJson(req, res, 400, { error: 'New password must be 4-64 characters' });
+      return true;
+    }
+
+    const uid = accountsStore.byUsernameLower[username.toLowerCase()];
+    const account = uid ? accountsStore.byUid[uid] : null;
+    const validRecovery =
+      account && account.recoveryHash
+        ? await verifyPasswordAsync(recoveryCode, account.recoveryHash)
+        : false;
+
+    if (!account || !validRecovery) {
+      sendJson(req, res, 401, { error: 'Invalid username or recovery code' });
+      return true;
+    }
+
+    account.passwordHash = await hashPasswordAsync(newPassword);
+    saveAccounts();
+
+    // Revoke all old session tokens & live WS auth bindings for this account
+    for (const [tok, sess] of Object.entries(sessionsStore.byToken)) {
+      if (sess && sess.uid === account.uid) {
+        delete sessionsStore.byToken[tok];
+      }
+    }
+    saveSessions();
+    const activeSockets = onlineUsers.get(account.uid);
+    if (activeSockets) {
+      for (const c of Array.from(activeSockets)) {
+        unbindClientUid(c);
+      }
+    }
+
+    sendJson(req, res, 200, { ok: true, message: 'Password reset! Sign in now.' });
     return true;
   }
 
@@ -1739,6 +2127,9 @@ async function handleApiRequest(req, res, pathname) {
       incomingProfile,
       auth.account.profile
     );
+    if (body.missionDeltas && typeof body.missionDeltas === 'object') {
+      applyBoundedMissionDeltas(auth.account, body.missionDeltas);
+    }
     saveAccounts();
     sendJson(req, res, 200, { account: toPublicAccount(auth.account) });
     return true;

@@ -344,6 +344,8 @@ export const WEAPON_CAMOS = [
   { id: 'carbon', name: 'CARBON', primary: 0x1c2028, accent: 0x5c687a, swatch: '#2b313c' },
   { id: 'cyber', name: 'CYBER', primary: 0x152642, accent: 0x00f0ff, swatch: '#00e5ff' },
   { id: 'crimson', name: 'CRIMSON', primary: 0x4a1018, accent: 0xff2e44, swatch: '#ff2e44' },
+  { id: 'diamond', name: 'DIAMOND', primary: 0xdbeafe, accent: 0x38bdf8, swatch: '#bae6fd', unlockKills: 25 },
+  { id: 'damascus', name: 'DAMASCUS', primary: 0x1e3a8a, accent: 0xf43f5e, swatch: '#6366f1', unlockKills: 60 },
 ];
 
 /**

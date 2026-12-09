@@ -116,6 +116,13 @@
         </div>
       </div>
 
+      <!-- MP Hardpoint Objective Bar -->
+      <div id="hardpoint-hud" class="hardpoint-hud hidden">
+        <span id="hardpoint-zone-name" class="hardpoint-zone-name">HARDPOINT: ALPHA</span>
+        <span id="hardpoint-status" class="hardpoint-status neutral">NEUTRAL</span>
+        <span id="hardpoint-timer" class="hardpoint-timer">00:35</span>
+      </div>
+
       <!-- BR Mode: Rotating Tactical Compass & POI Discovery Badge -->
       <div id="br-compass-wrap" class="br-compass-wrap hidden">
         <div class="compass-frame">
@@ -223,6 +230,16 @@
       </div>
     </div>
 
+    <!-- BR Self-Revive / Knocked Down Banner -->
+    <div id="knocked-hud" class="knocked-hud hidden" role="alert">
+      <div class="knocked-title">KNOCKED DOWN!</div>
+      <div id="knocked-subtext" class="knocked-subtext">HOLD [F] TO SELF-REVIVE &bull; BLEEDOUT 12s</div>
+      <div class="knocked-bar-track">
+        <div id="knocked-bar-fill" class="knocked-bar-fill" style="width: 0%"></div>
+      </div>
+      <button id="btn-touch-revive" class="px-btn knocked-revive-btn" type="button">HOLD TO SELF-REVIVE</button>
+    </div>
+
     <div id="respawn-banner" class="respawn-banner hidden" role="status">
       <div class="respawn-title">ELIMINATED</div>
       <div id="respawn-text" class="respawn-text">ELIMINATED &mdash; RESPAWNING IN 3s</div>
@@ -270,12 +287,30 @@
       </div>
     </div>
 
-    <!-- Bottom-Center Operator Class Skill Widget -->
+    <!-- Bottom-Center Vehicle Control Pill, BR Spectate Bar & Operator Class Skill Widget -->
     <div class="hud-bottom-center">
+      <div id="vehicle-hud" class="vehicle-hud hidden">
+        <span id="vehicle-speed-text" class="vehicle-speed-text">ATV &bull; 0 M/S &bull; [SHIFT] BOOST &bull; [H] HORN &bull; [F] EXIT</span>
+        <div class="vehicle-touch-btns">
+          <button id="btn-touch-horn" class="px-btn vehicle-mini-btn" type="button">HORN</button>
+          <button id="btn-touch-exit" class="px-btn vehicle-mini-btn exit" type="button">EXIT</button>
+        </div>
+      </div>
+
+      <div id="spectate-bar" class="spectate-bar hidden">
+        <span id="spectate-target-name" class="spectate-target-name">SPECTATING: OPERATOR</span>
+        <div class="spectate-actions">
+          <button id="btn-spec-prev" class="px-btn spectate-btn" type="button">&lt; PREV</button>
+          <button id="btn-spec-next" class="px-btn spectate-btn" type="button">NEXT &gt;</button>
+          <button id="btn-spec-lobby" class="px-btn spectate-btn lobby" type="button">LOBBY</button>
+        </div>
+      </div>
+
       <button id="skill-widget" class="skill-widget" type="button" title="Activate Operator Class Skill (E)">
         <div class="skill-header">
           <span class="skill-key">[E]</span>
           <span id="skill-name" class="skill-name">KINETIC ARMOR</span>
+          <span id="skill-lv2-badge" class="skill-lv2-badge hidden">LV 2</span>
           <span id="skill-status" class="skill-status">0%</span>
         </div>
         <div class="skill-bar-track">
@@ -426,11 +461,22 @@
 
           <button id="net-lan-url" class="net-lan-url hidden" type="button" title="Click to copy Phone / LAN URL">PHONE URL: --</button>
 
+          <!-- MP Sub-Mode Selector (hidden in BR) -->
+          <div id="mp-submode-bar" class="mp-submode-bar">
+            <button class="px-btn submode-pill active" data-submode="tdm" type="button">TDM</button>
+            <button class="px-btn submode-pill" data-submode="hardpoint" type="button">HARDPOINT</button>
+            <button class="px-btn submode-pill" data-submode="duel" type="button">1V1 DUEL</button>
+            <button class="px-btn submode-pill" data-submode="ffa" type="button">FFA</button>
+          </div>
+
           <div class="net-controls-row">
             <input id="player-name-input" class="net-input" type="text" maxlength="16" value="GHOST-OP" placeholder="CALLSIGN" autocomplete="off" spellcheck="false" aria-label="Player Callsign">
             <input id="room-code-input" class="net-input net-input-room" type="text" maxlength="8" value="CODM-1" placeholder="ROOM" autocomplete="off" spellcheck="false" aria-label="Room Code">
-            <button id="btn-join-room" class="px-btn net-join-btn" type="button">JOIN ROOM</button>
+            <input id="room-password-input" class="net-input net-input-pw" type="password" maxlength="16" placeholder="PW (OPT)" autocomplete="off" aria-label="Optional Room Password">
+            <button id="btn-join-room" class="px-btn net-join-btn" type="button">JOIN</button>
           </div>
+
+          <div id="net-room-error" class="net-room-error hidden"></div>
 
           <button id="btn-switch-team" class="px-btn net-switch-team-btn hidden" type="button">TEAM: BLUE (SWITCH)</button>
 
@@ -483,6 +529,7 @@
           <span>FRIENDS</span>
           <span id="friends-notif-badge" class="friends-notif-badge hidden">0</span>
         </button>
+        <button id="btn-open-ranks" class="px-btn lobby-ranks-btn" type="button">RANKS</button>
         <span id="lobby-operator-badge" class="lobby-operator-badge">OPERATOR: GHOST</span>
         <button id="lobby-view-btn" class="px-btn toolbar-btn active" type="button" title="Switch Third-Person / First-Person Camera (V)">VIEW: TPP</button>
         <button id="btn-lobby-pixel" class="px-btn toolbar-btn active" type="button">PIXEL: ON</button>
@@ -557,14 +604,20 @@
       <div id="auth-form-view" class="auth-form-view">
         <div class="auth-tabs">
           <button id="auth-tab-login" class="px-btn auth-tab active" type="button">SIGN IN</button>
-          <button id="auth-tab-register" class="px-btn auth-tab" type="button">CREATE ACCOUNT</button>
+          <button id="auth-tab-register" class="px-btn auth-tab" type="button">CREATE</button>
+          <button id="auth-tab-recover" class="px-btn auth-tab" type="button">RESET PW</button>
         </div>
 
         <div class="auth-fields">
           <label class="auth-field-label" for="auth-username">USERNAME (3-16 CHARS)</label>
           <input id="auth-username" class="net-input auth-input" type="text" maxlength="16" placeholder="GHOST_OP" autocomplete="username" spellcheck="false">
 
-          <label class="auth-field-label" for="auth-password">PASSWORD (MIN 4 CHARS)</label>
+          <div id="auth-recovery-row" class="auth-recovery-row hidden">
+            <label class="auth-field-label" for="auth-recovery-code">RECOVERY CODE (CODM-XXXX-XX)</label>
+            <input id="auth-recovery-code" class="net-input auth-input" type="text" maxlength="16" placeholder="CODM-XXXX-XX" autocomplete="off" spellcheck="false">
+          </div>
+
+          <label id="auth-password-label" class="auth-field-label" for="auth-password">PASSWORD (MIN 4 CHARS)</label>
           <input id="auth-password" class="net-input auth-input" type="password" maxlength="64" placeholder="••••••••" autocomplete="current-password">
         </div>
 
@@ -577,6 +630,14 @@
       </div>
 
       <div id="auth-logged-in-view" class="auth-logged-in-view hidden">
+        <div id="auth-recovery-banner" class="auth-recovery-banner hidden">
+          <div class="recovery-banner-title">SAVE YOUR RECOVERY CODE (SHOWN ONCE!)</div>
+          <div class="recovery-banner-row">
+            <code id="auth-recovery-code-display" class="recovery-code-display">CODM-XXXX-XX</code>
+            <button id="btn-copy-recovery" class="px-btn auth-copy-btn" type="button">COPY</button>
+          </div>
+        </div>
+
         <div class="auth-account-banner">
           <div>
             <div id="auth-saved-username" class="auth-saved-username">GHOST_OP</div>
@@ -613,6 +674,27 @@
           <button id="btn-auth-logout" class="px-btn danger-btn" type="button">SIGN OUT</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Global Leaderboard & Daily Missions Drawer -->
+  <div id="ranks-panel" class="ranks-panel hidden" role="dialog" aria-label="Leaderboard and Daily Missions">
+    <div class="drawer-header">
+      <span class="drawer-title">RANKS // LEADERBOARD &amp; MISSIONS</span>
+      <button id="btn-ranks-close" class="px-btn drawer-close-btn" type="button">DONE [X]</button>
+    </div>
+
+    <div class="auth-tabs ranks-tabs">
+      <button id="ranks-tab-board" class="px-btn auth-tab active" type="button">LEADERBOARD</button>
+      <button id="ranks-tab-missions" class="px-btn auth-tab" type="button">DAILY MISSIONS</button>
+    </div>
+
+    <div id="leaderboard-list" class="leaderboard-list">
+      <div class="friends-empty">LOADING GLOBAL RANKS...</div>
+    </div>
+
+    <div id="missions-list" class="missions-list hidden">
+      <div class="friends-empty">SIGN IN TO TRACK &amp; CLAIM DAILY MISSIONS!</div>
     </div>
   </div>
 
@@ -794,6 +876,7 @@
 
       <div class="overlay-actions">
         <button id="btn-play" class="px-btn primary-btn" type="button">RESUME</button>
+        <button id="btn-overlay-spectate" class="px-btn gold-outline-btn hidden" type="button">SPECTATE</button>
         <button id="btn-overlay-loadout" class="px-btn gold-outline-btn" type="button">LOADOUT</button>
         <button id="btn-restart" class="px-btn danger-btn hidden" type="button">PLAY AGAIN</button>
         <button id="btn-back-lobby" class="px-btn neutral-btn" type="button">BACK TO LOBBY</button>

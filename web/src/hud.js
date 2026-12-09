@@ -108,8 +108,12 @@ export class HUDController {
     this.netStatusTextEl = document.getElementById('net-status-text');
     this.netRoomStatusEl = document.getElementById('net-room-status');
     this.netLanUrlEl = document.getElementById('net-lan-url');
+    this.mpSubModeBarEl = document.getElementById('mp-submode-bar');
+    this.subModeBtns = Array.from(document.querySelectorAll('#mp-submode-bar .submode-pill'));
     this.playerNameInputEl = document.getElementById('player-name-input');
     this.roomCodeInputEl = document.getElementById('room-code-input');
+    this.roomPasswordInputEl = document.getElementById('room-password-input');
+    this.netRoomErrorEl = document.getElementById('net-room-error');
     this.btnJoinRoom = document.getElementById('btn-join-room');
     this.btnSwitchTeam = document.getElementById('btn-switch-team');
     this.netRoomsWrapEl = document.getElementById('net-rooms-wrap');
@@ -121,6 +125,7 @@ export class HUDController {
     this.btnLobbyLoadout = document.getElementById('btn-lobby-loadout');
     this.btnOpenFriends = document.getElementById('btn-open-friends');
     this.friendsNotifBadgeEl = document.getElementById('friends-notif-badge');
+    this.btnOpenRanks = document.getElementById('btn-open-ranks');
     this.lobbyOperatorBadgeEl = document.getElementById('lobby-operator-badge');
     this.lobbyViewBtn = document.getElementById('lobby-view-btn');
     this.btnLobbyPixel = document.getElementById('btn-lobby-pixel');
@@ -153,12 +158,19 @@ export class HUDController {
     this.authFormViewEl = document.getElementById('auth-form-view');
     this.authTabLoginBtn = document.getElementById('auth-tab-login');
     this.authTabRegisterBtn = document.getElementById('auth-tab-register');
+    this.authTabRecoverBtn = document.getElementById('auth-tab-recover');
     this.authUsernameInputEl = document.getElementById('auth-username');
+    this.authRecoveryRowEl = document.getElementById('auth-recovery-row');
+    this.authRecoveryCodeInputEl = document.getElementById('auth-recovery-code');
+    this.authPasswordLabelEl = document.getElementById('auth-password-label');
     this.authPasswordInputEl = document.getElementById('auth-password');
     this.authMessageEl = document.getElementById('auth-message');
     this.btnAuthSubmit = document.getElementById('btn-auth-submit');
     this.btnAuthGuest = document.getElementById('btn-auth-guest');
     this.authLoggedInViewEl = document.getElementById('auth-logged-in-view');
+    this.authRecoveryBannerEl = document.getElementById('auth-recovery-banner');
+    this.authRecoveryCodeDisplayEl = document.getElementById('auth-recovery-code-display');
+    this.btnCopyRecovery = document.getElementById('btn-copy-recovery');
     this.authSavedUsernameEl = document.getElementById('auth-saved-username');
     this.authSavedUidEl = document.getElementById('auth-saved-uid');
     this.btnCopyUid = document.getElementById('btn-copy-uid');
@@ -167,6 +179,14 @@ export class HUDController {
     this.authStatKillsEl = document.getElementById('auth-stat-kills');
     this.authStatWinsEl = document.getElementById('auth-stat-wins');
     this.btnAuthLogout = document.getElementById('btn-auth-logout');
+
+    // Global Leaderboard & Daily Missions Drawer
+    this.ranksPanelEl = document.getElementById('ranks-panel');
+    this.btnRanksClose = document.getElementById('btn-ranks-close');
+    this.ranksTabBoardBtn = document.getElementById('ranks-tab-board');
+    this.ranksTabMissionsBtn = document.getElementById('ranks-tab-missions');
+    this.leaderboardListEl = document.getElementById('leaderboard-list');
+    this.missionsListEl = document.getElementById('missions-list');
 
     // Dedicated Mobile HUD & Controls Settings Modal
     this.settingsModalEl = document.getElementById('settings-modal');
@@ -225,6 +245,7 @@ export class HUDController {
     this.statPlayerDeaths = document.getElementById('stat-player-deaths');
     this.statPlayerKD = document.getElementById('stat-player-kd');
     this.btnPlay = document.getElementById('btn-play');
+    this.btnOverlaySpectate = document.getElementById('btn-overlay-spectate');
     this.btnOverlayLoadout = document.getElementById('btn-overlay-loadout');
     this.btnRestart = document.getElementById('btn-restart');
     this.btnBackLobby = document.getElementById('btn-back-lobby');
@@ -255,6 +276,10 @@ export class HUDController {
     this.barTeamBEl = document.getElementById('bar-team-b');
     this.matchTimerEl = document.getElementById('match-timer');
     this.scoreTargetEl = document.getElementById('score-target');
+    this.hardpointHudEl = document.getElementById('hardpoint-hud');
+    this.hardpointZoneNameEl = document.getElementById('hardpoint-zone-name');
+    this.hardpointStatusEl = document.getElementById('hardpoint-status');
+    this.hardpointTimerEl = document.getElementById('hardpoint-timer');
 
     this.brCompassWrap = document.getElementById('br-compass-wrap');
     this.compassCanvas = document.getElementById('compass-canvas');
@@ -308,6 +333,10 @@ export class HUDController {
     this.btnDropAction = document.getElementById('btn-drop-action');
     this.dropAltFillEl = document.getElementById('drop-alt-fill');
     this.dropAltValEl = document.getElementById('drop-alt-val');
+    this.knockedHudEl = document.getElementById('knocked-hud');
+    this.knockedSubtextEl = document.getElementById('knocked-subtext');
+    this.knockedBarFillEl = document.getElementById('knocked-bar-fill');
+    this.btnTouchRevive = document.getElementById('btn-touch-revive');
     this.respawnBannerEl = document.getElementById('respawn-banner');
     this.respawnTextEl = document.getElementById('respawn-text');
 
@@ -324,9 +353,19 @@ export class HUDController {
     this.hpValueEl = document.getElementById('hp-value');
     this.hpBarFillEl = document.getElementById('hp-bar-fill');
 
-    // Bottom-center operator class skill
+    // Bottom-center vehicle, spectate & operator class skill
+    this.vehicleHudEl = document.getElementById('vehicle-hud');
+    this.vehicleSpeedTextEl = document.getElementById('vehicle-speed-text');
+    this.btnTouchHorn = document.getElementById('btn-touch-horn');
+    this.btnTouchExit = document.getElementById('btn-touch-exit');
+    this.spectateBarEl = document.getElementById('spectate-bar');
+    this.spectateTargetNameEl = document.getElementById('spectate-target-name');
+    this.btnSpecPrev = document.getElementById('btn-spec-prev');
+    this.btnSpecNext = document.getElementById('btn-spec-next');
+    this.btnSpecLobby = document.getElementById('btn-spec-lobby');
     this.skillWidgetEl = document.getElementById('skill-widget');
     this.skillNameEl = document.getElementById('skill-name');
+    this.skillLv2BadgeEl = document.getElementById('skill-lv2-badge');
     this.skillStatusEl = document.getElementById('skill-status');
     this.skillBarFillEl = document.getElementById('skill-bar-fill');
 
@@ -413,10 +452,21 @@ export class HUDController {
       onApplyServerUrl: null,
       onSendQuickChat: null,
       onSwitchTeam: null,
+      onSelectMpSubMode: null,
+      onOpenRanks: null,
+      onClaimMission: null,
+      onRecoverPassword: null,
+      onSpectateStart: null,
+      onSpectateCycle: null,
+      onVehicleHorn: null,
+      onExitVehicle: null,
+      onSelfReviveHold: null,
     };
 
     // Runtime UI caches & timers
     this._gameMode = 'mp';
+    this._mpSubMode = 'tdm';
+    this._lastRecoveryCode = '';
     this._hitmarkerTimer = null;
     this._damageTimer = null;
     this._damageArcTimer = null;
@@ -567,6 +617,15 @@ export class HUDController {
       'onApplyServerUrl',
       'onSendQuickChat',
       'onSwitchTeam',
+      'onSelectMpSubMode',
+      'onOpenRanks',
+      'onClaimMission',
+      'onRecoverPassword',
+      'onSpectateStart',
+      'onSpectateCycle',
+      'onVehicleHorn',
+      'onExitVehicle',
+      'onSelfReviveHold',
     ];
     for (const key of keys) {
       if (key in callbacks) {
@@ -776,7 +835,9 @@ export class HUDController {
     };
     stopInputKeys(this.playerNameInputEl);
     stopInputKeys(this.roomCodeInputEl);
+    stopInputKeys(this.roomPasswordInputEl);
     stopInputKeys(this.authUsernameInputEl);
+    stopInputKeys(this.authRecoveryCodeInputEl);
     stopInputKeys(this.authPasswordInputEl);
     stopInputKeys(this.friendQueryInputEl);
     stopInputKeys(this.setServerUrlEl);
@@ -800,12 +861,14 @@ export class HUDController {
         }
         const rawRoom = this.roomCodeInputEl ? this.roomCodeInputEl.value : 'CODM-1';
         const rawName = this.playerNameInputEl ? this.playerNameInputEl.value : 'GHOST-OP';
+        const password = this.roomPasswordInputEl ? this.roomPasswordInputEl.value.trim().slice(0, 16) : '';
         const room = (rawRoom || 'CODM-1').trim().toUpperCase().slice(0, 8) || 'CODM-1';
         const name = (rawName || 'GHOST-OP').trim().toUpperCase().slice(0, 16) || 'GHOST-OP';
         if (this.roomCodeInputEl) this.roomCodeInputEl.value = room;
         if (this.playerNameInputEl) this.playerNameInputEl.value = name;
         if (this.profileCallsignEl) this.profileCallsignEl.textContent = name;
-        if (this._callbacks.onJoinRoom) this._callbacks.onJoinRoom({ room, name });
+        this.setNetRoomError('');
+        if (this._callbacks.onJoinRoom) this._callbacks.onJoinRoom({ room, name, password });
       });
     }
 
@@ -867,13 +930,35 @@ export class HUDController {
         this._setAuthTab('register');
       });
     }
+    if (this.authTabRecoverBtn) {
+      this.authTabRecoverBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._setAuthTab('recover');
+      });
+    }
 
     const submitAuth = (e) => {
       if (e) e.stopPropagation();
       const username = (this.authUsernameInputEl ? this.authUsernameInputEl.value : '').trim();
       const password = this.authPasswordInputEl ? this.authPasswordInputEl.value : '';
+      const recoveryCode = (this.authRecoveryCodeInputEl ? this.authRecoveryCodeInputEl.value : '').trim().toUpperCase();
       if (username.length < 3 || username.length > 16) {
         this.setAuthMessage('USERNAME MUST BE 3-16 CHARACTERS', true);
+        return;
+      }
+      if (this._authMode === 'recover') {
+        if (recoveryCode.length < 6) {
+          this.setAuthMessage('ENTER YOUR RECOVERY CODE', true);
+          return;
+        }
+        if (password.length < 4) {
+          this.setAuthMessage('NEW PASSWORD MUST BE AT LEAST 4 CHARACTERS', true);
+          return;
+        }
+        this.setAuthMessage('RESETTING PASSWORD...', false);
+        if (this._callbacks.onRecoverPassword) {
+          this._callbacks.onRecoverPassword({ username, recoveryCode, newPassword: password });
+        }
         return;
       }
       if (password.length < 4) {
@@ -898,7 +983,24 @@ export class HUDController {
       }
     };
     if (this.authUsernameInputEl) this.authUsernameInputEl.addEventListener('keydown', onAuthEnter);
+    if (this.authRecoveryCodeInputEl) this.authRecoveryCodeInputEl.addEventListener('keydown', onAuthEnter);
     if (this.authPasswordInputEl) this.authPasswordInputEl.addEventListener('keydown', onAuthEnter);
+
+    if (this.btnCopyRecovery) {
+      this.btnCopyRecovery.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!this._lastRecoveryCode) return;
+        try {
+          navigator.clipboard?.writeText?.(this._lastRecoveryCode);
+          this.btnCopyRecovery.textContent = 'COPIED!';
+          setTimeout(() => {
+            if (this.btnCopyRecovery) this.btnCopyRecovery.textContent = 'COPY';
+          }, 1200);
+        } catch (_) {
+          // Ignore clipboard permissions
+        }
+      });
+    }
 
     if (this.btnCopyUid) {
       this.btnCopyUid.addEventListener('click', (e) => {
@@ -1017,6 +1119,105 @@ export class HUDController {
         this.btnSkipWarmup.blur();
         if (this._callbacks.onSkipWarmup) this._callbacks.onSkipWarmup();
       });
+    }
+
+    // MP Sub-mode selector pills
+    for (const pill of this.subModeBtns) {
+      const subMode = pill.dataset.submode || 'tdm';
+      pill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pill.blur();
+        this.setMpSubMode(subMode);
+        if (this._callbacks.onSelectMpSubMode) this._callbacks.onSelectMpSubMode(subMode);
+      });
+    }
+
+    // Leaderboard & Daily Missions Drawer
+    if (this.btnOpenRanks) {
+      this.btnOpenRanks.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this.isRanksPanelOpen()) {
+          this.hideRanksPanel();
+        } else {
+          this.showRanksPanel('board');
+          if (this._callbacks.onOpenRanks) this._callbacks.onOpenRanks();
+        }
+      });
+    }
+    if (this.btnRanksClose) {
+      this.btnRanksClose.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hideRanksPanel();
+      });
+    }
+    if (this.ranksTabBoardBtn) {
+      this.ranksTabBoardBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._setRanksTab('board');
+      });
+    }
+    if (this.ranksTabMissionsBtn) {
+      this.ranksTabMissionsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._setRanksTab('missions');
+      });
+    }
+
+    // Spectate, Vehicle & Self-Revive controls
+    if (this.btnOverlaySpectate) {
+      this.btnOverlaySpectate.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onSpectateStart) this._callbacks.onSpectateStart();
+      });
+    }
+    if (this.btnSpecPrev) {
+      this.btnSpecPrev.addEventListener('pointerdown', stopEvent);
+      this.btnSpecPrev.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onSpectateCycle) this._callbacks.onSpectateCycle(-1);
+      });
+    }
+    if (this.btnSpecNext) {
+      this.btnSpecNext.addEventListener('pointerdown', stopEvent);
+      this.btnSpecNext.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onSpectateCycle) this._callbacks.onSpectateCycle(1);
+      });
+    }
+    if (this.btnSpecLobby) {
+      this.btnSpecLobby.addEventListener('pointerdown', stopEvent);
+      this.btnSpecLobby.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onBackToLobby) this._callbacks.onBackToLobby();
+      });
+    }
+    if (this.btnTouchHorn) {
+      this.btnTouchHorn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (this._callbacks.onVehicleHorn) this._callbacks.onVehicleHorn();
+      });
+    }
+    if (this.btnTouchExit) {
+      this.btnTouchExit.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (this._callbacks.onExitVehicle) this._callbacks.onExitVehicle();
+      });
+    }
+    if (this.btnTouchRevive) {
+      this.btnTouchRevive.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (this._callbacks.onSelfReviveHold) this._callbacks.onSelfReviveHold(true);
+      });
+      const releaseRevive = (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onSelfReviveHold) this._callbacks.onSelfReviveHold(false);
+      };
+      this.btnTouchRevive.addEventListener('pointerup', releaseRevive);
+      this.btnTouchRevive.addEventListener('pointercancel', releaseRevive);
+      this.btnTouchRevive.addEventListener('pointerleave', releaseRevive);
     }
 
     // MP Switch Team button
@@ -1453,6 +1654,11 @@ export class HUDController {
     if (this.lootToastFeedEl) this.lootToastFeedEl.textContent = '';
     if (this.dropHudEl) this.dropHudEl.classList.add('hidden');
     if (this.warmupBannerEl) this.warmupBannerEl.classList.add('hidden');
+    if (this.hardpointHudEl) this.hardpointHudEl.classList.add('hidden');
+    if (this.vehicleHudEl) this.vehicleHudEl.classList.add('hidden');
+    if (this.spectateBarEl) this.spectateBarEl.classList.add('hidden');
+    if (this.knockedHudEl) this.knockedHudEl.classList.add('hidden');
+    this.setSkillUpgraded(false);
     this.hideRadioMenu();
     for (const timer of this._radioTimers) {
       clearTimeout(timer);
@@ -1482,12 +1688,15 @@ export class HUDController {
     if (this.btnModeMp) this.btnModeMp.classList.toggle('selected', !isBR);
     if (this.btnModeBr) this.btnModeBr.classList.toggle('selected', isBR);
     if (this.lobbyModeBannerEl) {
-      this.lobbyModeBannerEl.textContent = isBR
-        ? 'BATTLE ROYALE \u2022 PIXEL ISOLATED \u2022 8 POIs \u2022 16 OPS'
-        : 'MULTIPLAYER \u2022 5V5 TEAM DEATHMATCH';
+      if (isBR) {
+        this.lobbyModeBannerEl.textContent = 'BATTLE ROYALE \u2022 PIXEL ISOLATED \u2022 8 POIs \u2022 16 OPS';
+      } else {
+        this.setMpSubMode(this._mpSubMode);
+      }
     }
 
     if (this.mpScoreboardWrap) this.mpScoreboardWrap.classList.toggle('hidden', isBR);
+    if (this.mpSubModeBarEl) this.mpSubModeBarEl.classList.toggle('hidden', isBR);
     if (this.scorestreakBarEl) this.scorestreakBarEl.classList.toggle('hidden', isBR);
     if (this.brCompassWrap) this.brCompassWrap.classList.toggle('hidden', !isBR);
     if (this.brStatusBarEl) this.brStatusBarEl.classList.toggle('hidden', !isBR);
@@ -1635,6 +1844,7 @@ export class HUDController {
     this._toggleLoadoutDrawer(false);
     this.hideAuthModal();
     this.hideFriendsPanel();
+    this.hideRanksPanel();
     this.settingsModalEl.classList.remove('hidden');
   }
 
@@ -1724,6 +1934,10 @@ export class HUDController {
     if (this.radioChatBarEl) this.radioChatBarEl.classList.add('hidden');
   }
 
+  isRadioMenuOpen() {
+    return Boolean(this.radioChatBarEl && !this.radioChatBarEl.classList.contains('hidden'));
+  }
+
   addRadioMessage(senderName, team, text) {
     if (!this.radioChatFeedEl || !text) return;
 
@@ -1768,17 +1982,310 @@ export class HUDController {
   // --------------------------------------------------------------------------
 
   _setAuthTab(tab) {
-    this._authMode = tab === 'register' ? 'register' : 'login';
+    const valid = tab === 'register' || tab === 'recover' ? tab : 'login';
+    this._authMode = valid;
     if (this.authTabLoginBtn) {
-      this.authTabLoginBtn.classList.toggle('active', this._authMode === 'login');
+      this.authTabLoginBtn.classList.toggle('active', valid === 'login');
     }
     if (this.authTabRegisterBtn) {
-      this.authTabRegisterBtn.classList.toggle('active', this._authMode === 'register');
+      this.authTabRegisterBtn.classList.toggle('active', valid === 'register');
+    }
+    if (this.authTabRecoverBtn) {
+      this.authTabRecoverBtn.classList.toggle('active', valid === 'recover');
+    }
+    if (this.authRecoveryRowEl) {
+      this.authRecoveryRowEl.classList.toggle('hidden', valid !== 'recover');
+    }
+    if (this.authPasswordLabelEl) {
+      this.authPasswordLabelEl.textContent = valid === 'recover'
+        ? 'NEW PASSWORD (MIN 4 CHARS)'
+        : 'PASSWORD (MIN 4 CHARS)';
     }
     if (this.btnAuthSubmit) {
-      this.btnAuthSubmit.textContent = this._authMode === 'register' ? 'CREATE ACCOUNT' : 'SIGN IN';
+      this.btnAuthSubmit.textContent = valid === 'register'
+        ? 'CREATE ACCOUNT'
+        : (valid === 'recover' ? 'RESET PASSWORD' : 'SIGN IN');
     }
     this.setAuthMessage('', false);
+  }
+
+  showRecoveryCodeBanner(code) {
+    const clean = String(code || '').trim().toUpperCase();
+    this._lastRecoveryCode = clean;
+    if (this.authRecoveryCodeDisplayEl && clean) {
+      this.authRecoveryCodeDisplayEl.textContent = clean;
+    }
+    if (this.authRecoveryBannerEl) {
+      this.authRecoveryBannerEl.classList.toggle('hidden', !clean);
+    }
+    if (clean) {
+      this.showAuthModal('login');
+    }
+  }
+
+  setMpSubMode(subMode) {
+    const clean = ['tdm', 'hardpoint', 'duel', 'ffa'].includes(subMode) ? subMode : 'tdm';
+    this._mpSubMode = clean;
+    for (const btn of this.subModeBtns) {
+      btn.classList.toggle('active', btn.dataset.submode === clean);
+    }
+    if (this._gameMode === 'mp' && this.lobbyModeBannerEl) {
+      const labels = {
+        tdm: 'MULTIPLAYER \u2022 5V5 TEAM DEATHMATCH',
+        hardpoint: 'MULTIPLAYER \u2022 5V5 HARDPOINT',
+        duel: 'MULTIPLAYER \u2022 1V1 DUEL',
+        ffa: 'MULTIPLAYER \u2022 FREE-FOR-ALL',
+      };
+      this.lobbyModeBannerEl.textContent = labels[clean] || labels.tdm;
+    }
+  }
+
+  setNetRoomError(msg) {
+    if (!this.netRoomErrorEl) return;
+    const text = String(msg || '').trim();
+    this.netRoomErrorEl.classList.toggle('hidden', !text);
+    this.netRoomErrorEl.textContent = text.toUpperCase();
+  }
+
+  _setRanksTab(tab) {
+    const isMissions = tab === 'missions';
+    if (this.ranksTabBoardBtn) this.ranksTabBoardBtn.classList.toggle('active', !isMissions);
+    if (this.ranksTabMissionsBtn) this.ranksTabMissionsBtn.classList.toggle('active', isMissions);
+    if (this.leaderboardListEl) this.leaderboardListEl.classList.toggle('hidden', isMissions);
+    if (this.missionsListEl) this.missionsListEl.classList.toggle('hidden', !isMissions);
+  }
+
+  showRanksPanel(tab = 'board') {
+    if (!this.ranksPanelEl) return;
+    this._toggleLoadoutDrawer(false);
+    this.hideAuthModal();
+    this.hideFriendsPanel();
+    this.hideSettingsModal();
+    this._setRanksTab(tab);
+    this.ranksPanelEl.classList.remove('hidden');
+  }
+
+  hideRanksPanel() {
+    if (this.ranksPanelEl) this.ranksPanelEl.classList.add('hidden');
+  }
+
+  isRanksPanelOpen() {
+    return Boolean(this.ranksPanelEl && !this.ranksPanelEl.classList.contains('hidden'));
+  }
+
+  renderLeaderboard(rows) {
+    if (!this.leaderboardListEl) return;
+    const list = Array.isArray(rows) ? rows : [];
+    this.leaderboardListEl.textContent = '';
+
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'friends-empty';
+      empty.textContent = 'NO RANKED ACCOUNTS YET \u2014 CREATE AN ACCOUNT TO CLAIM #1!';
+      this.leaderboardListEl.appendChild(empty);
+      return;
+    }
+
+    const head = document.createElement('div');
+    head.className = 'lb-row lb-head';
+    ['#', 'OPERATOR', 'RANK', 'KILLS', 'WINS', 'K/D'].forEach((t, idx) => {
+      const s = document.createElement('span');
+      s.textContent = t;
+      if (idx >= 3) s.style.textAlign = 'right';
+      head.appendChild(s);
+    });
+    this.leaderboardListEl.appendChild(head);
+
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!r) continue;
+      const pos = r.rankPos ?? (i + 1);
+      const row = document.createElement('div');
+      row.className = 'lb-row';
+      if (pos === 1) row.classList.add('top-1');
+      else if (pos === 2) row.classList.add('top-2');
+      else if (pos === 3) row.classList.add('top-3');
+
+      const posEl = document.createElement('span');
+      posEl.className = 'lb-pos';
+      posEl.textContent = `#${pos}`;
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'lb-name';
+      nameEl.textContent = String(r.username || 'OPERATOR').toUpperCase();
+
+      const rankEl = document.createElement('span');
+      rankEl.className = 'lb-rank';
+      rankEl.textContent = `LV.${r.level ?? 1} ${String(r.rank || 'ROOKIE I').toUpperCase()}`;
+
+      const killsEl = document.createElement('span');
+      killsEl.className = 'lb-stat';
+      killsEl.textContent = String(r.kills ?? 0);
+
+      const winsEl = document.createElement('span');
+      winsEl.className = 'lb-stat';
+      winsEl.textContent = String(r.wins ?? 0);
+
+      const kdEl = document.createElement('span');
+      kdEl.className = 'lb-stat';
+      kdEl.textContent = typeof r.kd === 'number' ? r.kd.toFixed(2) : String(r.kd ?? '0.00');
+
+      row.appendChild(posEl);
+      row.appendChild(nameEl);
+      row.appendChild(rankEl);
+      row.appendChild(killsEl);
+      row.appendChild(winsEl);
+      row.appendChild(kdEl);
+      this.leaderboardListEl.appendChild(row);
+    }
+  }
+
+  renderMissions(missionsData, isLoggedIn) {
+    if (!this.missionsListEl) return;
+    this.missionsListEl.textContent = '';
+
+    if (!isLoggedIn) {
+      const empty = document.createElement('div');
+      empty.className = 'friends-empty';
+      empty.textContent = 'SIGN IN TO TRACK & CLAIM DAILY MISSIONS FOR BONUS XP & CP!';
+      this.missionsListEl.appendChild(empty);
+      return;
+    }
+
+    const m = missionsData || {};
+    const claimed = Array.isArray(m.claimed) ? m.claimed : [];
+    const defs = [
+      { id: 'm_kills', title: 'GET 10 KILLS', cur: m.kills || 0, target: 10, reward: '+300 XP / +150 CP' },
+      { id: 'm_headshots', title: 'LAND 3 HEADSHOTS', cur: m.headshots || 0, target: 3, reward: '+250 XP / +120 CP' },
+      { id: 'm_win', title: 'WIN 1 MATCH', cur: m.wins || 0, target: 1, reward: '+500 XP / +250 CP' },
+    ];
+
+    for (let i = 0; i < defs.length; i++) {
+      const d = defs[i];
+      const isClaimed = claimed.includes(d.id);
+      const isReady = !isClaimed && d.cur >= d.target;
+      const pct = clamp((d.cur / d.target) * 100, 0, 100);
+
+      const card = document.createElement('div');
+      card.className = 'mission-card';
+      if (isClaimed) card.classList.add('claimed');
+      else if (isReady) card.classList.add('ready');
+
+      const top = document.createElement('div');
+      top.className = 'mission-top';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'mission-title';
+      titleEl.textContent = d.title;
+      const rewEl = document.createElement('span');
+      rewEl.className = 'mission-reward';
+      rewEl.textContent = d.reward;
+      top.appendChild(titleEl);
+      top.appendChild(rewEl);
+
+      const bottom = document.createElement('div');
+      bottom.className = 'mission-bottom';
+
+      const barWrap = document.createElement('div');
+      barWrap.className = 'mission-bar-wrap';
+      const progTxt = document.createElement('span');
+      progTxt.className = 'mission-progress-text';
+      progTxt.textContent = `${Math.min(d.cur, d.target)} / ${d.target}`;
+      const track = document.createElement('div');
+      track.className = 'mission-bar-track';
+      const fill = document.createElement('div');
+      fill.className = 'mission-bar-fill';
+      fill.style.width = `${pct.toFixed(1)}%`;
+      track.appendChild(fill);
+      barWrap.appendChild(progTxt);
+      barWrap.appendChild(track);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'px-btn mission-claim-btn';
+      if (isClaimed) {
+        btn.classList.add('claimed');
+        btn.textContent = 'CLAIMED';
+        btn.disabled = true;
+      } else if (isReady) {
+        btn.classList.add('ready');
+        btn.textContent = 'CLAIM';
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this._callbacks.onClaimMission) this._callbacks.onClaimMission(d.id);
+        });
+      } else {
+        btn.textContent = `${Math.floor(pct)}%`;
+        btn.disabled = true;
+      }
+
+      bottom.appendChild(barWrap);
+      bottom.appendChild(btn);
+      card.appendChild(top);
+      card.appendChild(bottom);
+      this.missionsListEl.appendChild(card);
+    }
+  }
+
+  updateHardpointHud({ active = false, zoneName = 'ALPHA', ownerState = 'neutral', timerSec = 0 } = {}) {
+    if (!this.hardpointHudEl) return;
+    this.hardpointHudEl.classList.toggle('hidden', !active);
+    if (!active) return;
+
+    if (this.hardpointZoneNameEl) {
+      this.hardpointZoneNameEl.textContent = `HARDPOINT: ${String(zoneName || 'ALPHA').toUpperCase()}`;
+    }
+    if (this.hardpointStatusEl) {
+      const st = ['ally', 'enemy', 'contested', 'neutral'].includes(ownerState) ? ownerState : 'neutral';
+      const labels = { ally: 'SECURED', enemy: 'ENEMY', contested: 'CONTESTED', neutral: 'NEUTRAL' };
+      this.hardpointStatusEl.className = `hardpoint-status ${st}`;
+      this.hardpointStatusEl.textContent = labels[st];
+    }
+    if (this.hardpointTimerEl) {
+      this.hardpointTimerEl.textContent = formatClock(timerSec);
+    }
+  }
+
+  updateVehicleHud({ active = false, speed = 0 } = {}) {
+    if (!this.vehicleHudEl) return;
+    this.vehicleHudEl.classList.toggle('hidden', !active);
+    if (!active) return;
+    if (this.vehicleSpeedTextEl) {
+      const spd = Math.max(0, Math.round(Number(speed) || 0));
+      this.vehicleSpeedTextEl.textContent = `ATV \u2022 ${spd} M/S \u2022 [SHIFT] BOOST \u2022 [H] HORN \u2022 [F] EXIT`;
+    }
+  }
+
+  updateSpectateHud({ active = false, targetName = '' } = {}) {
+    if (!this.spectateBarEl) return;
+    this.spectateBarEl.classList.toggle('hidden', !active);
+    if (active && this.spectateTargetNameEl) {
+      this.spectateTargetNameEl.textContent = `SPECTATING: ${String(targetName || 'OPERATOR').toUpperCase()}`;
+    }
+  }
+
+  updateKnockedHud({ active = false, hasSelfRevive = false, progress = 0, bleedOutSec = 0 } = {}) {
+    if (!this.knockedHudEl) return;
+    this.knockedHudEl.classList.toggle('hidden', !active);
+    if (!active) return;
+
+    const secs = Math.max(0, Math.ceil(Number(bleedOutSec) || 0));
+    if (this.knockedSubtextEl) {
+      this.knockedSubtextEl.textContent = hasSelfRevive
+        ? `HOLD [F] TO SELF-REVIVE \u2022 BLEEDOUT ${secs}s`
+        : `BLEEDING OUT IN ${secs}s \u2022 AWAITING SQUAD REVIVE`;
+    }
+    if (this.knockedBarFillEl) {
+      this.knockedBarFillEl.style.width = `${clamp((Number(progress) || 0) * 100, 0, 100).toFixed(1)}%`;
+    }
+    if (this.btnTouchRevive) {
+      this.btnTouchRevive.classList.toggle('hidden', !hasSelfRevive);
+    }
+  }
+
+  setSkillUpgraded(upgraded) {
+    const up = Boolean(upgraded);
+    if (this.skillLv2BadgeEl) this.skillLv2BadgeEl.classList.toggle('hidden', !up);
+    if (this.skillWidgetEl) this.skillWidgetEl.classList.toggle('upgraded', up);
   }
 
   updateAccountUI(account) {
@@ -1815,8 +2322,10 @@ export class HUDController {
     if (this.authFormViewEl) this.authFormViewEl.classList.toggle('hidden', isSaved);
     if (this.authLoggedInViewEl) this.authLoggedInViewEl.classList.toggle('hidden', !isSaved);
 
-    if (!isSaved && this.friendsNotifBadgeEl) {
-      this.friendsNotifBadgeEl.classList.add('hidden');
+    if (!isSaved) {
+      this._lastRecoveryCode = '';
+      if (this.authRecoveryBannerEl) this.authRecoveryBannerEl.classList.add('hidden');
+      if (this.friendsNotifBadgeEl) this.friendsNotifBadgeEl.classList.add('hidden');
     }
   }
 
@@ -1824,6 +2333,8 @@ export class HUDController {
     if (!this.authModalEl) return;
     this._toggleLoadoutDrawer(false);
     this.hideFriendsPanel();
+    this.hideRanksPanel();
+    this.hideSettingsModal();
     const isSaved = Boolean(this._currentAccount && this._currentAccount.uid);
     if (this.authFormViewEl) this.authFormViewEl.classList.toggle('hidden', isSaved);
     if (this.authLoggedInViewEl) this.authLoggedInViewEl.classList.toggle('hidden', !isSaved);
@@ -1854,6 +2365,8 @@ export class HUDController {
     if (!this.friendsPanelEl) return;
     this._toggleLoadoutDrawer(false);
     this.hideAuthModal();
+    this.hideRanksPanel();
+    this.hideSettingsModal();
     this.friendsPanelEl.classList.remove('hidden');
   }
 
@@ -2394,30 +2907,38 @@ export class HUDController {
     }
   }
 
-  renderCamoSelector(camos, selectedCamoId) {
+  renderCamoSelector(camos, selectedCamoId, playerKills = Infinity) {
     if (!this.camoSwatchesRow) return;
     const camoList = Array.isArray(camos) ? camos : [];
+    const killsCount = Number.isFinite(playerKills) ? playerKills : Infinity;
     this.camoSwatchesRow.textContent = '';
 
     for (const camo of camoList) {
       if (!camo) continue;
+      const reqKills = Number(camo.unlockKills) || 0;
+      const isLocked = Boolean(camo.locked) || (reqKills > 0 && killsCount < reqKills);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'camo-swatch-btn';
       if (camo.id === selectedCamoId) btn.classList.add('selected');
+      if (isLocked) {
+        btn.classList.add('locked');
+        btn.title = `Unlock at ${reqKills} career kills`;
+      }
 
       const chip = document.createElement('span');
       chip.className = 'camo-chip';
       chip.style.backgroundColor = camo.swatch || '#4a5568';
 
       const label = document.createElement('span');
-      label.textContent = camo.name || camo.id;
+      label.textContent = isLocked ? `${camo.name || camo.id} (${reqKills}K)` : (camo.name || camo.id);
 
       btn.appendChild(chip);
       btn.appendChild(label);
 
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (isLocked) return;
         if (this._callbacks.onSelectCamo) {
           this._callbacks.onSelectCamo(camo.id);
         }
@@ -2439,6 +2960,7 @@ export class HUDController {
       this._toggleLoadoutDrawer(false);
       this.hideAuthModal();
       this.hideFriendsPanel();
+      this.hideRanksPanel();
       this.hideSettingsModal();
       this.hideRadioMenu();
       return;
@@ -2535,6 +3057,7 @@ export class HUDController {
         this.btnPlay.textContent = 'RESUME';
         this.btnPlay.classList.remove('hidden');
       }
+      if (this.btnOverlaySpectate) this.btnOverlaySpectate.classList.add('hidden');
       if (this.btnOverlayLoadout) this.btnOverlayLoadout.classList.remove('hidden');
       if (this.btnRestart) {
         this.btnRestart.textContent = 'RESTART';
@@ -2607,6 +3130,9 @@ export class HUDController {
     if (this.overlayStats) this.overlayStats.classList.remove('hidden');
     if (this.overlayBriefing) this.overlayBriefing.classList.add('hidden');
     if (this.btnPlay) this.btnPlay.classList.add('hidden');
+    if (this.btnOverlaySpectate) {
+      this.btnOverlaySpectate.classList.toggle('hidden', !(isBR && !playerWon));
+    }
     if (this.btnOverlayLoadout) this.btnOverlayLoadout.classList.remove('hidden');
     if (this.btnRestart) {
       this.btnRestart.textContent = 'PLAY AGAIN';
@@ -3397,6 +3923,13 @@ export class HUDController {
           ? ` (${nearbyLoot.contentsCount} ${nearbyLoot.contentsCount === 1 ? 'ITEM' : 'ITEMS'})`
           : '';
         this.lootPromptTextEl.textContent = `OPEN ${label}${countSuffix}`;
+      } else if (
+        nearbyLoot.type === 'vehicle' ||
+        nearbyLoot.type === 'zipline' ||
+        nearbyLoot.type === 'terminal' ||
+        nearbyLoot.type === 'dogtag'
+      ) {
+        this.lootPromptTextEl.textContent = label;
       } else {
         this.lootPromptTextEl.textContent = `PICK UP ${label}`;
       }
@@ -3792,6 +4325,81 @@ export class HUDController {
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    // 4.8. Interactive Markers (Vehicles, Upgrade Terminals, Ziplines & MP Hardpoint)
+    if (mapMeta && mapMeta.interactives) {
+      const inter = mapMeta.interactives;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(pad, pad, drawW, drawH);
+      ctx.clip();
+
+      if (Array.isArray(inter.ziplines)) {
+        ctx.strokeStyle = 'rgba(56, 226, 255, 0.72)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 2]);
+        for (let i = 0; i < inter.ziplines.length; i++) {
+          const z = inter.ziplines[i];
+          if (!z) continue;
+          ctx.beginPath();
+          ctx.moveTo(toMapX(z.x1), toMapY(z.z1));
+          ctx.lineTo(toMapX(z.x2), toMapY(z.z2));
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+
+      if (inter.hardpoint) {
+        const hp = inter.hardpoint;
+        const hx = toMapX(hp.x);
+        const hy = toMapY(hp.z);
+        const hrx = Math.max(4, (hp.radius || 5.5) * scaleX);
+        const hry = Math.max(4, (hp.radius || 5.5) * scaleY);
+        const hpColors = {
+          ally: '#29e3ff',
+          enemy: '#ff3e49',
+          contested: '#f5c518',
+          neutral: '#ffffff',
+        };
+        ctx.strokeStyle = hpColors[hp.ownerState] || '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(hx, hy, hrx, hry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (Array.isArray(inter.terminals)) {
+        for (let i = 0; i < inter.terminals.length; i++) {
+          const term = inter.terminals[i];
+          if (!term) continue;
+          const tx = Math.round(toMapX(term.x));
+          const ty = Math.round(toMapY(term.z));
+          ctx.fillStyle = term.used ? 'rgba(148, 163, 184, 0.5)' : '#c084fc';
+          ctx.beginPath();
+          ctx.moveTo(tx, ty - 3);
+          ctx.lineTo(tx + 3, ty);
+          ctx.lineTo(tx, ty + 3);
+          ctx.lineTo(tx - 3, ty);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      if (Array.isArray(inter.vehicles)) {
+        for (let i = 0; i < inter.vehicles.length; i++) {
+          const v = inter.vehicles[i];
+          if (!v) continue;
+          const vx = Math.round(toMapX(v.x));
+          const vy = Math.round(toMapY(v.z));
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(vx - 3, vy - 2, 6, 4);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(vx - 2, vy - 1, 4, 2);
+        }
       }
 
       ctx.restore();

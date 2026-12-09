@@ -1,0 +1,12 @@
+{
+  "weapons": {},
+  "characters": {
+    "reaper": {
+      "url": "./assets/models/characters/reaper_cc0.glb",
+      "scaleHeight": 1.82,
+      "yawOffset": 0,
+      "license": "CC0-1.0 (RobotExpressive)"
+    }
+  },
+  "props": {}
+}

@@ -979,6 +979,44 @@ body {
   margin-top: 2px;
 }
 
+/* MP Hardpoint Objective Bar */
+.hardpoint-hud {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(10, 17, 25, 0.92);
+  border: 2px solid var(--border-bright);
+  box-shadow: var(--shadow-hard);
+  padding: 4px 12px;
+  font-size: 11px;
+}
+
+.hardpoint-zone-name {
+  color: #ffffff;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.hardpoint-status {
+  font-size: 10px;
+  padding: 2px 6px;
+  border: 1px solid #000000;
+}
+
+.hardpoint-status.neutral { background: #334155; color: #f8fafc; }
+.hardpoint-status.ally { background: var(--team-a); color: #06131a; }
+.hardpoint-status.enemy { background: var(--team-b); color: #ffffff; }
+.hardpoint-status.contested {
+  background: var(--codm-gold);
+  color: #081018;
+  animation: skillReadyBlink 0.55s steps(2) infinite;
+}
+
+.hardpoint-timer {
+  color: var(--codm-gold);
+  font-size: 12px;
+  text-shadow: 1px 1px 0 #000;
+}
+
 /* BR Tactical Compass */
 .br-compass-wrap {
   display: flex;
@@ -1560,6 +1598,59 @@ body {
   text-shadow: none;
 }
 
+/* BR Self-Revive / Knocked Down Banner */
+.knocked-hud {
+  position: fixed;
+  left: 50%;
+  top: 56%;
+  transform: translate(-50%, -50%);
+  z-index: 26;
+  min-width: min(320px, 90vw);
+  background: rgba(34, 8, 12, 0.94);
+  border: 3px solid var(--team-b);
+  box-shadow: 0 0 20px rgba(255, 62, 73, 0.45), var(--shadow-lg);
+  padding: 12px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.knocked-title {
+  font-size: 18px;
+  color: #ff5c66;
+  text-shadow: 2px 2px 0 #000;
+  animation: zoneWarnPulse 0.6s steps(2) infinite;
+}
+
+.knocked-subtext {
+  font-size: 11px;
+  color: #ffffff;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.knocked-bar-track {
+  width: 100%;
+  height: 10px;
+  background: #080d12;
+  border: 2px solid #000000;
+}
+
+.knocked-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--team-a), var(--accent-green));
+}
+
+.knocked-revive-btn {
+  background: var(--team-a);
+  border-color: #aef7ff;
+  color: #06131a;
+  padding: 9px 18px;
+  font-size: 12px;
+}
+
 /* Respawn Banner */
 .respawn-banner {
   position: fixed;
@@ -2026,6 +2117,93 @@ body {
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Vehicle Control Pill */
+.vehicle-hud {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(12, 22, 30, 0.94);
+  border: 2px solid var(--codm-gold);
+  box-shadow: var(--shadow-lg);
+  padding: 6px 12px;
+}
+
+.vehicle-speed-text {
+  font-size: 11px;
+  color: var(--codm-gold);
+  text-shadow: 1px 1px 0 #000;
+  white-space: nowrap;
+}
+
+.vehicle-touch-btns {
+  display: flex;
+  gap: 5px;
+}
+
+.vehicle-mini-btn {
+  padding: 5px 8px;
+  font-size: 10px;
+}
+
+.vehicle-mini-btn.exit {
+  background: #7c1c24;
+  border-color: var(--team-b);
+}
+
+/* BR Spectate Control Bar */
+.spectate-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(10, 17, 26, 0.94);
+  border: 2px solid var(--team-a);
+  box-shadow: var(--shadow-lg);
+  padding: 7px 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.spectate-target-name {
+  font-size: 12px;
+  color: var(--team-a);
+  text-shadow: 1px 1px 0 #000;
+}
+
+.spectate-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.spectate-btn {
+  padding: 5px 9px;
+  font-size: 10px;
+}
+
+.spectate-btn.lobby {
+  background: #7c1c24;
+  border-color: var(--team-b);
+}
+
+.skill-widget.upgraded {
+  border-color: #c084fc;
+  box-shadow: 0 0 12px rgba(192, 132, 252, 0.45), var(--shadow-lg);
+}
+
+.skill-lv2-badge {
+  font-size: 8px;
+  color: #ffffff;
+  background: #9333ea;
+  border: 1px solid #e9d5ff;
+  padding: 1px 4px;
+  box-shadow: 0 0 8px rgba(192, 132, 252, 0.8);
 }
 
 .skill-widget {
@@ -2777,6 +2955,41 @@ body {
   color: var(--codm-gold);
 }
 
+.net-input-pw {
+  flex: 0.72;
+  color: #cbd5e1;
+  text-transform: none;
+}
+
+.mp-submode-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.submode-pill {
+  padding: 4px 4px;
+  font-size: 8px;
+  background: #0a121b;
+  border-color: #2b4054;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.submode-pill.active {
+  background: rgba(245, 197, 24, 0.2);
+  border-color: var(--codm-gold);
+  color: var(--codm-gold);
+}
+
+.net-room-error {
+  font-size: 9px;
+  color: #ff8c92;
+  background: rgba(255, 62, 73, 0.14);
+  border: 1px solid var(--team-b);
+  padding: 3px 6px;
+}
+
 .net-join-btn {
   padding: 5px 8px;
   font-size: 10px;
@@ -3003,6 +3216,182 @@ body {
   border-color: #ffffff;
 }
 
+.lobby-ranks-btn {
+  padding: 12px 15px;
+  font-size: 13px;
+  background: rgba(44, 34, 8, 0.94);
+  border: 2px solid var(--codm-gold);
+  color: var(--codm-gold);
+  box-shadow: var(--shadow-lg);
+}
+
+.lobby-ranks-btn:hover {
+  background: rgba(74, 56, 12, 0.96);
+  color: #ffffff;
+  border-color: #ffffff;
+}
+
+/* Global Leaderboard & Daily Missions Drawer */
+.ranks-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(560px, 95vw);
+  max-height: 82vh;
+  overflow-y: auto;
+  z-index: 56;
+  background: rgba(11, 18, 26, 0.97);
+  border: 3px solid var(--codm-gold);
+  box-shadow: 0 0 26px rgba(0, 0, 0, 0.85), 6px 6px 0 #000000;
+  padding: 14px 16px;
+  pointer-events: auto;
+}
+
+.ranks-tabs {
+  grid-template-columns: 1fr 1fr;
+}
+
+.leaderboard-list,
+.missions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 56vh;
+  overflow-y: auto;
+}
+
+.lb-row {
+  display: grid;
+  grid-template-columns: 38px 1.4fr 1fr 64px 56px 56px;
+  align-items: center;
+  gap: 6px;
+  background: #101b26;
+  border: 2px solid #2b4054;
+  padding: 6px 8px;
+  font-size: 10px;
+}
+
+.lb-row.lb-head {
+  background: #081018;
+  border-color: #1f3244;
+  color: var(--text-dim);
+  font-size: 9px;
+}
+
+.lb-pos {
+  color: var(--text-dim);
+}
+
+.lb-row.top-1 .lb-pos { color: #f5c518; font-size: 12px; }
+.lb-row.top-2 .lb-pos { color: #cbd5e1; font-size: 11px; }
+.lb-row.top-3 .lb-pos { color: #fb923c; font-size: 11px; }
+
+.lb-name {
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lb-rank {
+  color: var(--team-a);
+  font-size: 9px;
+}
+
+.lb-stat {
+  text-align: right;
+  color: var(--codm-gold);
+}
+
+.mission-card {
+  background: #101b26;
+  border: 2px solid #2b4054;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mission-card.ready {
+  border-color: var(--codm-gold);
+  box-shadow: 0 0 10px rgba(245, 197, 24, 0.25);
+}
+
+.mission-card.claimed {
+  opacity: 0.65;
+  border-color: #24523a;
+}
+
+.mission-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mission-title {
+  font-size: 12px;
+  color: #ffffff;
+}
+
+.mission-reward {
+  font-size: 9px;
+  color: var(--accent-green);
+  background: rgba(66, 245, 141, 0.12);
+  border: 1px solid var(--accent-green);
+  padding: 2px 5px;
+}
+
+.mission-bottom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mission-bar-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mission-progress-text {
+  font-size: 9px;
+  color: var(--text-dim);
+}
+
+.mission-bar-track {
+  width: 100%;
+  height: 7px;
+  background: #070d14;
+  border: 1px solid #000000;
+}
+
+.mission-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--team-a), var(--codm-gold));
+}
+
+.mission-claim-btn {
+  min-width: 82px;
+  padding: 6px 10px;
+  font-size: 10px;
+}
+
+.mission-claim-btn.ready {
+  background: var(--codm-gold);
+  border-color: #fff3a1;
+  color: #081018;
+}
+
+.mission-claim-btn.claimed {
+  background: #144a2c;
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+  cursor: default;
+}
+
 .friends-notif-badge {
   display: inline-flex;
   align-items: center;
@@ -3219,9 +3608,52 @@ body {
 
 .auth-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   margin-bottom: 12px;
+}
+
+.auth-recovery-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.auth-recovery-banner {
+  background: rgba(54, 42, 8, 0.92);
+  border: 2px solid var(--codm-gold);
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  text-align: left;
+}
+
+.recovery-banner-title {
+  font-size: 9px;
+  color: var(--codm-gold);
+  margin-bottom: 5px;
+}
+
+.recovery-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recovery-code-display {
+  font-family: var(--font-pixel);
+  font-size: 14px;
+  color: #ffffff;
+  background: #081018;
+  border: 1px solid var(--codm-gold);
+  padding: 3px 8px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.camo-swatch-btn.locked {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .auth-tab {
@@ -4520,6 +4952,29 @@ body {
     width: 117px;
     padding: 12px 6px;
     font-size: 12px;
+  }
+
+  .touch-controls.hud-layout-claw .touch-btn-fire {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    right: auto;
+    bottom: auto;
+    width: 84px;
+    height: 52px;
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+
+  .touch-controls.hud-layout-claw .touch-left-actions {
+    left: calc(128px + env(safe-area-inset-left, 0px));
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    max-width: 190px;
+  }
+
+  .touch-controls.hud-layout-claw .touch-actions {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    right: calc(134px + env(safe-area-inset-right, 0px));
+    bottom: auto;
   }
 
   .codm-lobby {

@@ -654,7 +654,18 @@ export class BRModeManager {
 
   _buildLootSchedule(targetCount) {
     const list = [];
-    for (let i = 0; i < targetCount; i++) {
+    // Guarantee 2 rare Self-Revive Kits on Pixel Isolated (1 on smaller maps)
+    const selfReviveCount = targetCount >= 30 ? 2 : 1;
+    for (let s = 0; s < selfReviveCount && list.length < targetCount; s++) {
+      list.push({
+        type: 'self_revive',
+        rarity: 'legendary',
+        autoLoot: false,
+        amount: 1,
+        label: 'SELF-REVIVE KIT',
+      });
+    }
+    for (let i = 0; list.length < targetCount; i++) {
       list.push(GROUND_LOOT_TEMPLATES[i % GROUND_LOOT_TEMPLATES.length]);
     }
     for (let i = list.length - 1; i > 0; i--) {
@@ -933,6 +944,15 @@ export class BRModeManager {
       pivot.add(this._makePart(this._cyl8, gunMetal, 0.18, 0.40, 0.18, 0, 0, 0));
       pivot.add(this._makePart(this._cyl8, tealMat,  0.19, 0.14, 0.19, 0, 0.02, 0));
       pivot.add(this._makePart(this._box1, darkMetal, 0.10, 0.07, 0.10, 0, 0.22, 0));
+    } else if (def.type === 'self_revive') {
+      // Glowing gold & white Defibrillator / Adrenaline Syringe Self-Revive Kit
+      const whiteMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc, emissive: 0x334155, emissiveIntensity: 0.2 });
+      const goldGlow = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+      const cyanGlow = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+      pivot.add(this._makePart(this._box1, whiteMat, 0.48, 0.24, 0.34, 0, -0.02, 0));
+      pivot.add(this._makePart(this._box1, goldGlow, 0.16, 0.12, 0.18, -0.14, 0.14, 0));
+      pivot.add(this._makePart(this._box1, goldGlow, 0.16, 0.12, 0.18,  0.14, 0.14, 0));
+      pivot.add(this._makePart(this._cyl8, cyanGlow, 0.08, 0.42, 0.08, 0, 0.06, 0.22, 0, 0, Math.PI / 2));
     } else {
       // Legendary Gold-and-Cyan Hexagonal Kinetic Overcharger Power Pack
       const goldMat = new THREE.MeshLambertMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.45 });
@@ -1240,6 +1260,100 @@ export class BRModeManager {
       bobPhase: 0,
       group,
       cratePivot: boxPivot,
+      chuteGroup: null,
+      beam,
+      labelSprite,
+    };
+    this.lootItems.push(item);
+    return item.id;
+  }
+
+  /**
+   * Spawns a glowing cyan spinning CODM Dog Tag so teammates can revive fallen players.
+   */
+  spawnDogTag(pos, { ownerId = null, ownerName = 'ALLY', team = 'teamA' } = {}) {
+    if (!this.active || !this.rootGroup || !pos) return null;
+
+    const cleanName = String(ownerName || 'ALLY').toUpperCase().slice(0, 14);
+    const x = pos.x;
+    const z = pos.z;
+    const groundY = this._getGroundY(x, z);
+
+    const group = new THREE.Group();
+    group.position.set(x, groundY, z);
+
+    const tagPivot = new THREE.Group();
+    tagPivot.position.y = 0.55;
+
+    const tagMat = new THREE.MeshLambertMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.55,
+    });
+    const chainMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+    tagPivot.add(this._makePart(this._box1, tagMat,   0.32, 0.44, 0.06, -0.04, 0, 0, 0, 0.18, 0));
+    tagPivot.add(this._makePart(this._box1, tagMat,   0.32, 0.44, 0.06,  0.07, -0.04, 0.05, 0, -0.18, 0));
+    tagPivot.add(this._makePart(this._box1, chainMat, 0.04, 0.22, 0.04, 0, 0.28, 0));
+    group.add(tagPivot);
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    const beam = new THREE.Mesh(this._deathBeamGeo, beamMat);
+    beam.position.y = 4.0;
+    group.add(beam);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ring = new THREE.Mesh(this._ringGeo, ringMat);
+    ring.position.y = 0.06;
+    group.add(ring);
+
+    const labelText = `SCAN ${cleanName}'S DOG TAG`;
+    const labelSprite = this._createFloatingLabelSprite(labelText, 'rare', 1.2, true, true);
+    group.add(labelSprite);
+
+    this.rootGroup.add(group);
+
+    const item = {
+      id: this.nextLootId++,
+      type: 'dogtag',
+      weaponId: null,
+      ammoType: null,
+      modId: null,
+      opticId: null,
+      amount: 1,
+      rarity: 'rare',
+      label: labelText,
+      autoLoot: false,
+      isAirdrop: false,
+      isDeathBox: false,
+      isDogTag: true,
+      ownerId,
+      ownerName: cleanName,
+      team,
+      contents: null,
+      x,
+      z,
+      y: groundY,
+      groundY,
+      falling: false,
+      picked: false,
+      bobPhase: 0,
+      group,
+      cratePivot: tagPivot,
       chuteGroup: null,
       beam,
       labelSprite,
@@ -1685,7 +1799,9 @@ export class BRModeManager {
             weaponId: item.weaponId,
             opticId: item.opticId,
             modId: item.modId,
+            ownerId: item.ownerId || null,
             ownerName: item.ownerName,
+            team: item.team || null,
             contentsCount,
           };
         }
@@ -1732,7 +1848,9 @@ export class BRModeManager {
           amount: item.amount,
           label: item.label,
           rarity: item.rarity,
+          ownerId: item.ownerId || null,
           ownerName: item.ownerName,
+          team: item.team || null,
         };
       }
     }

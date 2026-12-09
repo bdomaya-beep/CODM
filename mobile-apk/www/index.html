@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b111c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+  <title>MINI-CODM // PIXEL OPS</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+  <link rel="stylesheet" href="./styles.css">
+  <script>window.CODM_DEFAULT_SERVER_URL = "https://ends-sunday-utilization-excitement.trycloudflare.com";</script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- In-Game HUD Root -->
+  <div id="hud-root" class="hud-root lobby-hidden">
+    <!-- Red screen-edge damage flash & Active Skill Vignette -->
+    <div id="damage-vignette" class="damage-vignette" aria-hidden="true"></div>
+    <div id="skill-vignette" class="skill-vignette" aria-hidden="true"></div>
+
+    <!-- Pooled 3D-to-2D Floating Damage Numbers Layer -->
+    <div id="damage-numbers-layer" class="damage-numbers-layer" aria-hidden="true"></div>
+
+    <!-- Pixel Sniper Scope Overlay -->
+    <div id="scope-overlay" class="scope-overlay hidden" aria-hidden="true">
+      <div class="scope-mask"></div>
+      <div class="scope-lens">
+        <div class="scope-line scope-line-h"></div>
+        <div class="scope-line scope-line-v"></div>
+        <div class="scope-mildots scope-mildots-h">
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="scope-mildots scope-mildots-v">
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="scope-center-dot"></div>
+        <div class="scope-readout scope-readout-left">OPTIC 4.0X</div>
+        <div class="scope-readout scope-readout-right">DLQ-PX // ZERO</div>
+      </div>
+    </div>
+
+    <!-- CODM Optic / Tactical Scope Overlay (Red Dot, Holo, 2X, 4X ACOG) -->
+    <div id="optic-overlay" class="optic-overlay hidden" aria-hidden="true">
+      <div class="optic-vignette"></div>
+      <div class="optic-frame">
+        <div class="optic-line optic-line-h"></div>
+        <div class="optic-line optic-line-v"></div>
+        <div class="optic-ring"></div>
+        <div class="optic-chevron"></div>
+        <div class="optic-ticks-h"><span></span><span></span><span></span><span></span></div>
+        <div class="optic-ticks-v"><span></span><span></span><span></span><span></span></div>
+        <div class="optic-dot"></div>
+        <div id="optic-tag" class="optic-tag">RED DOT</div>
+      </div>
+    </div>
+
+    <!-- Top-Left Mini-Toolbar -->
+    <div class="hud-top-left">
+      <div class="toolbar-row">
+        <button id="btn-pixel-mode" class="px-btn toolbar-btn active" type="button" title="Toggle Retro Pixel / HD Rendering (P)">PIXEL: ON</button>
+        <button id="hud-view-btn" class="px-btn toolbar-btn active" type="button" title="Toggle Third-Person / First-Person View (V)">[V] TPP</button>
+        <button id="btn-touch-mode" class="px-btn toolbar-btn" type="button" title="Toggle On-Screen Mobile Touch Controls">TOUCH</button>
+        <button id="hud-chat-btn" class="px-btn toolbar-btn" type="button" title="Quick Tactical Radio Chat (T)">CHAT [T]</button>
+        <button id="hud-settings-btn" class="px-btn toolbar-btn" type="button" title="Controls & Mobile HUD Settings">&#9881;</button>
+        <button id="hud-fullscreen-btn" class="px-btn toolbar-btn" type="button" title="Toggle Fullscreen">FS</button>
+      </div>
+      <div id="controls-hint" class="controls-hint">WASD &bull; LMB &bull; RMB ADS &bull; V TPP/FPP &bull; C SLIDE &bull; G PLATE &bull; Q FRAG &bull; X SMOKE &bull; E SKILL &bull; T CHAT &bull; 5-7 STREAKS &bull; F LOOT &bull; R &bull; P</div>
+
+      <!-- Quick Tactical Radio Chat Bar & Incoming Feed -->
+      <div id="radio-chat-bar" class="radio-chat-bar hidden">
+        <button class="px-btn radio-opt-btn" data-chat="ENEMY SPOTTED!" type="button">[1] ENEMY SPOTTED!</button>
+        <button class="px-btn radio-opt-btn" data-chat="NEED AMMO!" type="button">[2] NEED AMMO!</button>
+        <button class="px-btn radio-opt-btn" data-chat="GROUP UP!" type="button">[3] GROUP UP!</button>
+        <button class="px-btn radio-opt-btn" data-chat="NICE SHOT!" type="button">[4] NICE SHOT!</button>
+      </div>
+      <div id="radio-chat-feed" class="radio-chat-feed" aria-live="polite"></div>
+    </div>
+
+    <!-- Top-Center MP Scoreboard / BR Compass + Medal & Airdrop Callouts -->
+    <div class="hud-top-center">
+      <!-- MP Mode: 5v5 TDM Scoreboard -->
+      <div id="mp-scoreboard-wrap" class="scoreboard">
+        <div class="score-team score-team-a">
+          <div class="team-meta">
+            <span class="team-tag">TEAM A</span>
+            <span id="score-team-a" class="team-score">0</span>
+          </div>
+          <div class="team-bar-track">
+            <div id="bar-team-a" class="team-bar-fill team-bar-a" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="score-center">
+          <div id="match-timer" class="match-timer">00:00</div>
+          <div id="score-target" class="score-target">/ 50</div>
+        </div>
+
+        <div class="score-team score-team-b">
+          <div class="team-meta">
+            <span id="score-team-b" class="team-score">0</span>
+            <span class="team-tag">TEAM B</span>
+          </div>
+          <div class="team-bar-track">
+            <div id="bar-team-b" class="team-bar-fill team-bar-b" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MP Hardpoint Objective Bar -->
+      <div id="hardpoint-hud" class="hardpoint-hud hidden">
+        <span id="hardpoint-zone-name" class="hardpoint-zone-name">HARDPOINT: ALPHA</span>
+        <span id="hardpoint-status" class="hardpoint-status neutral">NEUTRAL</span>
+        <span id="hardpoint-timer" class="hardpoint-timer">00:35</span>
+      </div>
+
+      <!-- BR Mode: Rotating Tactical Compass & POI Discovery Badge -->
+      <div id="br-compass-wrap" class="br-compass-wrap hidden">
+        <div class="compass-frame">
+          <canvas id="compass-canvas" width="280" height="26"></canvas>
+          <div class="compass-caret" aria-hidden="true"></div>
+        </div>
+        <div class="compass-meta-row">
+          <div id="compass-deg" class="compass-deg">000&deg; N</div>
+          <div id="br-poi-badge" class="br-poi-badge hidden">OUTSKIRTS</div>
+        </div>
+      </div>
+
+      <!-- BR Outside Safe Zone Warning -->
+      <div id="br-zone-warning" class="br-zone-warning hidden" role="alert">OUTSIDE SAFE ZONE! MOVE INWARD</div>
+
+      <!-- BR Airdrop Incoming Callout -->
+      <div id="br-airdrop-banner" class="br-airdrop-banner hidden" role="status"></div>
+
+      <!-- BR Matchmaking / 3D Pre-Match Warmup / MP Ready Countdown Banner -->
+      <div id="warmup-banner" class="warmup-banner hidden" role="status">
+        <div class="warmup-top-row">
+          <span id="warmup-phase-title" class="warmup-phase-title">BR PRE-MATCH WARMUP &bull; PIXEL ISOLATED</span>
+          <span id="warmup-timer" class="warmup-timer">15s</span>
+        </div>
+        <div id="warmup-players-text" class="warmup-players-text">16 / 16 OPERATORS &bull; PRACTICE FIRE ENABLED (NO DAMAGE)</div>
+        <button id="btn-skip-warmup" class="px-btn warmup-skip-btn" type="button">SKIP WAIT [SPACE]</button>
+      </div>
+
+      <!-- Universal Kill Medal Banner -->
+      <div id="medal-banner" class="medal-banner" aria-live="polite">
+        <div id="medal-title" class="medal-title">DOUBLE KILL</div>
+        <div id="medal-subtitle" class="medal-subtitle">+125 PTS</div>
+      </div>
+    </div>
+
+    <!-- Top-Right Minimap, BR Status & Killfeed -->
+    <div class="hud-top-right">
+      <div id="minimap-panel" class="minimap-panel">
+        <div class="minimap-header">
+          <span>RADAR</span>
+          <span id="uav-badge" class="uav-badge hidden">UAV ONLINE</span>
+          <span id="minimap-mode-sub" class="minimap-sub">3-LANE</span>
+        </div>
+        <canvas id="minimap-canvas" width="144" height="116"></canvas>
+      </div>
+
+      <!-- BR Alive, Kills & Zone Timer Strip -->
+      <div id="br-status-bar" class="br-status-bar hidden">
+        <div class="br-stat-row">
+          <span class="br-pill br-pill-alive">ALIVE <strong id="br-alive-val">16</strong></span>
+          <span class="br-pill br-pill-kills">KILLS <strong id="br-kills-val">0</strong></span>
+        </div>
+        <div id="br-zone-phase" class="br-zone-phase">SAFE ZONE 00:16</div>
+      </div>
+
+      <div id="killfeed" class="killfeed" aria-live="polite"></div>
+    </div>
+
+    <!-- Center Crosshair, Directional Damage Arc, Visual Sound Radar, Hitmarker, Loot Prompt & Respawn Banner -->
+    <div id="sound-radar-layer" class="sound-radar-layer" aria-hidden="true"></div>
+
+    <div id="damage-arc-wrap" class="damage-arc-wrap" aria-hidden="true">
+      <div class="damage-arc-ring"></div>
+    </div>
+
+    <div id="crosshair" class="crosshair" aria-hidden="true">
+      <span class="ch-tick ch-top"></span>
+      <span class="ch-tick ch-bottom"></span>
+      <span class="ch-tick ch-left"></span>
+      <span class="ch-tick ch-right"></span>
+      <span class="ch-dot"></span>
+    </div>
+
+    <div id="hitmarker" class="hitmarker" aria-hidden="true">
+      <span class="hm-tick hm-tl"></span>
+      <span class="hm-tick hm-tr"></span>
+      <span class="hm-tick hm-bl"></span>
+      <span class="hm-tick hm-br"></span>
+      <div id="hitmarker-badge" class="hitmarker-badge"></div>
+    </div>
+
+    <!-- BR Loot Pickup Prompt -->
+    <div id="loot-prompt" class="loot-prompt hidden" role="status">
+      <span class="loot-key">[F]</span>
+      <span id="loot-prompt-text" class="loot-prompt-text">PICK UP LOOT</span>
+    </div>
+
+    <!-- Auto-Loot Toast Feed (Left-Center) -->
+    <div id="loot-toast-feed" class="loot-toast-feed" aria-live="polite"></div>
+
+    <!-- BR C-130 Plane Drop / Skydive / Parachute HUD -->
+    <div id="drop-hud" class="drop-hud hidden">
+      <div class="drop-banner">
+        <div id="drop-title" class="drop-title">C-130 AIRDROP</div>
+        <div id="drop-subtitle" class="drop-subtitle">PRESS [SPACE] TO JUMP</div>
+        <button id="btn-drop-action" class="px-btn drop-action-btn" type="button">JUMP!</button>
+      </div>
+      <div class="drop-alt-panel">
+        <span class="drop-alt-label">ALT</span>
+        <div class="drop-alt-track">
+          <div id="drop-alt-fill" class="drop-alt-fill" style="height: 100%"></div>
+          <div class="drop-chute-line" title="Auto-Chute 22m"></div>
+        </div>
+        <span id="drop-alt-val" class="drop-alt-val">72m</span>
+      </div>
+    </div>
+
+    <!-- BR Self-Revive / Knocked Down Banner -->
+    <div id="knocked-hud" class="knocked-hud hidden" role="alert">
+      <div class="knocked-title">KNOCKED DOWN!</div>
+      <div id="knocked-subtext" class="knocked-subtext">HOLD [F] TO SELF-REVIVE &bull; BLEEDOUT 12s</div>
+      <div class="knocked-bar-track">
+        <div id="knocked-bar-fill" class="knocked-bar-fill" style="width: 0%"></div>
+      </div>
+      <button id="btn-touch-revive" class="px-btn knocked-revive-btn" type="button">HOLD TO SELF-REVIVE</button>
+    </div>
+
+    <div id="respawn-banner" class="respawn-banner hidden" role="status">
+      <div class="respawn-title">ELIMINATED</div>
+      <div id="respawn-text" class="respawn-text">ELIMINATED &mdash; RESPAWNING IN 3s</div>
+    </div>
+
+    <!-- Bottom-Left Armor, Plates, Frag Counter, Plating, Stance & Health Panel -->
+    <div class="hud-bottom-left">
+      <div id="plating-bar-wrap" class="plating-bar-wrap hidden">
+        <div class="plating-label">PLATING ARMOR...</div>
+        <div class="plating-bar-track">
+          <div id="plating-bar-fill" class="plating-bar-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <div class="vitals-stack">
+        <div id="armor-panel" class="armor-panel">
+          <div class="armor-header">
+            <span class="armor-label">ARMOR</span>
+            <div class="utility-pills">
+              <span id="plates-count" class="plates-count">[G] PLATES x3</span>
+              <span id="frag-count" class="frag-count">[Q] FRAG x2</span>
+              <span id="smoke-counter" class="smoke-counter">[X] SMOKE x2</span>
+            </div>
+            <span id="armor-value" class="armor-value">50</span>
+          </div>
+          <div class="armor-bar-track">
+            <div id="armor-bar-fill" class="armor-bar-fill" style="width: 50%"></div>
+            <div class="armor-bar-segments" aria-hidden="true"></div>
+          </div>
+        </div>
+
+        <div class="health-panel">
+          <div class="health-header">
+            <div class="health-label-row">
+              <span class="health-label">HP // VITAL</span>
+              <span id="stance-pill" class="stance-pill hidden">SLIDE</span>
+            </div>
+            <span id="hp-value" class="hp-value">100</span>
+          </div>
+          <div class="hp-bar-track">
+            <div id="hp-bar-fill" class="hp-bar-fill" style="width: 100%"></div>
+            <div class="hp-bar-segments" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom-Center Vehicle Control Pill, BR Spectate Bar & Operator Class Skill Widget -->
+    <div class="hud-bottom-center">
+      <div id="vehicle-hud" class="vehicle-hud hidden">
+        <span id="vehicle-speed-text" class="vehicle-speed-text">ATV &bull; 0 M/S &bull; [SHIFT] BOOST &bull; [H] HORN &bull; [F] EXIT</span>
+        <div class="vehicle-touch-btns">
+          <button id="btn-touch-horn" class="px-btn vehicle-mini-btn" type="button">HORN</button>
+          <button id="btn-touch-exit" class="px-btn vehicle-mini-btn exit" type="button">EXIT</button>
+        </div>
+      </div>
+
+      <div id="spectate-bar" class="spectate-bar hidden">
+        <span id="spectate-target-name" class="spectate-target-name">SPECTATING: OPERATOR</span>
+        <div class="spectate-actions">
+          <button id="btn-spec-prev" class="px-btn spectate-btn" type="button">&lt; PREV</button>
+          <button id="btn-spec-next" class="px-btn spectate-btn" type="button">NEXT &gt;</button>
+          <button id="btn-spec-lobby" class="px-btn spectate-btn lobby" type="button">LOBBY</button>
+        </div>
+      </div>
+
+      <button id="skill-widget" class="skill-widget" type="button" title="Activate Operator Class Skill (E)">
+        <div class="skill-header">
+          <span class="skill-key">[E]</span>
+          <span id="skill-name" class="skill-name">KINETIC ARMOR</span>
+          <span id="skill-lv2-badge" class="skill-lv2-badge hidden">LV 2</span>
+          <span id="skill-status" class="skill-status">0%</span>
+        </div>
+        <div class="skill-bar-track">
+          <div id="skill-bar-fill" class="skill-bar-fill" style="width: 0%"></div>
+        </div>
+      </button>
+    </div>
+
+    <!-- Bottom-Right Scorestreaks (MP), Reload, Weapon & Loadout Slots -->
+    <div class="hud-bottom-right">
+      <!-- MP Scorestreak Bar -->
+      <div id="scorestreak-bar" class="scorestreak-bar">
+        <button class="px-btn streak-btn" data-streak="0" type="button" title="UAV Recon (5)">
+          <div class="streak-fill" style="width: 0%"></div>
+          <span class="streak-key">[5]</span>
+          <span class="streak-name">UAV</span>
+          <span class="streak-cost">300</span>
+        </button>
+        <button class="px-btn streak-btn" data-streak="1" type="button" title="Hunter Killer Drone (6)">
+          <div class="streak-fill" style="width: 0%"></div>
+          <span class="streak-key">[6]</span>
+          <span class="streak-name">DRONE</span>
+          <span class="streak-cost">500</span>
+        </button>
+        <button class="px-btn streak-btn" data-streak="2" type="button" title="Predator Missile (7)">
+          <div class="streak-fill" style="width: 0%"></div>
+          <span class="streak-key">[7]</span>
+          <span class="streak-name">MISSILE</span>
+          <span class="streak-cost">700</span>
+        </button>
+      </div>
+
+      <div id="reload-bar-wrap" class="reload-bar-wrap hidden">
+        <div class="reload-label">RELOADING</div>
+        <div class="reload-bar-track">
+          <div id="reload-bar-fill" class="reload-bar-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Active BR Weapon Mods Strip -->
+      <div id="weapon-mods-strip" class="weapon-mods-strip hidden"></div>
+
+      <div id="weapon-card" class="weapon-panel">
+        <div id="weapon-name" class="weapon-name">M4-PX AR</div>
+        <div class="ammo-readout">
+          <span id="ammo-current" class="ammo-current">30</span>
+          <span id="ammo-sep" class="ammo-sep">/</span>
+          <span id="ammo-reserve" class="ammo-reserve">&infin;</span>
+        </div>
+      </div>
+
+      <div id="weapon-slots" class="weapon-slots">
+        <button class="px-btn weapon-slot active" data-slot="0" type="button">
+          <span class="slot-key">[1]</span>
+          <span class="slot-name">M4-PX</span>
+        </button>
+        <button class="px-btn weapon-slot" data-slot="1" type="button">
+          <span class="slot-key">[2]</span>
+          <span class="slot-name">DEAGLE</span>
+        </button>
+        <button class="px-btn weapon-slot" data-slot="2" type="button">
+          <span class="slot-key">[3]</span>
+          <span class="slot-name">KNIFE</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Touch Controls Layer -->
+    <div id="touch-controls" class="touch-controls hidden">
+      <!-- Right-half look pad behind action buttons -->
+      <div id="touch-look-pad" class="touch-look-pad" aria-label="Touch Look Pad">
+        <span class="touch-pad-hint">LOOK</span>
+      </div>
+
+      <!-- Left-side Tactical Utility Buttons (above Joystick) -->
+      <div class="touch-left-actions">
+        <button id="btn-touch-plate" class="px-btn touch-btn touch-btn-plate" type="button">PLATE</button>
+        <button id="btn-touch-frag" class="px-btn touch-btn touch-btn-frag" type="button">FRAG x2</button>
+        <button id="btn-smoke" class="px-btn touch-btn touch-btn-smoke" type="button">SMOKE x2</button>
+        <button id="btn-touch-skill" class="px-btn touch-btn touch-btn-skill" type="button">SKILL</button>
+        <button id="btn-view" class="px-btn touch-btn touch-btn-view" type="button">TPP</button>
+        <button id="btn-touch-chat" class="px-btn touch-btn touch-btn-chat" type="button">CHAT</button>
+        <button id="btn-touch-loot" class="px-btn touch-btn touch-btn-loot hidden" type="button">LOOT</button>
+      </div>
+
+      <!-- Left-side Virtual Joystick -->
+      <div id="touch-joystick" class="touch-joystick" aria-label="Move Joystick">
+        <span id="joystick-sprint-badge" class="joystick-sprint-badge hidden">AUTO-SPRINT</span>
+        <div class="joystick-cross-h"></div>
+        <div class="joystick-cross-v"></div>
+        <div id="touch-joystick-thumb" class="touch-joystick-thumb"></div>
+      </div>
+
+      <!-- Right-side Tactile Pixel Action Buttons -->
+      <div class="touch-actions">
+        <button id="btn-touch-swap" class="px-btn touch-btn touch-btn-sm" type="button">SWAP</button>
+        <button id="btn-touch-reload" class="px-btn touch-btn touch-btn-sm" type="button">RELOAD</button>
+        <button id="btn-touch-jump" class="px-btn touch-btn touch-btn-sm" type="button">JUMP</button>
+        <button id="btn-touch-slide" class="px-btn touch-btn touch-btn-slide" type="button">SLIDE</button>
+        <button id="btn-touch-ads" class="px-btn touch-btn touch-btn-md" type="button">ADS</button>
+      </div>
+      <button id="btn-touch-fire" class="px-btn touch-btn touch-btn-fire" type="button">FIRE</button>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       Authentic CODM Main Lobby (Transparent Center for Live 3D Arena Orbit)
+       ====================================================================== -->
+  <div id="codm-lobby" class="codm-lobby">
+    <!-- Top Row: Player Profile + Multiplayer LAN Panel (Left) & Brand Header (Right) -->
+    <div class="lobby-top-bar">
+      <div class="lobby-left-stack">
+        <div id="lobby-profile" class="lobby-profile">
+          <div class="profile-emblem" aria-hidden="true">
+            <span class="emblem-visor"></span>
+            <span class="emblem-jaw"></span>
+          </div>
+          <div class="profile-info">
+            <div class="profile-name-row">
+              <span id="profile-callsign" class="profile-callsign">GHOST-OP</span>
+              <span id="profile-rank" class="profile-rank">ROOKIE I</span>
+            </div>
+            <div class="profile-account-row">
+              <span id="profile-uid" class="profile-uid">UID #GUEST</span>
+              <span id="profile-account-pill" class="profile-account-pill guest">GUEST</span>
+              <button id="btn-open-auth" class="px-btn profile-auth-btn" type="button">LOGIN</button>
+            </div>
+            <div class="profile-meta-row">
+              <span id="profile-level" class="profile-level">LV. 1</span>
+              <span id="profile-xp-text" class="profile-xp-text">0 / 200 XP</span>
+              <span id="profile-credits" class="profile-credits">500 CP</span>
+            </div>
+            <div class="profile-xp-track">
+              <div id="profile-xp-fill" class="profile-xp-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Multiplayer / LAN Room Panel -->
+        <div id="mp-net-panel" class="mp-net-panel">
+          <div class="net-status-row">
+            <div class="net-server-indicator">
+              <span id="net-status-dot" class="net-status-dot"></span>
+              <span id="net-status-text" class="net-status-text">OFFLINE (SOLO)</span>
+            </div>
+            <span id="net-room-status" class="net-room-status">SOLO VS BOTS</span>
+          </div>
+
+          <button id="net-lan-url" class="net-lan-url hidden" type="button" title="Click to copy Phone / LAN URL">PHONE URL: --</button>
+
+          <!-- MP Sub-Mode Selector (hidden in BR) -->
+          <div id="mp-submode-bar" class="mp-submode-bar">
+            <button class="px-btn submode-pill active" data-submode="tdm" type="button">TDM</button>
+            <button class="px-btn submode-pill" data-submode="hardpoint" type="button">HARDPOINT</button>
+            <button class="px-btn submode-pill" data-submode="duel" type="button">1V1 DUEL</button>
+            <button class="px-btn submode-pill" data-submode="ffa" type="button">FFA</button>
+          </div>
+
+          <div class="net-controls-row">
+            <input id="player-name-input" class="net-input" type="text" maxlength="16" value="GHOST-OP" placeholder="CALLSIGN" autocomplete="off" spellcheck="false" aria-label="Player Callsign">
+            <input id="room-code-input" class="net-input net-input-room" type="text" maxlength="8" value="CODM-1" placeholder="ROOM" autocomplete="off" spellcheck="false" aria-label="Room Code">
+            <input id="room-password-input" class="net-input net-input-pw" type="password" maxlength="16" placeholder="PW (OPT)" autocomplete="off" aria-label="Optional Room Password">
+            <button id="btn-join-room" class="px-btn net-join-btn" type="button">JOIN</button>
+          </div>
+
+          <div id="net-room-error" class="net-room-error hidden"></div>
+
+          <button id="btn-switch-team" class="px-btn net-switch-team-btn hidden" type="button">TEAM: BLUE (SWITCH)</button>
+
+          <!-- Public Room Browser -->
+          <div id="net-rooms-wrap" class="net-rooms-wrap">
+            <div class="net-rooms-header">
+              <span>LIVE ROOMS</span>
+              <button id="btn-refresh-rooms" class="px-btn net-refresh-btn" type="button" title="Refresh Live Rooms">&#8635;</button>
+            </div>
+            <div id="net-rooms-list" class="net-rooms-list">
+              <div class="net-rooms-empty">NO LIVE ROOMS YET</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lobby-brand">
+        <div class="lobby-brand-title">MINI-CODM <span>// PIXEL OPS</span></div>
+        <div id="lobby-mode-banner" class="lobby-mode-banner">MULTIPLAYER &bull; 5V5 TEAM DEATHMATCH</div>
+      </div>
+    </div>
+
+    <!-- Right-Side Iconic CODM Mode Selector Cards -->
+    <div class="lobby-mode-column">
+      <div class="lobby-section-kicker">SELECT GAME MODE</div>
+      <button id="btn-mode-mp" class="lobby-mode-card selected" type="button">
+        <div class="mode-card-top">
+          <span class="mode-code">MP</span>
+          <span class="mode-badge">MP &bull; FPP</span>
+        </div>
+        <div class="mode-card-title">MULTIPLAYER</div>
+        <div class="mode-card-desc">5V5 TEAM DEATHMATCH &bull; SCORESTREAKS &bull; RESPAWNS</div>
+      </button>
+
+      <button id="btn-mode-br" class="lobby-mode-card" type="button">
+        <div class="mode-card-top">
+          <span class="mode-code">BR</span>
+          <span class="mode-badge">BR &bull; TPP &bull; ISOLATED</span>
+        </div>
+        <div class="mode-card-title">BATTLE ROYALE</div>
+        <div class="mode-card-desc">PIXEL ISOLATED &bull; 8 POIs &bull; PLANE DROP &bull; GROUND LOOT</div>
+      </button>
+    </div>
+
+    <!-- Bottom CODM Action Bar -->
+    <div class="lobby-bottom-bar">
+      <div class="lobby-bottom-left">
+        <button id="btn-lobby-loadout" class="px-btn lobby-loadout-btn" type="button">LOADOUT &amp; OPS</button>
+        <button id="btn-open-friends" class="px-btn lobby-friends-btn" type="button">
+          <span>FRIENDS</span>
+          <span id="friends-notif-badge" class="friends-notif-badge hidden">0</span>
+        </button>
+        <button id="btn-open-ranks" class="px-btn lobby-ranks-btn" type="button">RANKS</button>
+        <span id="lobby-operator-badge" class="lobby-operator-badge">OPERATOR: GHOST</span>
+        <button id="lobby-view-btn" class="px-btn toolbar-btn active" type="button" title="Switch Third-Person / First-Person Camera (V)">VIEW: TPP</button>
+        <button id="btn-lobby-pixel" class="px-btn toolbar-btn active" type="button">PIXEL: ON</button>
+        <button id="btn-lobby-touch" class="px-btn toolbar-btn" type="button">TOUCH</button>
+        <button id="btn-open-settings" class="px-btn toolbar-btn" type="button" title="Controls & Mobile HUD Settings">&#9881; SETTINGS</button>
+        <button id="btn-fullscreen" class="px-btn toolbar-btn" type="button" title="Toggle Fullscreen Landscape">FULLSCREEN</button>
+        <button id="btn-install-app" class="px-btn lobby-install-btn hidden" type="button">INSTALL APP</button>
+      </div>
+
+      <button id="btn-lobby-start" class="px-btn lobby-start-btn" type="button">START</button>
+    </div>
+  </div>
+
+  <!-- Interactive CODM Death Box Loot Modal -->
+  <div id="deathbox-panel" class="deathbox-panel hidden" role="dialog" aria-label="Death Loot Box">
+    <div class="deathbox-header">
+      <span id="deathbox-title" class="deathbox-title">OPERATOR'S LOOT BOX</span>
+      <div class="deathbox-header-actions">
+        <button id="btn-deathbox-all" class="px-btn deathbox-all-btn" type="button">LOOT ALL [F]</button>
+        <button id="btn-deathbox-close" class="px-btn deathbox-close-btn" type="button">CLOSE</button>
+      </div>
+    </div>
+    <div id="deathbox-items" class="deathbox-items"></div>
+  </div>
+
+  <!-- CODM Friends & Squad Social Drawer -->
+  <div id="friends-panel" class="friends-panel hidden" role="dialog" aria-label="Friends and Squad">
+    <div class="drawer-header">
+      <span class="drawer-title">FRIENDS &amp; SQUAD</span>
+      <button id="btn-friends-close" class="px-btn drawer-close-btn" type="button">DONE [X]</button>
+    </div>
+
+    <div id="friends-guest-notice" class="friends-guest-notice">
+      <p>SIGN IN TO SAVE YOUR ACCOUNT, ADD FRIENDS &amp; JOIN THEIR MATCHES ACROSS DEVICES!</p>
+      <button id="btn-friends-login" class="px-btn primary-btn" type="button">SIGN IN / REGISTER</button>
+    </div>
+
+    <div id="friends-authed-content" class="friends-authed-content hidden">
+      <div id="friends-add-bar" class="friends-add-bar">
+        <input id="friend-query-input" class="net-input" type="text" maxlength="20" placeholder="USERNAME OR UID #..." autocomplete="off" spellcheck="false" aria-label="Friend Username or UID">
+        <button id="btn-friend-add" class="px-btn net-join-btn" type="button">ADD</button>
+      </div>
+      <div id="friend-feedback" class="friend-feedback hidden"></div>
+
+      <div id="friends-incoming-wrap" class="friends-section hidden">
+        <div class="selector-section-title">INCOMING REQUESTS</div>
+        <div id="friends-incoming-list" class="friends-list"></div>
+      </div>
+
+      <div id="friends-outgoing-wrap" class="friends-section hidden">
+        <div class="selector-section-title">SENT REQUESTS</div>
+        <div id="friends-outgoing-list" class="friends-list"></div>
+      </div>
+
+      <div class="friends-section">
+        <div class="selector-section-title">YOUR SQUAD LIST</div>
+        <div id="friends-list" class="friends-list">
+          <div class="friends-empty">NO FRIENDS YET &mdash; ADD BY USERNAME OR UID!</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Persistent Account Sign In / Create Account Modal -->
+  <div id="auth-modal" class="auth-modal hidden" role="dialog" aria-label="Operator Account">
+    <div class="auth-card">
+      <div class="drawer-header">
+        <span class="drawer-title">OPERATOR ACCOUNT</span>
+        <button id="btn-auth-close" class="px-btn drawer-close-btn" type="button">CLOSE [X]</button>
+      </div>
+
+      <div id="auth-form-view" class="auth-form-view">
+        <div class="auth-tabs">
+          <button id="auth-tab-login" class="px-btn auth-tab active" type="button">SIGN IN</button>
+          <button id="auth-tab-register" class="px-btn auth-tab" type="button">CREATE</button>
+          <button id="auth-tab-recover" class="px-btn auth-tab" type="button">RESET PW</button>
+        </div>
+
+        <div class="auth-fields">
+          <label class="auth-field-label" for="auth-username">USERNAME (3-16 CHARS)</label>
+          <input id="auth-username" class="net-input auth-input" type="text" maxlength="16" placeholder="GHOST_OP" autocomplete="username" spellcheck="false">
+
+          <div id="auth-recovery-row" class="auth-recovery-row hidden">
+            <label class="auth-field-label" for="auth-recovery-code">RECOVERY CODE (CODM-XXXX-XX)</label>
+            <input id="auth-recovery-code" class="net-input auth-input" type="text" maxlength="16" placeholder="CODM-XXXX-XX" autocomplete="off" spellcheck="false">
+          </div>
+
+          <label id="auth-password-label" class="auth-field-label" for="auth-password">PASSWORD (MIN 4 CHARS)</label>
+          <input id="auth-password" class="net-input auth-input" type="password" maxlength="64" placeholder="••••••••" autocomplete="current-password">
+        </div>
+
+        <div id="auth-message" class="auth-message hidden"></div>
+
+        <div class="auth-actions">
+          <button id="btn-auth-submit" class="px-btn primary-btn" type="button">SIGN IN</button>
+          <button id="btn-auth-guest" class="px-btn neutral-btn" type="button">PLAY AS GUEST</button>
+        </div>
+      </div>
+
+      <div id="auth-logged-in-view" class="auth-logged-in-view hidden">
+        <div id="auth-recovery-banner" class="auth-recovery-banner hidden">
+          <div class="recovery-banner-title">SAVE YOUR RECOVERY CODE (SHOWN ONCE!)</div>
+          <div class="recovery-banner-row">
+            <code id="auth-recovery-code-display" class="recovery-code-display">CODM-XXXX-XX</code>
+            <button id="btn-copy-recovery" class="px-btn auth-copy-btn" type="button">COPY</button>
+          </div>
+        </div>
+
+        <div class="auth-account-banner">
+          <div>
+            <div id="auth-saved-username" class="auth-saved-username">GHOST_OP</div>
+            <div class="auth-uid-row">
+              <span id="auth-saved-uid" class="auth-saved-uid">UID #100001</span>
+              <button id="btn-copy-uid" class="px-btn auth-copy-btn" type="button">COPY UID</button>
+            </div>
+          </div>
+          <span class="profile-account-pill saved">SAVED</span>
+        </div>
+
+        <div class="stat-grid auth-stat-grid">
+          <div class="stat-box">
+            <span class="stat-label">RANK</span>
+            <span id="auth-stat-rank" class="stat-val">ROOKIE I</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">LEVEL</span>
+            <span id="auth-stat-level" class="stat-val">1</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">KILLS</span>
+            <span id="auth-stat-kills" class="stat-val">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">WINS</span>
+            <span id="auth-stat-wins" class="stat-val">0</span>
+          </div>
+        </div>
+
+        <p class="auth-sync-note">PROGRESS, LOADOUTS &amp; FRIENDS ARE SAVED ACROSS DEVICES.</p>
+
+        <div class="auth-actions">
+          <button id="btn-auth-logout" class="px-btn danger-btn" type="button">SIGN OUT</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Leaderboard & Daily Missions Drawer -->
+  <div id="ranks-panel" class="ranks-panel hidden" role="dialog" aria-label="Leaderboard and Daily Missions">
+    <div class="drawer-header">
+      <span class="drawer-title">RANKS // LEADERBOARD &amp; MISSIONS</span>
+      <button id="btn-ranks-close" class="px-btn drawer-close-btn" type="button">DONE [X]</button>
+    </div>
+
+    <div class="auth-tabs ranks-tabs">
+      <button id="ranks-tab-board" class="px-btn auth-tab active" type="button">LEADERBOARD</button>
+      <button id="ranks-tab-missions" class="px-btn auth-tab" type="button">DAILY MISSIONS</button>
+    </div>
+
+    <div id="leaderboard-list" class="leaderboard-list">
+      <div class="friends-empty">LOADING GLOBAL RANKS...</div>
+    </div>
+
+    <div id="missions-list" class="missions-list hidden">
+      <div class="friends-empty">SIGN IN TO TRACK &amp; CLAIM DAILY MISSIONS!</div>
+    </div>
+  </div>
+
+  <!-- Dedicated Mobile HUD & Controls Settings Modal -->
+  <div id="settings-modal" class="settings-modal hidden" role="dialog" aria-label="Controls and Mobile HUD Settings">
+    <div class="settings-card">
+      <div class="drawer-header">
+        <span class="drawer-title">&#9881; CONTROLS &amp; MOBILE HUD</span>
+        <button id="btn-settings-close" class="px-btn drawer-close-btn" type="button">DONE [X]</button>
+      </div>
+
+      <div class="settings-grid">
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-name">FIRE MODE</span>
+            <span class="setting-desc">SIMPLE AUTO-FIRES WHEN CROSSHAIR LOCKS TARGET</span>
+          </div>
+          <button id="set-auto-fire" class="px-btn setting-toggle-btn" type="button">ADVANCED (MANUAL)</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-name">MOBILE AIM ASSIST</span>
+            <span class="setting-desc">SUBTLE TARGET MAGNETISM FOR TOUCH PLAY</span>
+          </div>
+          <button id="set-aim-assist" class="px-btn setting-toggle-btn active" type="button">ON</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-name">MOBILE HUD LAYOUT</span>
+            <span class="setting-desc">2-FINGER THUMBS OR 4-FINGER CLAW ERGONOMICS</span>
+          </div>
+          <button id="set-hud-layout" class="px-btn setting-toggle-btn" type="button">2-FINGER THUMBS</button>
+        </div>
+
+        <div class="setting-row setting-slider-row">
+          <div class="setting-slider-head">
+            <span class="setting-name">TOUCH SENSITIVITY</span>
+            <span id="set-touch-sens-val" class="setting-val">1.00X</span>
+          </div>
+          <input id="set-touch-sens" class="setting-slider" type="range" min="0.4" max="2.2" step="0.05" value="1.0">
+        </div>
+
+        <div class="setting-row setting-slider-row">
+          <div class="setting-slider-head">
+            <span class="setting-name">ADS SENSITIVITY</span>
+            <span id="set-ads-sens-val" class="setting-val">0.55X</span>
+          </div>
+          <input id="set-ads-sens" class="setting-slider" type="range" min="0.3" max="1.4" step="0.05" value="0.55">
+        </div>
+
+        <div class="setting-row setting-slider-row">
+          <div class="setting-slider-head">
+            <span class="setting-name">TOUCH BUTTON SCALE</span>
+            <span id="set-btn-scale-val" class="setting-val">100%</span>
+          </div>
+          <input id="set-btn-scale" class="setting-slider" type="range" min="0.8" max="1.3" step="0.05" value="1.0">
+        </div>
+
+        <div class="setting-row setting-server-row">
+          <div class="setting-info">
+            <span class="setting-name">CROSS-PLATFORM SERVER URL (APK / CLOUD / LAN)</span>
+            <span class="setting-desc">LEAVE BLANK FOR CURRENT HOST; SET HTTPS URL TO PLAY WEB + APK TOGETHER</span>
+          </div>
+          <div class="setting-server-inputs">
+            <input id="set-server-url" class="net-input auth-input" type="text" placeholder="https://your-server.onrender.com" autocomplete="off" spellcheck="false">
+            <button id="btn-apply-server" class="px-btn net-join-btn" type="button">APPLY SERVER</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Squad Room Invite Toast -->
+  <div id="invite-toast" class="invite-toast hidden" role="alert">
+    <div class="invite-toast-kicker">SQUAD INVITE</div>
+    <div id="invite-toast-text" class="invite-toast-text">OPERATOR INVITED YOU TO BR [CODM-1]</div>
+    <div class="invite-toast-actions">
+      <button id="btn-invite-accept" class="px-btn invite-accept-btn" type="button">JOIN</button>
+      <button id="btn-invite-decline" class="px-btn invite-decline-btn" type="button">DECLINE</button>
+    </div>
+  </div>
+
+  <!-- Slide-Up CODM Loadout & Gunsmith Camo Drawer -->
+  <div id="loadout-drawer" class="loadout-drawer hidden">
+    <div class="drawer-header">
+      <span class="drawer-title">OPERATORS // LOADOUT &amp; GUNSMITH</span>
+      <button id="btn-close-loadout" class="px-btn drawer-close-btn" type="button">DONE [X]</button>
+    </div>
+
+    <div class="character-section">
+      <div class="selector-section-title">OPERATORS (6 CHARACTERS)</div>
+      <div id="character-selector" class="character-selector"></div>
+    </div>
+
+    <div id="overlay-class-selector" class="overlay-class-selector">
+      <div class="selector-section-title">OPERATOR CLASS</div>
+      <div id="class-cards-grid" class="class-cards-grid"></div>
+
+      <div class="weapon-customizer">
+        <div class="customizer-row">
+          <span class="customizer-label">[1] PRIMARY</span>
+          <div id="primary-weapon-pills" class="weapon-pills"></div>
+        </div>
+        <div class="customizer-row">
+          <span class="customizer-label">[2] SECONDARY</span>
+          <div id="secondary-weapon-pills" class="weapon-pills"></div>
+        </div>
+        <div class="customizer-row">
+          <span class="customizer-label">OPTIC / SCOPE</span>
+          <div id="optic-selector" class="weapon-pills"></div>
+        </div>
+        <div class="customizer-row">
+          <span class="customizer-label">WEAPON CAMO</span>
+          <div id="camo-swatches-row" class="camo-swatches-row"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause / Match End Overlay -->
+  <div id="game-overlay" class="game-overlay hidden">
+    <div class="overlay-card">
+      <div id="overlay-tag" class="overlay-tag">5V5 TEAM DEATHMATCH // RETRO 3D FPS</div>
+      <h1 id="overlay-title" class="overlay-title">TACTICAL PAUSE</h1>
+      <p id="overlay-subtitle" class="overlay-subtitle">ADJUST YOUR LOADOUT OR RESUME COMBAT.</p>
+
+      <div id="overlay-stats" class="overlay-stats hidden">
+        <div id="stat-score-banner" class="stat-score-banner">
+          <span class="stat-team-a">TEAM A <strong id="stat-score-a">0</strong></span>
+          <span class="stat-vs">VS</span>
+          <span class="stat-team-b"><strong id="stat-score-b">0</strong> TEAM B</span>
+        </div>
+        <div id="br-placement-banner" class="br-placement-banner hidden">
+          <span id="stat-br-place" class="br-place-text">#1 / 16</span>
+          <span id="stat-br-xp" class="br-xp-text">+250 XP</span>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-box">
+            <span id="stat-label-1" class="stat-label">SCORE</span>
+            <span id="stat-player-score" class="stat-val">0</span>
+          </div>
+          <div class="stat-box">
+            <span id="stat-label-2" class="stat-label">KILLS</span>
+            <span id="stat-player-kills" class="stat-val">0</span>
+          </div>
+          <div class="stat-box">
+            <span id="stat-label-3" class="stat-label">DEATHS</span>
+            <span id="stat-player-deaths" class="stat-val">0</span>
+          </div>
+          <div class="stat-box">
+            <span id="stat-label-4" class="stat-label">K/D</span>
+            <span id="stat-player-kd" class="stat-val">0.00</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="overlay-briefing" class="overlay-briefing">
+        <div class="overlay-controls-bar">
+          <span>WASD MOVE</span>
+          <span>SHIFT SPRINT</span>
+          <span>C SLIDE/CROUCH</span>
+          <span>SPACE JUMP</span>
+          <span>LMB FIRE</span>
+          <span>RMB ADS</span>
+          <span>V TPP/FPP</span>
+          <span>Q FRAG</span>
+          <span>X SMOKE</span>
+          <span>G PLATE</span>
+          <span>E SKILL</span>
+          <span>5-7 STREAKS</span>
+          <span>F LOOT</span>
+          <span>R RELOAD</span>
+          <span>1-3 SWAP</span>
+          <span>P PIXEL/HD</span>
+        </div>
+      </div>
+
+      <div class="overlay-actions">
+        <button id="btn-play" class="px-btn primary-btn" type="button">RESUME</button>
+        <button id="btn-overlay-spectate" class="px-btn gold-outline-btn hidden" type="button">SPECTATE</button>
+        <button id="btn-overlay-loadout" class="px-btn gold-outline-btn" type="button">LOADOUT</button>
+        <button id="btn-restart" class="px-btn danger-btn hidden" type="button">PLAY AGAIN</button>
+        <button id="btn-back-lobby" class="px-btn neutral-btn" type="button">BACK TO LOBBY</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
