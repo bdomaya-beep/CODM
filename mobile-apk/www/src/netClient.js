@@ -1,5 +1,44 @@
 const AUTH_TOKEN_KEY = 'mini_codm_auth_token';
 const SERVER_URL_KEY = 'mini_codm_server_url';
+const SUPABASE_ESM_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+
+const CLIENT_WEAPON_CAPS = {
+  'DLQ-PX SNIPER': 165,
+  SNIPER: 165,
+  'KRM-PX SHOTGUN': 165,
+  SHOTGUN: 165,
+  'COMBAT KNIFE': 105,
+  KNIFE: 105,
+  'DEAGLE-PX': 85,
+  PISTOL: 85,
+  'M4-PX AR': 65,
+  AR: 65,
+  'RPD-PX LMG': 65,
+  LMG: 65,
+  'MP5-PX SMG': 55,
+  SMG: 55,
+  PURIFIER: 45,
+  ROADKILL: 180,
+  ATV: 180,
+  'FRAG GRENADE': 170,
+  'HUNTER DRONE': 200,
+  'PREDATOR MISSILE': 220,
+};
+
+function getClientWeaponDamageCap(weaponName) {
+  const key = String(weaponName || '').trim().toUpperCase();
+  if (CLIENT_WEAPON_CAPS[key] !== undefined) return CLIENT_WEAPON_CAPS[key];
+  if (key.includes('MISSILE')) return 220;
+  if (key.includes('DRONE')) return 200;
+  if (key.includes('ROADKILL') || key.includes('ATV')) return 180;
+  if (key.includes('FRAG') || key.includes('GRENADE')) return 170;
+  if (key.includes('SNIPER') || key.includes('DLQ')) return 165;
+  if (key.includes('SHOTGUN') || key.includes('KRM')) return 165;
+  if (key.includes('KNIFE') || key.includes('MELEE')) return 105;
+  if (key.includes('DEAGLE') || key.includes('PISTOL')) return 85;
+  if (key.includes('PURIFIER')) return 45;
+  return 65;
+}
 
 function normalizeServerUrl(raw) {
   const trimmed = String(raw || '').trim().replace(/\/+$/, '');
@@ -19,9 +58,26 @@ function normalizeServerUrl(raw) {
   }
 }
 
+function sanitizeRoomCode(raw) {
+  const cleaned = String(raw || 'CODM-1')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 10);
+  return cleaned || 'CODM-1';
+}
+
+function getInjectedSupabaseConfig() {
+  if (typeof window === 'undefined') return { url: '', key: '' };
+  const url = typeof window.CODM_SUPABASE_URL === 'string' ? window.CODM_SUPABASE_URL.trim() : '';
+  const key = typeof window.CODM_SUPABASE_KEY === 'string' ? window.CODM_SUPABASE_KEY.trim() : '';
+  return { url, key };
+}
+
 /**
- * Zero-dependency cross-platform WebSocket + Persistent Accounts & Friends client.
- * Supports Web (localhost/LAN/Cloud) AND native Capacitor Android APK via dynamic Server URL.
+ * Dual-Backend Multiplayer, Accounts & Friends Client for Mini-CODM.
+ * - Mode A (Node.js WebSocket + REST): Localhost / LAN / Railway / Render / Cloudflare Tunnel
+ * - Mode B (Supabase Postgres RPC + Realtime Broadcast/Presence): Zero-cost Free Vercel + Supabase!
  */
 export class NetClient {
   constructor() {
@@ -48,6 +104,22 @@ export class NetClient {
     this._intentionallyClosed = false;
     this._staticOnlyHost = false;
 
+    // Supabase dual-backend state
+    this._useSupabase = this._shouldStartInSupabaseMode();
+    this._sb = null;
+    this._sbInitPromise = null;
+    this._lobbyChannel = null;
+    this._roomChannel = null;
+    this._roomHeartbeatTimer = null;
+    this._roomPeers = new Map();
+    this._joinSeq = 0;
+    this._roomScores = { teamA: 0, teamB: 0 };
+    this._roomMeta = { name: 'GHOST-OP', password: '', hasPassword: false, joinedAt: 0 };
+    this._takenLootSet = new Set();
+    this._onlinePresenceByUid = new Map();
+    this._localClientId = `cli_${Math.random().toString(36).slice(2, 10)}`;
+    this._lastPresenceNotifyMs = 0;
+
     this._handlers = {
       onStatus: null,
       onWelcome: null,
@@ -68,6 +140,23 @@ export class NetClient {
       onKicked: null,
       onPlayerRevived: null,
     };
+  }
+
+  // --- Backend Mode Detection ---
+
+  _hasSupabaseConfig() {
+    const { url, key } = getInjectedSupabaseConfig();
+    return Boolean(url && key);
+  }
+
+  _shouldStartInSupabaseMode() {
+    if (!this._hasSupabaseConfig()) return false;
+    if (this._customServerUrl) return false;
+    if (typeof window !== 'undefined' && window.CODM_FORCE_SUPABASE) return true;
+    const host =
+      typeof window !== 'undefined' && window.location ? window.location.hostname : '';
+    const isLocalDev = host === '127.0.0.1' || host === 'localhost';
+    return !isLocalDev;
   }
 
   // --- Storage & Cross-Platform Server URL Helpers ---
@@ -98,7 +187,7 @@ export class NetClient {
   }
 
   /**
-   * Resolves the active HTTP(S) base URL for REST APIs & WebSockets.
+   * Resolves the active HTTP(S) base URL for Node REST APIs & WebSockets.
    * Priority: saved custom URL -> window.CODM_DEFAULT_SERVER_URL -> page origin -> localhost:8089.
    */
   getServerBaseUrl() {
@@ -135,7 +224,7 @@ export class NetClient {
   }
 
   /**
-   * Saves (or clears) a custom cross-platform server URL, reconnects WS, and refreshes server info.
+   * Saves (or clears) a custom cross-platform server URL, reconnects, and refreshes server info.
    */
   setServerUrl(url) {
     const normalized = normalizeServerUrl(url);
@@ -143,20 +232,9 @@ export class NetClient {
     this._writeStorage(SERVER_URL_KEY, normalized || null);
     this._staticOnlyHost = false;
 
-    // Tear down existing socket cleanly before reconnecting to the new server
-    if (this._reconnectTimer) {
-      clearTimeout(this._reconnectTimer);
-      this._reconnectTimer = null;
-    }
-    if (this._ws) {
-      const oldWs = this._ws;
-      this._ws = null;
-      try {
-        oldWs.close();
-      } catch (_) {
-        // ignore
-      }
-    }
+    this._teardownWs();
+    this._joinSeq += 1;
+    this._teardownSupabase();
 
     this._connected = false;
     this._inRoom = false;
@@ -167,11 +245,13 @@ export class NetClient {
     this._team = null;
     this._playerCount = 0;
     this._reconnectDelay = 1500;
+
+    this._useSupabase = this._shouldStartInSupabaseMode();
     this._emitStatus();
 
     this.connect();
     this.fetchServerInfo();
-    return this.getServerBaseUrl();
+    return this._useSupabase ? getInjectedSupabaseConfig().url : this.getServerBaseUrl();
   }
 
   // --- Getters ---
@@ -224,7 +304,11 @@ export class NetClient {
     return Boolean(this._account && this._token);
   }
 
-  // --- Lifecycle & REST API Helpers ---
+  get backendMode() {
+    return this._useSupabase ? 'supabase' : 'ws';
+  }
+
+  // --- Handlers & Status ---
 
   setHandlers(handlers = {}) {
     if (!handlers || typeof handlers !== 'object') return;
@@ -248,10 +332,681 @@ export class NetClient {
         lanUrl: this._lanUrl,
         playerId: this._playerId,
         team: this._team,
-        serverUrl: this.getServerBaseUrl(),
+        backend: this._useSupabase ? 'supabase' : 'ws',
+        serverUrl: this._useSupabase ? getInjectedSupabaseConfig().url : this.getServerBaseUrl(),
       });
     }
   }
+
+  // --- Supabase Client Initialization & RPC Helper ---
+
+  async _ensureSupabaseClient() {
+    if (this._sb) return this._sb;
+    if (this._sbInitPromise) return this._sbInitPromise;
+
+    const { url, key } = getInjectedSupabaseConfig();
+    if (!url || !key) return null;
+
+    this._sbInitPromise = (async () => {
+      try {
+        const mod = await import(SUPABASE_ESM_CDN);
+        if (!mod || typeof mod.createClient !== 'function') return null;
+        this._sb = mod.createClient(url, key, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          realtime: { params: { eventsPerSecond: 20 } },
+        });
+        return this._sb;
+      } catch (err) {
+        console.warn('[NetClient] Supabase JS import failed:', err && err.message ? err.message : err);
+        return null;
+      } finally {
+        this._sbInitPromise = null;
+      }
+    })();
+
+    return this._sbInitPromise;
+  }
+
+  async _sbRpc(fnName, params = {}) {
+    const sb = await this._ensureSupabaseClient();
+    if (!sb) return { ok: false, data: null, error: 'Supabase unavailable' };
+    try {
+      const { data, error } = await sb.rpc(fnName, params);
+      if (error) {
+        return { ok: false, data: null, error: error.message || 'RPC error' };
+      }
+      if (data && typeof data === 'object' && data.ok === false) {
+        return { ok: false, data, error: data.error || 'Request rejected' };
+      }
+      return { ok: true, data, error: null };
+    } catch (_) {
+      return { ok: false, data: null, error: 'Supabase request failed' };
+    }
+  }
+
+  async _activateSupabaseFallback() {
+    if (!this._hasSupabaseConfig() || this._customServerUrl) return false;
+    this._teardownWs();
+    this._staticOnlyHost = false;
+    this._useSupabase = true;
+    await this._connectSupabase();
+    return true;
+  }
+
+  async _connectSupabase() {
+    const sb = await this._ensureSupabaseClient();
+    if (!this._useSupabase) return;
+    if (!sb) {
+      this._connected = false;
+      this._emitStatus();
+      return;
+    }
+
+    if (this._lobbyChannel) {
+      if (this._connected) this._trackLobbyPresence();
+      return;
+    }
+
+    const presenceKey = (this._account && this._account.uid) || this._localClientId;
+    const channel = sb.channel('codm:lobby', {
+      config: {
+        broadcast: { self: false },
+        presence: { key: presenceKey },
+      },
+    });
+    this._lobbyChannel = channel;
+
+    channel.on('presence', { event: 'sync' }, () => {
+      if (this._lobbyChannel !== channel) return;
+      this._rebuildOnlinePresenceMap(channel.presenceState());
+    });
+
+    channel.on('broadcast', { event: 'friends_updated' }, ({ payload }) => {
+      if (!payload || !this._account) return;
+      if (payload.targetUid && payload.targetUid !== this._account.uid) return;
+      if (typeof this._handlers.onFriendsUpdated === 'function') {
+        this._handlers.onFriendsUpdated({ toast: payload.toast || null });
+      }
+    });
+
+    channel.on('broadcast', { event: 'room_invite' }, ({ payload }) => {
+      if (!payload || !this._account) return;
+      if (payload.targetUid && payload.targetUid !== this._account.uid) return;
+      if (typeof this._handlers.onRoomInvite === 'function') {
+        this._handlers.onRoomInvite({
+          fromUid: payload.fromUid || null,
+          fromName: payload.fromName || 'FRIEND',
+          room: payload.room || 'CODM-1',
+          mode: payload.mode === 'br' ? 'br' : 'mp',
+        });
+      }
+    });
+
+    channel.subscribe((status) => {
+      if (this._lobbyChannel !== channel) return;
+      if (status === 'SUBSCRIBED') {
+        this._connected = true;
+        this._trackLobbyPresence();
+        this._emitStatus();
+
+        if (this._pendingJoin) {
+          const joinMsg = this._pendingJoin;
+          this._pendingJoin = null;
+          this._joinSupabaseRoom(joinMsg);
+        }
+      } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        this._connected = false;
+        this._emitStatus();
+      }
+    });
+  }
+
+  _rebuildOnlinePresenceMap(stateObj) {
+    const nextMap = new Map();
+    if (stateObj && typeof stateObj === 'object') {
+      for (const entries of Object.values(stateObj)) {
+        if (!Array.isArray(entries)) continue;
+        for (const item of entries) {
+          if (!item || !item.uid) continue;
+          const uid = String(item.uid);
+          const prev = nextMap.get(uid);
+          const roomCode = item.roomCode ? String(item.roomCode) : null;
+          const roomMode = item.roomMode === 'br' ? 'br' : item.roomMode === 'mp' ? 'mp' : null;
+          if (!prev || (!prev.roomCode && roomCode)) {
+            nextMap.set(uid, {
+              online: true,
+              roomCode,
+              roomMode,
+              statusText: roomCode
+                ? `IN ${(roomMode || 'mp').toUpperCase()} [${roomCode}]`
+                : 'ONLINE',
+            });
+          }
+        }
+      }
+    }
+    this._onlinePresenceByUid = nextMap;
+
+    if (this._account && typeof this._handlers.onFriendsUpdated === 'function') {
+      const now = Date.now();
+      if (now - this._lastPresenceNotifyMs >= 2500) {
+        this._lastPresenceNotifyMs = now;
+        this._handlers.onFriendsUpdated({});
+      }
+    }
+  }
+
+  _trackLobbyPresence() {
+    if (!this._lobbyChannel || !this._connected) return;
+    try {
+      this._lobbyChannel.track({
+        uid: this._account ? this._account.uid : null,
+        username: this._account ? this._account.username : null,
+        roomCode: this._roomCode || null,
+        roomMode: this._roomMode || null,
+        updatedAt: Date.now(),
+      });
+    } catch (_) {
+      // ignore track errors during reconnect
+    }
+  }
+
+  _broadcastLobby(event, payload) {
+    if (!this._lobbyChannel || !this._connected) return false;
+    try {
+      this._lobbyChannel.send({ type: 'broadcast', event, payload });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  _broadcastRoom(event, payload) {
+    if (!this._roomChannel || !this._inRoom || !this._connected) return false;
+    try {
+      this._roomChannel.send({ type: 'broadcast', event, payload });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  _teardownSupabaseRoom() {
+    if (this._roomHeartbeatTimer) {
+      clearInterval(this._roomHeartbeatTimer);
+      this._roomHeartbeatTimer = null;
+    }
+    if (this._roomChannel && this._sb) {
+      const ch = this._roomChannel;
+      this._roomChannel = null;
+      try {
+        ch.untrack();
+      } catch (_) {
+        // ignore
+      }
+      try {
+        this._sb.removeChannel(ch);
+      } catch (_) {
+        // ignore
+      }
+    }
+    this._roomPeers.clear();
+    this._takenLootSet.clear();
+  }
+
+  _teardownSupabase() {
+    this._teardownSupabaseRoom();
+    if (this._lobbyChannel && this._sb) {
+      const ch = this._lobbyChannel;
+      this._lobbyChannel = null;
+      try {
+        ch.untrack();
+      } catch (_) {
+        // ignore
+      }
+      try {
+        this._sb.removeChannel(ch);
+      } catch (_) {
+        // ignore
+      }
+    }
+    this._onlinePresenceByUid.clear();
+  }
+
+  _computeRoomHostId(selfEntry) {
+    let bestId = selfEntry.id;
+    let bestTime = selfEntry.joinedAt;
+    for (const peer of this._roomPeers.values()) {
+      const t = typeof peer.joinedAt === 'number' ? peer.joinedAt : Infinity;
+      if (t < bestTime || (t === bestTime && String(peer.id) < String(bestId))) {
+        bestTime = t;
+        bestId = peer.id;
+      }
+    }
+    return bestId;
+  }
+
+  async _upsertSupabaseRoomDirectory() {
+    if (!this._inRoom || !this._roomCode || !this.isHost) return;
+    await this._sbRpc('codm_upsert_room', {
+      p_code: this._roomCode,
+      p_mode: this._roomMode || 'mp',
+      p_sub_mode: this._roomSubMode || 'tdm',
+      p_password: this._roomMeta.password || '',
+      p_host_name: this._roomMeta.name || 'HOST',
+      p_player_count: Math.max(1, this._playerCount),
+    });
+  }
+
+  async _joinSupabaseRoom(joinPayload) {
+    const sb = await this._ensureSupabaseClient();
+    if (!this._useSupabase) return;
+    if (!sb) {
+      if (typeof this._handlers.onJoinError === 'function') {
+        this._handlers.onJoinError({ error: 'SUPABASE REALTIME UNAVAILABLE' });
+      }
+      return;
+    }
+
+    // Leave any existing room cleanly first
+    if (this._roomChannel || this._inRoom) {
+      this.leaveRoom();
+    }
+    const myJoinSeq = ++this._joinSeq;
+
+    const code = sanitizeRoomCode(joinPayload.room);
+    const reqMode = joinPayload.mode === 'br' ? 'br' : 'mp';
+    const reqSubMode = String(joinPayload.subMode || 'tdm');
+    const reqPassword = String(joinPayload.password || '').trim().slice(0, 16);
+    const displayName =
+      String(joinPayload.name || (this._account && this._account.username) || 'GHOST-OP')
+        .trim()
+        .slice(0, 16) || 'GHOST-OP';
+
+    // Verify password against codm_rooms directory if room already exists
+    const verify = await this._sbRpc('codm_verify_room_password', {
+      p_code: code,
+      p_password: reqPassword,
+    });
+    if (!this._useSupabase || myJoinSeq !== this._joinSeq) return;
+    if (!verify.ok || (verify.data && verify.data.valid === false)) {
+      if (typeof this._handlers.onJoinError === 'function') {
+        this._handlers.onJoinError({
+          error: (verify.data && verify.data.error) || verify.error || 'WRONG ROOM PASSWORD',
+        });
+      }
+      return;
+    }
+
+    const roomExists = Boolean(verify.data && verify.data.exists);
+    const roomMode =
+      roomExists && (verify.data.mode === 'br' || verify.data.mode === 'mp')
+        ? verify.data.mode
+        : reqMode;
+    const roomSubMode =
+      roomMode === 'mp'
+        ? (roomExists && verify.data.subMode ? verify.data.subMode : reqSubMode)
+        : 'tdm';
+    const hasPassword = Boolean((roomExists && verify.data.hasPassword) || reqPassword);
+
+    const playerId = `p_${Math.random().toString(36).slice(2, 10)}`;
+    const joinedAt = Date.now();
+    const channel = sb.channel(`codm:room:${code}`, {
+      config: {
+        broadcast: { self: false },
+        presence: { key: playerId },
+      },
+    });
+    this._roomChannel = channel;
+    this._roomPeers = new Map();
+    this._roomScores = { teamA: 0, teamB: 0 };
+    this._takenLootSet = new Set();
+    this._roomMeta = {
+      name: displayName,
+      password: reqPassword,
+      hasPassword,
+      joinedAt,
+      charId: String(joinPayload.charId || 'ghost'),
+      weaponId: String(joinPayload.weaponId || 'ar'),
+      camoId: String(joinPayload.camoId || 'default'),
+    };
+
+    let welcomed = false;
+    let subscribed = false;
+    let initialSyncTimer = null;
+
+    const extractPeer = (key, entries) => {
+      const first = Array.isArray(entries) ? entries[0] : null;
+      if (!first || (first.id || key) === playerId) return null;
+      return {
+        id: String(first.id || key),
+        name: String(first.name || 'OPERATOR').slice(0, 16),
+        team: String(first.team || 'teamA'),
+        charId: String(first.charId || 'ghost'),
+        weaponId: String(first.weaponId || 'ar'),
+        camoId: String(first.camoId || 'default'),
+        joinedAt: typeof first.joinedAt === 'number' ? first.joinedAt : Date.now(),
+        state: null,
+      };
+    };
+
+    const finalizeRoomJoin = async () => {
+      if (this._roomChannel !== channel || welcomed) return;
+      welcomed = true;
+      if (initialSyncTimer) {
+        clearTimeout(initialSyncTimer);
+        initialSyncTimer = null;
+      }
+
+      // Inspect initial presences in the room (after initial presence sync when joining existing rooms)
+      const stateObj = channel.presenceState() || {};
+      const existingPlayers = [];
+      let teamA = 0;
+      let teamB = 0;
+
+      for (const [key, entries] of Object.entries(stateObj)) {
+        const peer = extractPeer(key, entries);
+        if (!peer) continue;
+        this._roomPeers.set(peer.id, peer);
+        existingPlayers.push(peer);
+        if (peer.team === 'teamA') teamA++;
+        else if (peer.team === 'teamB') teamB++;
+      }
+
+      let team;
+      if (roomMode === 'br') {
+        team = `br_p_${playerId}`;
+      } else if (roomSubMode === 'ffa') {
+        team = `ffa_p_${playerId}`;
+      } else {
+        team = teamA <= teamB ? 'teamA' : 'teamB';
+      }
+
+      this._inRoom = true;
+      this._connected = true;
+      this._playerId = playerId;
+      this._team = team;
+      this._roomCode = code;
+      this._roomMode = roomMode;
+      this._roomSubMode = roomSubMode;
+      this._playerCount = existingPlayers.length + 1;
+      this._hostId = this._computeRoomHostId({ id: playerId, joinedAt });
+
+      try {
+        await channel.track({
+          id: playerId,
+          name: displayName,
+          team,
+          mode: roomMode,
+          subMode: roomSubMode,
+          charId: this._roomMeta.charId,
+          weaponId: this._roomMeta.weaponId,
+          camoId: this._roomMeta.camoId,
+          joinedAt,
+        });
+      } catch (_) {
+        // ignore track error
+      }
+
+      if (this._roomChannel !== channel) return;
+
+      this._trackLobbyPresence();
+      if (this.isHost) {
+        this._upsertSupabaseRoomDirectory();
+      }
+
+      // Refresh room directory entry every 45s while host so room stays listed (<3m TTL)
+      this._roomHeartbeatTimer = setInterval(() => {
+        if (this._inRoom && this._useSupabase && this.isHost) {
+          this._upsertSupabaseRoomDirectory();
+        }
+      }, 45000);
+
+      this._emitStatus();
+
+      if (typeof this._handlers.onWelcome === 'function') {
+        this._handlers.onWelcome({
+          type: 'welcome',
+          playerId,
+          team,
+          room: code,
+          mode: roomMode,
+          subMode: roomSubMode,
+          hostId: this._hostId,
+          hasPassword,
+          seed: Math.floor(Math.random() * 1000000000),
+          scores: { ...this._roomScores },
+          takenLoot: Array.from(this._takenLootSet),
+          players: existingPlayers,
+          playerCount: this._playerCount,
+        });
+      }
+    };
+
+    channel.on('presence', { event: 'sync' }, () => {
+      if (this._roomChannel !== channel) return;
+      if (subscribed && !welcomed) {
+        finalizeRoomJoin();
+      }
+    });
+
+    channel.on('presence', { event: 'join' }, ({ key, newPresences }) => {
+      if (this._roomChannel !== channel || !welcomed) return;
+      const peer = extractPeer(key, newPresences);
+      if (!peer) return;
+      const alreadyKnown = this._roomPeers.has(peer.id);
+      this._roomPeers.set(peer.id, peer);
+      this._playerCount = this._roomPeers.size + 1;
+      this._hostId = this._computeRoomHostId({ id: playerId, joinedAt });
+      this._emitStatus();
+
+      if (!alreadyKnown && typeof this._handlers.onPlayerJoined === 'function') {
+        this._handlers.onPlayerJoined({
+          type: 'player_joined',
+          id: peer.id,
+          name: peer.name,
+          team: peer.team,
+          charId: peer.charId,
+          weaponId: peer.weaponId,
+          camoId: peer.camoId,
+          playerCount: this._playerCount,
+        });
+      }
+      if (this.isHost) {
+        this._upsertSupabaseRoomDirectory();
+      }
+    });
+
+    channel.on('presence', { event: 'leave' }, ({ key, currentPresences, leftPresences }) => {
+      if (this._roomChannel !== channel || !welcomed) return;
+      // Ignore presence_diff updates caused by re-track (e.g. switchTeam()) while peer is still present
+      const stateEntries = channel.presenceState()?.[key];
+      if (
+        (Array.isArray(currentPresences) && currentPresences.length > 0) ||
+        (Array.isArray(stateEntries) && stateEntries.length > 0)
+      ) {
+        return;
+      }
+      const first = Array.isArray(leftPresences) ? leftPresences[0] : null;
+      const leftId = String((first && first.id) || key || '');
+      if (!leftId || leftId === playerId || !this._roomPeers.has(leftId)) return;
+
+      this._roomPeers.delete(leftId);
+      this._playerCount = this._roomPeers.size + 1;
+      this._hostId = this._computeRoomHostId({ id: playerId, joinedAt });
+      this._emitStatus();
+
+      if (typeof this._handlers.onPlayerLeft === 'function') {
+        this._handlers.onPlayerLeft({
+          type: 'player_left',
+          id: leftId,
+          hostId: this._hostId,
+          playerCount: this._playerCount,
+        });
+      }
+      if (this.isHost) {
+        this._upsertSupabaseRoomDirectory();
+      }
+    });
+
+    // --- Broadcast Event Listeners ---
+
+    channel.on('broadcast', { event: 'state' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload || !payload.id || payload.id === this._playerId) {
+        return;
+      }
+      if (typeof this._handlers.onPlayerState === 'function') {
+        this._handlers.onPlayerState({ ...payload, type: 'player_state' });
+      }
+    });
+
+    channel.on('broadcast', { event: 'shoot' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload || !payload.id || payload.id === this._playerId) {
+        return;
+      }
+      if (typeof this._handlers.onPlayerShoot === 'function') {
+        this._handlers.onPlayerShoot({ ...payload, type: 'player_shoot' });
+      }
+    });
+
+    channel.on('broadcast', { event: 'damage' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload) return;
+      if (payload.targetId !== this._playerId) return;
+      if (payload.fromId === this._playerId) return;
+      if (this._roomMode === 'mp' && this._roomSubMode !== 'ffa' && payload.fromTeam === this._team) {
+        return;
+      }
+      const rawAmt = Number(payload.amount);
+      if (!Number.isFinite(rawAmt) || rawAmt <= 0) return;
+      const capped = Math.min(getClientWeaponDamageCap(payload.weaponName), Math.max(1, Math.round(rawAmt)));
+      if (typeof this._handlers.onIncomingDamage === 'function') {
+        this._handlers.onIncomingDamage({
+          type: 'incoming_damage',
+          fromId: payload.fromId || null,
+          fromName: payload.fromName || 'ENEMY',
+          fromTeam: payload.fromTeam || null,
+          amount: capped,
+          isHeadshot: Boolean(payload.isHeadshot),
+          weaponName: String(payload.weaponName || ''),
+          fromPos: payload.fromPos || null,
+        });
+      }
+    });
+
+    channel.on('broadcast', { event: 'killed' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload) return;
+      this._applyLocalKillScore(payload);
+      if (typeof this._handlers.onPlayerKilled === 'function') {
+        this._handlers.onPlayerKilled({
+          ...payload,
+          type: 'player_killed',
+          scores: { ...this._roomScores },
+        });
+      }
+    });
+
+    channel.on('broadcast', { event: 'loot_taken' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload || !payload.lootId) return;
+      this._takenLootSet.add(String(payload.lootId));
+      if (typeof this._handlers.onLootTaken === 'function') {
+        this._handlers.onLootTaken({
+          type: 'loot_taken',
+          id: payload.id || null,
+          lootId: String(payload.lootId),
+        });
+      }
+    });
+
+    channel.on('broadcast', { event: 'throw_fx' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload) return;
+      if (typeof this._handlers.onThrowFx === 'function') {
+        this._handlers.onThrowFx({ ...payload, type: 'throw_fx' });
+      }
+    });
+
+    channel.on('broadcast', { event: 'switch_team' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload || !payload.id || !payload.team) return;
+      const peer = this._roomPeers.get(payload.id);
+      if (peer) peer.team = payload.team;
+      if (typeof this._handlers.onTeamSwitched === 'function') {
+        this._handlers.onTeamSwitched({ id: payload.id, team: payload.team });
+      }
+    });
+
+    channel.on('broadcast', { event: 'quick_chat' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload) return;
+      if (typeof this._handlers.onQuickChat === 'function') {
+        this._handlers.onQuickChat({
+          id: payload.id || null,
+          name: payload.name || 'OPERATOR',
+          team: payload.team || null,
+          text: String(payload.text || '').slice(0, 48),
+        });
+      }
+    });
+
+    channel.on('broadcast', { event: 'kick_player' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload) return;
+      if (payload.targetId !== this._playerId) return;
+      if (!payload.fromId || !this._hostId || payload.fromId !== this._hostId) return;
+      this.leaveRoom();
+      if (typeof this._handlers.onKicked === 'function') {
+        this._handlers.onKicked({ reason: payload.reason || 'Removed by room host' });
+      }
+    });
+
+    channel.on('broadcast', { event: 'revive_player' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload) return;
+      if (typeof this._handlers.onPlayerRevived === 'function') {
+        this._handlers.onPlayerRevived({
+          type: 'player_revived',
+          targetId: payload.targetId || null,
+          byId: payload.byId || null,
+          byName: payload.byName || 'ALLY',
+        });
+      }
+    });
+
+    channel.subscribe((status) => {
+      if (this._roomChannel !== channel) return;
+      if (status === 'SUBSCRIBED' && !subscribed) {
+        subscribed = true;
+        const alreadySynced = Object.keys(channel.presenceState() || {}).length > 0;
+        if (!roomExists || alreadySynced) {
+          finalizeRoomJoin();
+        } else {
+          // Wait briefly for initial presence_state sync so team balancing & host election see existing peers
+          initialSyncTimer = setTimeout(() => {
+            finalizeRoomJoin();
+          }, 220);
+        }
+      } else if (
+        !welcomed &&
+        (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED')
+      ) {
+        if (initialSyncTimer) {
+          clearTimeout(initialSyncTimer);
+          initialSyncTimer = null;
+        }
+        this._teardownSupabaseRoom();
+        if (typeof this._handlers.onJoinError === 'function') {
+          this._handlers.onJoinError({ error: 'COULD NOT CONNECT TO ROOM' });
+        }
+      }
+    });
+  }
+
+  _applyLocalKillScore(payload) {
+    if (this._roomMode !== 'mp' || this._roomSubMode === 'ffa') return;
+    if (payload.killerId && payload.killerId === payload.victimId) return;
+    if (payload.killerTeam === 'teamA' && payload.victimTeam !== 'teamA') {
+      this._roomScores.teamA += 1;
+    } else if (payload.killerTeam === 'teamB' && payload.victimTeam !== 'teamB') {
+      this._roomScores.teamB += 1;
+    }
+  }
+
+  // --- Node.js REST API Helper ---
 
   async _apiRequest(endpointPath, { method = 'GET', body = null, auth = false } = {}) {
     if (typeof fetch !== 'function') {
@@ -298,33 +1053,44 @@ export class NetClient {
   }
 
   /**
-   * Fetches LAN URLs & room list from /api/server-info without ever throwing.
+   * Fetches server info / LAN URLs (Node mode) or returns active Supabase status (Supabase mode).
    */
   async fetchServerInfo() {
+    if (this._useSupabase) {
+      const roomsRes = await this.fetchRooms();
+      this._emitStatus();
+      return {
+        port: null,
+        lanUrls: [],
+        rooms: roomsRes.rooms || [],
+        backend: 'supabase',
+      };
+    }
+
     const res = await this._apiRequest('/api/server-info');
     if (res.status === 404) {
-      // Static-only host (e.g., Vercel without CODM_SERVER_URL configured yet): stay cleanly offline
+      // If Supabase credentials are configured, upgrade seamlessly from static host -> Supabase!
+      if (this._hasSupabaseConfig() && !this._customServerUrl) {
+        await this._activateSupabaseFallback();
+        return { lanUrls: [], port: null, rooms: [], backend: 'supabase' };
+      }
+
+      // Static-only host without backend: stop WS reconnect retries cleanly
       this._staticOnlyHost = true;
-      if (this._reconnectTimer) {
-        clearTimeout(this._reconnectTimer);
-        this._reconnectTimer = null;
-      }
-      if (this._ws) {
-        const oldWs = this._ws;
-        this._ws = null;
-        try {
-          oldWs.close();
-        } catch (_) {
-          // ignore
-        }
-      }
+      this._teardownWs();
       this._connected = false;
       this._emitStatus();
       return { lanUrls: [], port: null, rooms: [] };
     }
+
     if (!res.ok || !res.data) {
+      if (res.status === 0 && this._hasSupabaseConfig() && !this._customServerUrl) {
+        await this._activateSupabaseFallback();
+        return { lanUrls: [], port: null, rooms: [], backend: 'supabase' };
+      }
       return { lanUrls: [], port: null, rooms: [] };
     }
+
     this._staticOnlyHost = false;
     const lanUrls = Array.isArray(res.data.lanUrls) ? res.data.lanUrls : [];
     this._lanUrl = lanUrls[0] || '';
@@ -336,9 +1102,29 @@ export class NetClient {
     };
   }
 
-  // --- Persistent Account & Friends API ---
+  // --- Persistent Account, Missions, Leaderboard & Friends API (Dual-Backend) ---
 
   async register(username, password, guestProfile = null) {
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_register', {
+        p_username: username,
+        p_password: password,
+        p_guest_profile: guestProfile || {},
+      });
+      if (!res.ok || !res.data || !res.data.token || !res.data.account) {
+        return { ok: false, account: null, recoveryCode: null, error: res.error || 'Registration failed' };
+      }
+      this._writeStoredToken(res.data.token);
+      this._account = res.data.account;
+      this._trackLobbyPresence();
+      return {
+        ok: true,
+        account: this._account,
+        recoveryCode: res.data.recoveryCode || null,
+        error: null,
+      };
+    }
+
     const res = await this._apiRequest('/api/auth/register', {
       method: 'POST',
       body: { username, password, guestProfile },
@@ -358,6 +1144,22 @@ export class NetClient {
   }
 
   async recoverPassword(username, recoveryCode, newPassword) {
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_recover', {
+        p_username: username,
+        p_recovery_code: recoveryCode,
+        p_new_password: newPassword,
+      });
+      if (!res.ok) {
+        return { ok: false, message: '', error: res.error || 'Password recovery failed' };
+      }
+      return {
+        ok: true,
+        message: (res.data && res.data.message) || 'Password reset! Sign in now.',
+        error: null,
+      };
+    }
+
     const res = await this._apiRequest('/api/auth/recover', {
       method: 'POST',
       body: { username, recoveryCode, newPassword },
@@ -373,6 +1175,20 @@ export class NetClient {
   }
 
   async login(username, password) {
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_login', {
+        p_username: username,
+        p_password: password,
+      });
+      if (!res.ok || !res.data || !res.data.token || !res.data.account) {
+        return { ok: false, account: null, error: res.error || 'Login failed' };
+      }
+      this._writeStoredToken(res.data.token);
+      this._account = res.data.account;
+      this._trackLobbyPresence();
+      return { ok: true, account: this._account, error: null };
+    }
+
     const res = await this._apiRequest('/api/auth/login', {
       method: 'POST',
       body: { username, password },
@@ -391,6 +1207,21 @@ export class NetClient {
       this._account = null;
       return { ok: false, account: null };
     }
+
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_me', { p_token: this._token });
+      if (!res.ok || !res.data || !res.data.account) {
+        if (res.data && res.data.ok === false) {
+          this._writeStoredToken(null);
+        }
+        this._account = null;
+        return { ok: false, account: null };
+      }
+      this._account = res.data.account;
+      this._trackLobbyPresence();
+      return { ok: true, account: this._account };
+    }
+
     const res = await this._apiRequest('/api/auth/me', { auth: true });
     if (!res.ok || !res.data || !res.data.account) {
       if (res.status === 401) {
@@ -405,6 +1236,16 @@ export class NetClient {
   }
 
   async logout() {
+    if (this._useSupabase) {
+      if (this._token) {
+        await this._sbRpc('codm_logout', { p_token: this._token });
+      }
+      this._writeStoredToken(null);
+      this._account = null;
+      this._trackLobbyPresence();
+      return { ok: true };
+    }
+
     if (this._token) {
       await this._apiRequest('/api/auth/logout', { method: 'POST', auth: true });
     }
@@ -418,6 +1259,20 @@ export class NetClient {
     if (!this._token) {
       return { ok: false, account: null };
     }
+
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_sync_profile', {
+        p_token: this._token,
+        p_profile: profile || {},
+        p_mission_deltas: missionDeltas || {},
+      });
+      if (!res.ok || !res.data || !res.data.account) {
+        return { ok: false, account: this._account };
+      }
+      this._account = res.data.account;
+      return { ok: true, account: this._account };
+    }
+
     const payload = missionDeltas ? { profile, missionDeltas } : { profile };
     const res = await this._apiRequest('/api/profile/sync', {
       method: 'POST',
@@ -432,6 +1287,17 @@ export class NetClient {
   }
 
   async fetchLeaderboard() {
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_get_leaderboard', {});
+      if (!res.ok || !res.data) {
+        return { ok: false, leaderboard: [] };
+      }
+      return {
+        ok: true,
+        leaderboard: Array.isArray(res.data.leaderboard) ? res.data.leaderboard : [],
+      };
+    }
+
     const res = await this._apiRequest('/api/leaderboard');
     if (!res.ok || !res.data) {
       return { ok: false, leaderboard: [] };
@@ -446,6 +1312,19 @@ export class NetClient {
     if (!this._token) {
       return { ok: false, account: null, error: 'Sign in required' };
     }
+
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_claim_mission', {
+        p_token: this._token,
+        p_mission_id: missionId,
+      });
+      if (!res.ok || !res.data || !res.data.account) {
+        return { ok: false, account: this._account, error: res.error || 'Could not claim mission' };
+      }
+      this._account = res.data.account;
+      return { ok: true, account: this._account, error: null };
+    }
+
     const res = await this._apiRequest('/api/missions/claim', {
       method: 'POST',
       body: { missionId },
@@ -462,6 +1341,37 @@ export class NetClient {
     if (!this._token) {
       return { ok: false, friends: [], incoming: [], outgoing: [] };
     }
+
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_get_friends', { p_token: this._token });
+      if (!res.ok || !res.data) {
+        return { ok: false, friends: [], incoming: [], outgoing: [] };
+      }
+      const rawFriends = Array.isArray(res.data.friends) ? res.data.friends : [];
+      const friends = rawFriends.map((f) => {
+        const pres = this._onlinePresenceByUid.get(String(f.uid));
+        return {
+          ...f,
+          online: Boolean(pres && pres.online),
+          statusText: pres ? pres.statusText : 'OFFLINE',
+          roomCode: pres ? pres.roomCode : null,
+          roomMode: pres ? pres.roomMode : null,
+        };
+      });
+      friends.sort((a, b) => {
+        const scoreA = a.roomCode ? 2 : a.online ? 1 : 0;
+        const scoreB = b.roomCode ? 2 : b.online ? 1 : 0;
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        return String(a.username || '').localeCompare(String(b.username || ''));
+      });
+      return {
+        ok: true,
+        friends,
+        incoming: Array.isArray(res.data.incoming) ? res.data.incoming : [],
+        outgoing: Array.isArray(res.data.outgoing) ? res.data.outgoing : [],
+      };
+    }
+
     const res = await this._apiRequest('/api/friends', { auth: true });
     if (!res.ok || !res.data) {
       return { ok: false, friends: [], incoming: [], outgoing: [] };
@@ -478,6 +1388,34 @@ export class NetClient {
     if (!this._token) {
       return { ok: false, message: '', error: 'Sign in required' };
     }
+
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_friend_request', {
+        p_token: this._token,
+        p_query: query,
+      });
+      if (!res.ok) {
+        return { ok: false, message: '', error: res.error || 'Could not send request' };
+      }
+      if (res.data && res.data.targetUid) {
+        const senderName = (this._account && this._account.username) || 'OPERATOR';
+        const isAutoAccepted = Boolean(
+          res.data.autoAccepted || /^Now friends with/i.test(String(res.data.message || '')),
+        );
+        this._broadcastLobby('friends_updated', {
+          targetUid: String(res.data.targetUid),
+          toast: isAutoAccepted
+            ? `${senderName} ACCEPTED YOUR FRIEND REQUEST!`
+            : `FRIEND REQUEST FROM ${senderName}`,
+        });
+      }
+      return {
+        ok: true,
+        message: (res.data && res.data.message) || 'Friend request sent',
+        error: null,
+      };
+    }
+
     const res = await this._apiRequest('/api/friends/request', {
       method: 'POST',
       body: { query },
@@ -497,6 +1435,23 @@ export class NetClient {
     if (!this._token) {
       return { ok: false, error: 'Sign in required' };
     }
+
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_friend_respond', {
+        p_token: this._token,
+        p_from_uid: String(fromUid),
+        p_accept: Boolean(accept),
+      });
+      if (res.ok) {
+        const myName = (this._account && this._account.username) || 'OPERATOR';
+        this._broadcastLobby('friends_updated', {
+          targetUid: String(fromUid),
+          toast: accept ? `${myName} ACCEPTED YOUR FRIEND REQUEST!` : null,
+        });
+      }
+      return { ok: res.ok, error: res.error };
+    }
+
     const res = await this._apiRequest('/api/friends/respond', {
       method: 'POST',
       body: { fromUid, accept: Boolean(accept) },
@@ -509,6 +1464,18 @@ export class NetClient {
     if (!this._token) {
       return { ok: false, error: 'Sign in required' };
     }
+
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_friend_remove', {
+        p_token: this._token,
+        p_friend_uid: String(friendUid),
+      });
+      if (res.ok) {
+        this._broadcastLobby('friends_updated', { targetUid: String(friendUid) });
+      }
+      return { ok: res.ok, error: res.error };
+    }
+
     const res = await this._apiRequest('/api/friends/remove', {
       method: 'POST',
       body: { friendUid },
@@ -518,6 +1485,17 @@ export class NetClient {
   }
 
   async fetchRooms() {
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_list_rooms', {});
+      if (!res.ok || !res.data) {
+        return { ok: false, rooms: [] };
+      }
+      return {
+        ok: true,
+        rooms: Array.isArray(res.data.rooms) ? res.data.rooms : [],
+      };
+    }
+
     const res = await this._apiRequest('/api/rooms');
     if (!res.ok || !res.data) {
       return { ok: false, rooms: [] };
@@ -530,23 +1508,70 @@ export class NetClient {
 
   inviteFriend(targetUid, room, mode) {
     if (!targetUid) return false;
+    const roomCode = room || this._roomCode || 'CODM-1';
+    const roomMode = mode || this._roomMode || 'mp';
+
+    if (this._useSupabase) {
+      if (!this._account || !this._connected) return false;
+      const isOnline = this._onlinePresenceByUid.has(String(targetUid));
+      this._broadcastLobby('room_invite', {
+        targetUid: String(targetUid),
+        fromUid: this._account.uid,
+        fromName: this._account.username,
+        room: roomCode,
+        mode: roomMode,
+      });
+      if (typeof this._handlers.onInviteSent === 'function') {
+        this._handlers.onInviteSent({
+          ok: isOnline,
+          message: isOnline ? 'INVITE SENT!' : 'FRIEND APPEARS OFFLINE (INVITE SENT)',
+        });
+      }
+      return true;
+    }
+
     return this._send({
       type: 'invite_friend',
       targetUid: String(targetUid),
-      room: room || this._roomCode || 'CODM-1',
-      mode: mode || this._roomMode || 'mp',
+      room: roomCode,
+      mode: roomMode,
     });
   }
 
   _authenticateWs() {
+    if (this._useSupabase) {
+      this._trackLobbyPresence();
+      return;
+    }
     if (this._token && this._ws && this._ws.readyState === WebSocket.OPEN) {
       this._send({ type: 'auth', token: this._token });
     }
   }
 
-  // --- WebSocket Connection & Relay ---
+  // --- Connection Lifecycle (Dual-Backend) ---
+
+  _teardownWs() {
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    if (this._ws) {
+      const oldWs = this._ws;
+      this._ws = null;
+      try {
+        oldWs.close();
+      } catch (_) {
+        // ignore
+      }
+    }
+  }
 
   connect() {
+    if (this._useSupabase) {
+      this._connectSupabase();
+      return;
+    }
+
     if (typeof WebSocket === 'undefined' || this._staticOnlyHost) {
       return;
     }
@@ -633,7 +1658,9 @@ export class NetClient {
   }
 
   _scheduleReconnect() {
-    if (this._reconnectTimer || this._intentionallyClosed || this._staticOnlyHost) return;
+    if (this._useSupabase || this._reconnectTimer || this._intentionallyClosed || this._staticOnlyHost) {
+      return;
+    }
     const delay = this._reconnectDelay;
     this._reconnectDelay = Math.min(8000, Math.round(this._reconnectDelay * 1.5));
     this._reconnectTimer = setTimeout(() => {
@@ -801,7 +1828,7 @@ export class NetClient {
     }
   }
 
-  // --- Room Actions & Outbound Relay ---
+  // --- Room Actions & Outbound Relay (Dual-Backend) ---
 
   joinRoom({
     room = 'CODM-1',
@@ -815,7 +1842,7 @@ export class NetClient {
   } = {}) {
     const joinPayload = {
       type: 'join',
-      room: String(room || 'CODM-1').trim().toUpperCase() || 'CODM-1',
+      room: sanitizeRoomCode(room),
       name: String(name || 'GHOST-OP').trim().slice(0, 16) || 'GHOST-OP',
       mode: mode === 'br' ? 'br' : 'mp',
       subMode: String(subMode || 'tdm'),
@@ -824,6 +1851,17 @@ export class NetClient {
       weaponId: String(weaponId || 'ar'),
       camoId: String(camoId || 'default'),
     };
+
+    if (this._useSupabase) {
+      if (this._connected) {
+        this._pendingJoin = null;
+        this._joinSupabaseRoom(joinPayload);
+      } else {
+        this._pendingJoin = joinPayload;
+        this._connectSupabase();
+      }
+      return;
+    }
 
     if (this._ws && this._ws.readyState === WebSocket.OPEN) {
       this._pendingJoin = null;
@@ -836,6 +1874,38 @@ export class NetClient {
 
   leaveRoom() {
     this._pendingJoin = null;
+    this._joinSeq += 1;
+    if (this._useSupabase) {
+      const wasLastPlayer = Boolean(this._inRoom && this._roomCode && this._roomPeers.size === 0);
+      const prevCode = this._roomCode;
+      const prevMode = this._roomMode || 'mp';
+      const prevSubMode = this._roomSubMode || 'tdm';
+      const prevHostName = this._roomMeta.name || 'HOST';
+
+      this._teardownSupabaseRoom();
+      this._inRoom = false;
+      this._roomCode = null;
+      this._roomMode = null;
+      this._roomSubMode = 'tdm';
+      this._hostId = null;
+      this._team = null;
+      this._playerCount = 0;
+      this._trackLobbyPresence();
+      this._emitStatus();
+
+      if (wasLastPlayer && prevCode) {
+        this._sbRpc('codm_upsert_room', {
+          p_code: prevCode,
+          p_mode: prevMode,
+          p_sub_mode: prevSubMode,
+          p_password: '',
+          p_host_name: prevHostName,
+          p_player_count: 0,
+        });
+      }
+      return;
+    }
+
     if (this._inRoom) {
       this._send({ type: 'leave' });
     }
@@ -851,16 +1921,64 @@ export class NetClient {
 
   kickPlayer(targetId) {
     if (!this._inRoom || !this._connected || !targetId) return false;
+    if (this._useSupabase) {
+      if (!this.isHost) return false;
+      return this._broadcastRoom('kick_player', {
+        fromId: this._playerId,
+        targetId: String(targetId),
+        reason: 'Removed by room host',
+      });
+    }
     return this._send({ type: 'kick_player', targetId: String(targetId) });
   }
 
   sendRevivePlayer(targetId) {
     if (!this._inRoom || !this._connected || !targetId) return false;
+    if (this._useSupabase) {
+      const payload = {
+        targetId: String(targetId),
+        byId: this._playerId,
+        byName: this._roomMeta.name || (this._account && this._account.username) || 'ALLY',
+      };
+      this._broadcastRoom('revive_player', payload);
+      if (typeof this._handlers.onPlayerRevived === 'function') {
+        this._handlers.onPlayerRevived({ ...payload, type: 'player_revived' });
+      }
+      return true;
+    }
     return this._send({ type: 'revive_player', targetId: String(targetId) });
   }
 
   switchTeam() {
     if (!this._inRoom || !this._connected) return false;
+    if (this._useSupabase) {
+      if (this._roomMode !== 'mp' || this._roomSubMode === 'ffa') return false;
+      const nextTeam = this._team === 'teamA' ? 'teamB' : 'teamA';
+      this._team = nextTeam;
+      if (this._roomChannel) {
+        try {
+          this._roomChannel.track({
+            id: this._playerId,
+            name: this._roomMeta.name,
+            team: nextTeam,
+            mode: this._roomMode,
+            subMode: this._roomSubMode,
+            charId: this._roomMeta.charId,
+            weaponId: this._roomMeta.weaponId,
+            camoId: this._roomMeta.camoId,
+            joinedAt: this._roomMeta.joinedAt,
+          });
+        } catch (_) {
+          // ignore
+        }
+      }
+      this._broadcastRoom('switch_team', { id: this._playerId, team: nextTeam });
+      this._emitStatus();
+      if (typeof this._handlers.onTeamSwitched === 'function') {
+        this._handlers.onTeamSwitched({ id: this._playerId, team: nextTeam });
+      }
+      return true;
+    }
     return this._send({ type: 'switch_team' });
   }
 
@@ -868,27 +1986,78 @@ export class NetClient {
     if (!this._inRoom || !this._connected) return false;
     const cleaned = String(text || '').trim().slice(0, 48);
     if (!cleaned) return false;
+
+    if (this._useSupabase) {
+      const payload = {
+        id: this._playerId,
+        name: this._roomMeta.name || (this._account && this._account.username) || 'OPERATOR',
+        team: this._team,
+        text: cleaned,
+      };
+      this._broadcastRoom('quick_chat', payload);
+      if (typeof this._handlers.onQuickChat === 'function') {
+        this._handlers.onQuickChat(payload);
+      }
+      return true;
+    }
     return this._send({ type: 'quick_chat', text: cleaned });
   }
 
   /**
-   * Sends local player state, throttled to max 20 Hz (50ms) while in a room.
+   * Sends local player state (throttled to ~14Hz in Supabase mode, 20Hz in Node WS mode).
    */
   sendState(state) {
     if (!this._inRoom || !this._connected || !state) return;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (now - this._lastStateSentMs < 50) return;
+    const minInterval = this._useSupabase ? 70 : 50;
+    if (now - this._lastStateSentMs < minInterval) return;
     this._lastStateSentMs = now;
+
+    if (this._useSupabase) {
+      if (typeof state.charId === 'string') this._roomMeta.charId = state.charId;
+      if (typeof state.weaponId === 'string') this._roomMeta.weaponId = state.weaponId;
+      if (typeof state.camoId === 'string') this._roomMeta.camoId = state.camoId;
+      this._broadcastRoom('state', {
+        ...state,
+        id: this._playerId,
+        name: this._roomMeta.name,
+        team: this._team,
+      });
+      return;
+    }
     this._send({ ...state, type: 'state' });
   }
 
   sendShoot({ from, to, color = 0xffe066, weaponId = 'ar' } = {}) {
     if (!this._inRoom || !this._connected) return;
+    if (this._useSupabase) {
+      this._broadcastRoom('shoot', {
+        id: this._playerId,
+        from,
+        to,
+        color,
+        weaponId,
+      });
+      return;
+    }
     this._send({ type: 'shoot', from, to, color, weaponId });
   }
 
   sendDamage({ targetId, amount, isHeadshot = false, weaponName = '', fromPos = null } = {}) {
     if (!this._inRoom || !this._connected || !targetId) return;
+    if (this._useSupabase) {
+      this._broadcastRoom('damage', {
+        targetId,
+        fromId: this._playerId,
+        fromName: this._roomMeta.name || (this._account && this._account.username) || 'ENEMY',
+        fromTeam: this._team,
+        amount,
+        isHeadshot: Boolean(isHeadshot),
+        weaponName,
+        fromPos,
+      });
+      return;
+    }
     this._send({
       type: 'damage',
       targetId,
@@ -911,6 +2080,31 @@ export class NetClient {
     lootPayload = null,
   } = {}) {
     if (!this._inRoom || !this._connected) return;
+    if (this._useSupabase) {
+      const payload = {
+        killerId,
+        killerName,
+        killerTeam,
+        victimId: this._playerId,
+        victimName: victimName || this._roomMeta.name || 'OPERATOR',
+        victimTeam: victimTeam || this._team,
+        weaponName,
+        isHeadshot: Boolean(isHeadshot),
+        pos,
+        lootPayload,
+      };
+      this._applyLocalKillScore(payload);
+      this._broadcastRoom('killed', payload);
+      if (typeof this._handlers.onPlayerKilled === 'function') {
+        this._handlers.onPlayerKilled({
+          ...payload,
+          type: 'player_killed',
+          scores: { ...this._roomScores },
+        });
+      }
+      return;
+    }
+
     this._send({
       type: 'killed',
       killerId,
@@ -927,11 +2121,29 @@ export class NetClient {
 
   sendLootTaken(lootId) {
     if (!this._inRoom || !this._connected || !lootId) return;
+    if (this._useSupabase) {
+      const idStr = String(lootId);
+      this._takenLootSet.add(idStr);
+      this._broadcastRoom('loot_taken', { id: this._playerId, lootId: idStr });
+      return;
+    }
     this._send({ type: 'loot_taken', lootId: String(lootId) });
   }
 
   sendThrowFx({ kind = 'frag', origin = null, dir = null, targetPos = null } = {}) {
     if (!this._inRoom || !this._connected) return;
+    if (this._useSupabase) {
+      this._broadcastRoom('throw_fx', {
+        id: this._playerId,
+        name: this._roomMeta.name || (this._account && this._account.username) || 'OPERATOR',
+        team: this._team,
+        kind,
+        origin,
+        dir,
+        targetPos,
+      });
+      return;
+    }
     this._send({ type: 'throw_fx', kind, origin, dir, targetPos });
   }
 }

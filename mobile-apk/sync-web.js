@@ -56,15 +56,32 @@ function copyDirRecursive(srcDir, dstDir) {
   return count;
 }
 
-function injectServerUrl(indexHtmlPath, rawUrl) {
-  const cleaned = String(rawUrl || '').trim().replace(/\/+$/, '');
-  if (!cleaned) return false;
+function injectRuntimeConfig(indexHtmlPath, { serverUrl, supabaseUrl, supabaseKey }) {
+  const lines = [];
+  const cleanServer = String(serverUrl || '').trim().replace(/\/+$/, '');
+  const cleanSbKey = String(supabaseKey || '').trim();
+  const cleanSbUrl = String(supabaseUrl || '').trim().replace(/\/+$/, '') ||
+    (cleanSbKey ? 'https://wkerrjjlgzndzsnkqnus.supabase.co' : '');
+
+  if (cleanServer) {
+    const safe = JSON.stringify(cleanServer).replace(/</g, '\\u003c');
+    lines.push(`  <script>window.CODM_DEFAULT_SERVER_URL = ${safe};</script>`);
+  }
+  if (cleanSbUrl && cleanSbKey) {
+    const safeUrl = JSON.stringify(cleanSbUrl).replace(/</g, '\\u003c');
+    const safeKey = JSON.stringify(cleanSbKey).replace(/</g, '\\u003c');
+    lines.push(`  <script>window.CODM_SUPABASE_URL = ${safeUrl}; window.CODM_SUPABASE_KEY = ${safeKey};</script>`);
+  }
+
+  if (lines.length === 0) return false;
 
   let html = fs.readFileSync(indexHtmlPath, 'utf8');
-  const safeJsonUrl = JSON.stringify(cleaned).replace(/</g, '\\u003c');
-  const injection = `  <script>window.CODM_DEFAULT_SERVER_URL = ${safeJsonUrl};</script>\n`;
+  const injection = `${lines.join('\n')}\n`;
+  const mainTag = '<script type="module" src="./src/main.js"></script>';
 
-  if (html.includes('</head>')) {
+  if (html.includes(mainTag)) {
+    html = html.replace(mainTag, `${injection}  ${mainTag}`);
+  } else if (html.includes('</head>')) {
     html = html.replace('</head>', `${injection}</head>`);
   } else {
     html = `${injection}${html}`;
@@ -104,11 +121,38 @@ function main() {
     );
   }
 
-  const envServerUrl = process.env.CODM_SERVER_URL || '';
+  const envServerUrl =
+    process.env.CODM_SERVER_URL ||
+    process.env.NEXT_PUBLIC_CODM_SERVER_URL ||
+    process.env.VITE_CODM_SERVER_URL ||
+    '';
+
+  // Read ONLY publishable/anon Supabase keys (NEVER read SUPABASE_SERVICE_ROLE_KEY!)
+  const envSupabaseKey =
+    process.env.CODM_SUPABASE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    '';
+
+  const envSupabaseUrl =
+    process.env.CODM_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    '';
+
   const outIndex = path.join(WWW_OUT_DIR, 'index.html');
-  if (envServerUrl && fs.existsSync(outIndex)) {
-    if (injectServerUrl(outIndex, envServerUrl)) {
-      console.log(`[sync-web] Injected CODM_DEFAULT_SERVER_URL = ${envServerUrl}`);
+  if (fs.existsSync(outIndex)) {
+    if (injectRuntimeConfig(outIndex, {
+      serverUrl: envServerUrl,
+      supabaseUrl: envSupabaseUrl,
+      supabaseKey: envSupabaseKey,
+    })) {
+      if (envServerUrl) console.log(`[sync-web] Injected CODM_DEFAULT_SERVER_URL = ${envServerUrl}`);
+      if (envSupabaseKey) console.log(`[sync-web] Injected CODM_SUPABASE_URL + publishable key`);
     }
   }
 
