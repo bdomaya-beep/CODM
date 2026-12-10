@@ -187,7 +187,10 @@ as $$
       'primaryId', coalesce(nullif(acc.profile->>'primaryId', ''), 'ar'),
       'secondaryId', coalesce(nullif(acc.profile->>'secondaryId', ''), 'pistol'),
       'camoId', coalesce(nullif(acc.profile->>'camoId', ''), 'default'),
-      'opticId', coalesce(nullif(acc.profile->>'opticId', ''), 'reddot')
+      'opticId', coalesce(nullif(acc.profile->>'opticId', ''), 'reddot'),
+      'weaponXp', coalesce(acc.profile->'weaponXp', '{}'::jsonb),
+      'gunsmith', coalesce(acc.profile->'gunsmith', '{}'::jsonb),
+      'matchHistory', coalesce(acc.profile->'matchHistory', '[]'::jsonb)
     ),
     'missions', public.codm_normalize_missions(acc.missions)
   );
@@ -519,7 +522,10 @@ begin
     'primaryId', left(coalesce(nullif(v_in->>'primaryId', ''), v_acc.profile->>'primaryId', 'ar'), 24),
     'secondaryId', left(coalesce(nullif(v_in->>'secondaryId', ''), v_acc.profile->>'secondaryId', 'pistol'), 24),
     'camoId', left(coalesce(nullif(v_in->>'camoId', ''), v_acc.profile->>'camoId', 'default'), 24),
-    'opticId', left(coalesce(nullif(v_in->>'opticId', ''), v_acc.profile->>'opticId', 'reddot'), 24)
+    'opticId', left(coalesce(nullif(v_in->>'opticId', ''), v_acc.profile->>'opticId', 'reddot'), 24),
+    'weaponXp', case when jsonb_typeof(v_in->'weaponXp') = 'object' then v_in->'weaponXp' else coalesce(v_acc.profile->'weaponXp', '{}'::jsonb) end,
+    'gunsmith', case when jsonb_typeof(v_in->'gunsmith') = 'object' then v_in->'gunsmith' else coalesce(v_acc.profile->'gunsmith', '{}'::jsonb) end,
+    'matchHistory', case when jsonb_typeof(v_in->'matchHistory') = 'array' then v_in->'matchHistory' else coalesce(v_acc.profile->'matchHistory', '[]'::jsonb) end
   );
 
   v_missions := public.codm_normalize_missions(v_acc.missions);

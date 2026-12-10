@@ -123,6 +123,21 @@
         <span id="hardpoint-timer" class="hardpoint-timer">00:35</span>
       </div>
 
+      <!-- MP Search & Destroy Bomb Objective Bar -->
+      <div id="snd-hud" class="snd-hud hidden">
+        <div class="snd-top-row">
+          <span id="snd-round-badge" class="snd-round-badge">R1/7</span>
+          <span id="snd-role-badge" class="snd-role-badge atk">ATTACKERS</span>
+          <span id="snd-status-text" class="snd-status-text">PLANT AT SITE A / B &bull; 01:30</span>
+        </div>
+        <div id="snd-action-wrap" class="snd-action-wrap hidden">
+          <span id="snd-action-label" class="snd-action-label">HOLD [F] TO PLANT BOMB</span>
+          <div class="snd-action-track">
+            <div id="snd-action-fill" class="snd-action-fill" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
       <!-- BR Mode: Rotating Tactical Compass & POI Discovery Badge -->
       <div id="br-compass-wrap" class="br-compass-wrap hidden">
         <div class="compass-frame">
@@ -172,11 +187,12 @@
         <canvas id="minimap-canvas" width="144" height="116"></canvas>
       </div>
 
-      <!-- BR Alive, Kills & Zone Timer Strip -->
+      <!-- BR Alive, Kills, Cash & Zone Timer Strip -->
       <div id="br-status-bar" class="br-status-bar hidden">
         <div class="br-stat-row">
           <span class="br-pill br-pill-alive">ALIVE <strong id="br-alive-val">16</strong></span>
           <span class="br-pill br-pill-kills">KILLS <strong id="br-kills-val">0</strong></span>
+          <span class="br-pill br-pill-cash">$<strong id="br-cash-pill">400</strong></span>
         </div>
         <div id="br-zone-phase" class="br-zone-phase">SAFE ZONE 00:16</div>
       </div>
@@ -472,6 +488,13 @@
           </svg>
           <span class="touch-btn-label">CHAT</span>
         </button>
+        <button id="btn-touch-ping" class="px-btn touch-btn touch-circle-btn touch-btn-ping" type="button" aria-label="Ping Target or Location">
+          <svg class="touch-btn-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2.5C8.5 2.5 6 5.1 6 8.6c0 4.5 6 12.4 6 12.4s6-7.9 6-12.4c0-3.5-2.5-6.1-6-6.1z"/>
+            <circle cx="12" cy="8.6" r="2.2" fill="currentColor" stroke="none"/>
+          </svg>
+          <span class="touch-btn-label">PING</span>
+        </button>
         <button id="btn-view" class="px-btn touch-btn touch-circle-btn touch-btn-view" type="button" aria-label="Toggle TPP or FPP View">
           <svg class="touch-btn-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6z"/>
@@ -494,6 +517,14 @@
             <path d="M12 13v7"/>
           </svg>
           <span class="touch-btn-label">LOOT</span>
+        </button>
+        <button id="btn-touch-bomb" class="px-btn touch-btn touch-circle-btn touch-btn-bomb hidden" type="button" aria-label="Hold to Plant or Defuse Bomb">
+          <svg class="touch-btn-icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="7" width="16" height="12" rx="2"/>
+            <path d="M9 7V5a3 3 0 0 1 6 0v2"/>
+            <circle cx="12" cy="13" r="2.2" fill="currentColor" stroke="none"/>
+          </svg>
+          <span class="touch-btn-label">PLANT</span>
         </button>
       </div>
 
@@ -624,6 +655,7 @@
           <div id="mp-submode-bar" class="mp-submode-bar">
             <button class="px-btn submode-pill active" data-submode="tdm" type="button">TDM</button>
             <button class="px-btn submode-pill" data-submode="hardpoint" type="button">HARDPOINT</button>
+            <button class="px-btn submode-pill" data-submode="snd" type="button">S&amp;D</button>
             <button class="px-btn submode-pill" data-submode="duel" type="button">1V1 DUEL</button>
             <button class="px-btn submode-pill" data-submode="ffa" type="button">FFA</button>
           </div>
@@ -855,6 +887,7 @@
     <div class="auth-tabs ranks-tabs">
       <button id="ranks-tab-board" class="px-btn auth-tab active" type="button">LEADERBOARD</button>
       <button id="ranks-tab-missions" class="px-btn auth-tab" type="button">DAILY MISSIONS</button>
+      <button id="ranks-tab-history" class="px-btn auth-tab" type="button">MATCH HISTORY</button>
     </div>
 
     <div id="leaderboard-list" class="leaderboard-list">
@@ -863,6 +896,10 @@
 
     <div id="missions-list" class="missions-list hidden">
       <div class="friends-empty">SIGN IN TO TRACK &amp; CLAIM DAILY MISSIONS!</div>
+    </div>
+
+    <div id="match-history-list" class="match-history-list hidden">
+      <div class="friends-empty">NO RECENT MATCHES YET &mdash; COMPLETE A MATCH TO LOG STATS!</div>
     </div>
   </div>
 
@@ -897,6 +934,22 @@
             <span class="setting-desc">SUBTLE TARGET MAGNETISM FOR TOUCH PLAY</span>
           </div>
           <button id="set-aim-assist" class="px-btn setting-toggle-btn active" type="button">ON</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-name">GYROSCOPE AIM (MOBILE TILT)</span>
+            <span class="setting-desc">TILT PHONE TO AIM &mdash; OFF, ALWAYS ON, OR ADS ONLY</span>
+          </div>
+          <button id="set-gyro-mode" class="px-btn setting-toggle-btn" type="button">OFF</button>
+        </div>
+
+        <div class="setting-row setting-slider-row">
+          <div class="setting-slider-head">
+            <span class="setting-name">GYROSCOPE SENSITIVITY</span>
+            <span id="set-gyro-sens-val" class="setting-val">1.00X</span>
+          </div>
+          <input id="set-gyro-sens" class="setting-slider" type="range" min="0.3" max="2.0" step="0.05" value="1.0">
         </div>
 
         <div class="setting-row">
@@ -1016,6 +1069,7 @@
         <div id="custom-mp-submode-bar" class="mp-submode-bar">
           <button class="px-btn submode-pill active" data-custom-submode="tdm" type="button">TDM</button>
           <button class="px-btn submode-pill" data-custom-submode="hardpoint" type="button">HARDPOINT</button>
+          <button class="px-btn submode-pill" data-custom-submode="snd" type="button">S&amp;D</button>
           <button class="px-btn submode-pill" data-custom-submode="duel" type="button">1V1 DUEL</button>
           <button class="px-btn submode-pill" data-custom-submode="ffa" type="button">FFA</button>
         </div>
@@ -1081,6 +1135,19 @@
           <div id="camo-swatches-row" class="camo-swatches-row"></div>
         </div>
       </div>
+
+      <!-- Phase 4: CODM 5-Slot Gunsmith & Weapon Leveling -->
+      <div id="gunsmith-section" class="gunsmith-section">
+        <div class="gunsmith-header">
+          <span id="gunsmith-weapon-title" class="selector-section-title">GUNSMITH // M4-PX AR</span>
+          <span id="gunsmith-level-badge" class="gunsmith-level-badge">LV 1 &bull; 0/150 WXP</span>
+        </div>
+        <div class="gunsmith-xp-track">
+          <div id="gunsmith-xp-fill" class="gunsmith-xp-fill" style="width: 0%"></div>
+        </div>
+        <div id="gunsmith-stats-bars" class="gunsmith-stats-bars"></div>
+        <div id="gunsmith-slots-grid" class="gunsmith-slots-grid"></div>
+      </div>
     </div>
   </div>
 
@@ -1115,6 +1182,22 @@
     </div>
     <div class="arsenal-sub">CLAIM 1 CUSTOM WEAPON + SAVED CAMO &amp; OPTIC + 2 PLATES + 2 EPIC MODS</div>
     <div id="arsenal-items" class="arsenal-items"></div>
+  </div>
+
+  <!-- CODM Black Market Buy Station / Vending Machine Modal -->
+  <div id="buystation-panel" class="buystation-panel hidden" role="dialog" aria-label="Black Market Buy Station">
+    <div class="buystation-header">
+      <div class="buystation-title-wrap">
+        <span class="buystation-badge">BLACK MARKET</span>
+        <span class="buystation-title">BUY STATION</span>
+      </div>
+      <div class="buystation-right">
+        <span id="buystation-cash" class="buystation-cash">$400</span>
+        <button id="btn-buystation-close" class="px-btn arsenal-close-btn" type="button">ESC</button>
+      </div>
+    </div>
+    <div class="arsenal-sub">EARN CASH FROM KILLS (+$300), LOOT (+$150) &amp; AIRDROPS (+$500) &bull; SPEND AT VENDING STATIONS</div>
+    <div id="buystation-items" class="buystation-items"></div>
   </div>
 
   <!-- Fullscreen 8KM × 8KM CODM Tactical Map Modal ([M] or Tap Radar) -->
@@ -1170,6 +1253,28 @@
           <div class="stat-box">
             <span id="stat-label-4" class="stat-label">K/D</span>
             <span id="stat-player-kd" class="stat-val">0.00</span>
+          </div>
+        </div>
+        <div id="mvp-badge-row" class="mvp-badge-row hidden">
+          <span class="mvp-crown">&#9733; MVP</span>
+          <span id="mvp-badge-sub" class="mvp-badge-sub">TOP COMBAT OPERATOR</span>
+        </div>
+        <div id="mvp-combat-grid" class="stat-grid mvp-combat-grid hidden">
+          <div class="stat-box">
+            <span class="stat-label">DAMAGE</span>
+            <span id="stat-mvp-damage" class="stat-val">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">ACCURACY</span>
+            <span id="stat-mvp-accuracy" class="stat-val">0%</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">HEADSHOTS</span>
+            <span id="stat-mvp-headshot" class="stat-val">0%</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">LONGEST KILL</span>
+            <span id="stat-mvp-longest" class="stat-val">0M</span>
           </div>
         </div>
       </div>

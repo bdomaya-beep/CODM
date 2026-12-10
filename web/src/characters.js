@@ -690,6 +690,45 @@ export class CharacterRig {
     this._applyHitFlashState(true);
   }
 
+  /**
+   * Toggles Poltergeist Active Camo optical stealth shimmer on voxel & GLB rigs.
+   */
+  setCloaked(active) {
+    const on = Boolean(active);
+    this._isCloaked = on;
+    this.group.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        if (m.userData && m.userData._origOpacity === undefined) {
+          m.userData._origOpacity = typeof m.opacity === 'number' ? m.opacity : 1.0;
+          m.userData._origTransparent = Boolean(m.transparent);
+        }
+        if (on) {
+          m.transparent = true;
+          m.opacity = 0.22;
+          if (m.uniforms && m.uniforms.uRimColor) {
+            m.uniforms.uRimColor.value.setHex(0x22d3ee);
+          }
+          if (m.uniforms && m.uniforms.uRimIntensity) {
+            m.uniforms.uRimIntensity.value = 1.35;
+          }
+        } else {
+          m.transparent = m.userData ? Boolean(m.userData._origTransparent) : false;
+          m.opacity = m.userData && m.userData._origOpacity !== undefined ? m.userData._origOpacity : 1.0;
+          if (m.uniforms && m.uniforms.uRimColor) {
+            m.uniforms.uRimColor.value.copy(this._rimColor);
+          }
+          if (m.uniforms && m.uniforms.uRimIntensity) {
+            m.uniforms.uRimIntensity.value = this._rimIntensity;
+          }
+        }
+        m.needsUpdate = true;
+      }
+    });
+  }
+
   _applyHitFlashState(active) {
     for (let i = 0; i < this._stylizedMats.length; i++) {
       const mat = this._stylizedMats[i];

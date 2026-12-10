@@ -43,9 +43,9 @@ const STAT_SYNC_BUDGET_LIMITS = {
   wins: 1,
 };
 
-const VALID_DROP_PHASES = new Set(['none', 'plane', 'skydive', 'parachute', 'landed']);
+const VALID_DROP_PHASES = new Set(['none', 'plane', 'skydive', 'parachute', 'wingsuit', 'landed']);
 const VALID_WEAPON_IDS = new Set(['ar', 'smg', 'sniper', 'shotgun', 'lmg', 'pistol', 'knife']);
-const VALID_MP_SUBMODES = new Set(['tdm', 'hardpoint', 'duel', 'ffa']);
+const VALID_MP_SUBMODES = new Set(['tdm', 'hardpoint', 'duel', 'ffa', 'snd']);
 const POS_HISTORY_MAX = 6;
 const POS_HISTORY_LAG_MS = 250;
 
@@ -106,6 +106,7 @@ const WEAPON_CAPS = {
   'FRAG GRENADE': 170,
   'HUNTER DRONE': 200,
   'PREDATOR MISSILE': 220,
+  'ELECTRIC TRAP': 80,
 };
 
 const BLOCKED_STATIC_FILES = new Set([
@@ -304,7 +305,63 @@ function defaultProfile() {
     secondaryId: 'pistol',
     camoId: 'default',
     opticId: 'reddot',
+    weaponXp: { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0 },
+    gunsmith: {},
+    matchHistory: [],
   };
+}
+
+function sanitizeWeaponXp(raw, prev = {}) {
+  const out = { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0 };
+  const keys = Object.keys(out);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const baseVal = cleanInt(prev && prev[k], 0, 0, 50000);
+    const nextVal = raw && typeof raw === 'object' ? cleanInt(raw[k], baseVal, 0, 50000) : baseVal;
+    out[k] = Math.max(baseVal, nextVal);
+  }
+  return out;
+}
+
+function sanitizeGunsmith(raw, prev = {}) {
+  const src = raw && typeof raw === 'object' ? raw : (prev && typeof prev === 'object' ? prev : {});
+  const validSlots = ['muzzle', 'barrel', 'underbarrel', 'magazine', 'stock'];
+  const out = {};
+  for (const wid of ['ar', 'smg', 'sniper', 'shotgun', 'lmg', 'pistol']) {
+    const cfg = src[wid];
+    if (!cfg || typeof cfg !== 'object') continue;
+    const entry = {};
+    for (const s of validSlots) {
+      if (typeof cfg[s] === 'string') {
+        entry[s] = cleanId(cfg[s], 'none');
+      }
+    }
+    if (Object.keys(entry).length > 0) out[wid] = entry;
+  }
+  return out;
+}
+
+function sanitizeMatchHistory(raw, prev = []) {
+  const list = Array.isArray(raw) ? raw : (Array.isArray(prev) ? prev : []);
+  const out = [];
+  for (let i = 0; i < Math.min(10, list.length); i++) {
+    const m = list[i];
+    if (!m || typeof m !== 'object') continue;
+    out.push({
+      mode: m.mode === 'br' ? 'br' : 'mp',
+      modeLabel: String(m.modeLabel || m.mode || 'MP').trim().slice(0, 20),
+      result: String(m.result || (m.won ? 'WIN' : 'LOSS')).trim().slice(0, 14),
+      won: Boolean(m.won),
+      isMvp: Boolean(m.isMvp),
+      kills: cleanInt(m.kills, 0, 0, 200),
+      deaths: cleanInt(m.deaths, 0, 0, 200),
+      damage: cleanInt(m.damage, 0, 0, 100000),
+      accuracy: cleanInt(m.accuracy, 0, 0, 100),
+      longestKill: cleanInt(m.longestKill, 0, 0, 1000),
+      date: typeof m.date === 'string' ? m.date.slice(0, 24) : '',
+    });
+  }
+  return out;
 }
 
 function cleanInt(val, fallback, min = 0, max = 100000000) {
@@ -341,6 +398,9 @@ function sanitizeProfile(raw, base = null) {
     secondaryId: cleanId(raw.secondaryId, prev.secondaryId),
     camoId: cleanId(raw.camoId, prev.camoId),
     opticId: cleanId(raw.opticId, prev.opticId),
+    weaponXp: sanitizeWeaponXp(raw.weaponXp, prev.weaponXp),
+    gunsmith: sanitizeGunsmith(raw.gunsmith, prev.gunsmith),
+    matchHistory: sanitizeMatchHistory(raw.matchHistory, prev.matchHistory),
   };
 }
 
@@ -368,6 +428,9 @@ function applyBoundedProfileSync(uid, incoming, current) {
   next.secondaryId = cleanId(incoming.secondaryId, prev.secondaryId);
   next.camoId = cleanId(incoming.camoId, prev.camoId);
   next.opticId = cleanId(incoming.opticId, prev.opticId);
+  next.weaponXp = sanitizeWeaponXp(incoming.weaponXp, prev.weaponXp);
+  next.gunsmith = sanitizeGunsmith(incoming.gunsmith, prev.gunsmith);
+  next.matchHistory = sanitizeMatchHistory(incoming.matchHistory, prev.matchHistory);
 
   // Per-UID 10s rolling delta budget so rapid kill -> match-end bursts save reliably while capping tampering
   const now = Date.now();
@@ -1478,6 +1541,29 @@ function handleClientMessage(client, rawText) {
       },
       sender.id
     );
+    return;
+  }
+
+  if (msg.type === 'world_ping') {
+    const validKinds = new Set(['move', 'enemy', 'loot', 'buy']);
+    const kind = validKinds.has(msg.kind) ? msg.kind : 'move';
+    const label = sanitizeCallsignOrText(String(msg.label || '').trim()).slice(0, 28);
+    broadcastRoom(
+      room,
+      {
+        type: 'world_ping',
+        id: sender.id,
+        senderName: sender.name,
+        team: sender.team,
+        kind,
+        label,
+        x: cleanFiniteNum(msg.x, 0, -500, 500),
+        y: cleanFiniteNum(msg.y, 0, -50, 250),
+        z: cleanFiniteNum(msg.z, 0, -500, 500),
+      },
+      sender.id
+    );
+    return;
   }
 }
 

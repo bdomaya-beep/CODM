@@ -241,6 +241,15 @@ export class WorldInteractives {
     this.vehicles = [];
     this.ziplines = [];
     this.terminals = [];
+    this.buyStations = [];
+    this.worldPings = [];
+    this.electricTraps = [];
+    this.airbornePads = [];
+    this.bombSites = [];
+    this.sndActive = false;
+    this.plantedBombSiteId = null;
+    this.plantedBombMesh = null;
+    this.plantedBombLedMat = null;
     this.flares = [];
     this._flareGeo = new THREE.BoxGeometry(0.32, 0.32, 0.32);
 
@@ -328,6 +337,15 @@ export class WorldInteractives {
     this.vehicles = [];
     this.ziplines = [];
     this.terminals = [];
+    this.buyStations = [];
+    this.worldPings = [];
+    this.electricTraps = [];
+    this.airbornePads = [];
+    this.bombSites = [];
+    this.sndActive = false;
+    this.plantedBombSiteId = null;
+    this.plantedBombMesh = null;
+    this.plantedBombLedMat = null;
     this.flares = [];
 
     this.hardpointActive = false;
@@ -350,6 +368,408 @@ export class WorldInteractives {
     this._spawnChoppers();
     this._spawnZiplines();
     this._spawnTerminals();
+    this._spawnBuyStations();
+  }
+
+  // ---------------------------------------------------------------------------
+  // A2. 4 Black Market Buy Stations / Vending Machines (Spend In-Match BR Cash!)
+  // ---------------------------------------------------------------------------
+  _spawnBuyStations() {
+    const BUY_SPECS = [
+      { id: 'buy_bm',       name: 'BLACK MARKET VENDING', x: 8,    z: -126 },
+      { id: 'buy_downtown', name: 'DOWNTOWN VENDING',     x: -132, z: 54   },
+      { id: 'buy_standoff', name: 'STANDOFF VENDING',     x: 6,    z: 146  },
+      { id: 'buy_launch',   name: 'LAUNCH BASE VENDING',  x: 222,  z: -290 },
+    ];
+    const bodyGeo = new THREE.BoxGeometry(1.45, 2.35, 1.05);
+    const screenGeo = new THREE.BoxGeometry(1.05, 1.05, 0.14);
+    const signGeo = new THREE.BoxGeometry(1.5, 0.44, 1.1);
+    const beamGeo = new THREE.CylinderGeometry(0.18, 0.36, 14, 8, 1, true);
+    const ringGeo = new THREE.RingGeometry(0.95, 1.28, 20);
+    ringGeo.rotateX(-Math.PI / 2);
+
+    const chassisMat = new THREE.MeshLambertMaterial({ color: 0x0f2432 });
+    const trimMat = new THREE.MeshBasicMaterial({ color: 0xf5c518 });
+    const screenMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+
+    for (const spec of BUY_SPECS) {
+      const [bx, bz] = this._findClearSpot(spec.x, spec.z, 1.6);
+      const by = this._getGroundY(bx, bz);
+      const group = new THREE.Group();
+      group.position.set(bx, by, bz);
+
+      const body = new THREE.Mesh(bodyGeo, chassisMat);
+      body.position.y = 1.18;
+      group.add(body);
+
+      const sign = new THREE.Mesh(signGeo, trimMat);
+      sign.position.y = 2.48;
+      group.add(sign);
+
+      const screen = new THREE.Mesh(screenGeo, screenMat);
+      screen.position.set(0, 1.48, 0.52);
+      group.add(screen);
+
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: 0xf5c518,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false,
+      });
+      const beam = new THREE.Mesh(beamGeo, beamMat);
+      beam.position.y = 7.0;
+      group.add(beam);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.y = 0.06;
+      group.add(ring);
+
+      this.rootGroup.add(group);
+      this.buyStations.push({
+        id: spec.id,
+        name: spec.name,
+        pos: new THREE.Vector3(bx, by, bz),
+        group,
+        beamMat,
+        ringMat,
+      });
+    }
+  }
+
+  getNearbyBuyStation(pos, maxDist = 3.6) {
+    if (!pos) return null;
+    let best = null;
+    let bestDistSq = maxDist * maxDist;
+    for (let i = 0; i < this.buyStations.length; i++) {
+      const s = this.buyStations[i];
+      const dx = s.pos.x - pos.x;
+      const dz = s.pos.z - pos.z;
+      const dy = Math.abs(s.pos.y - pos.y);
+      const dSq = dx * dx + dz * dz;
+      if (dy <= 2.8 && dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = {
+          id: s.id,
+          name: s.name,
+          pos: s.pos.clone(),
+          label: `${s.name} ($)`,
+        };
+      }
+    }
+    return best;
+  }
+
+  // ---------------------------------------------------------------------------
+  // A3. 3D World Ping System ([Z] / Mobile PING)
+  // ---------------------------------------------------------------------------
+  spawnWorldPing({ x, y, z, kind = 'move', label = 'PING', senderName = 'YOU' } = {}) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+    const py = Number.isFinite(y) ? y : this._getGroundY(x, z);
+    const colorMap = { enemy: 0xff3b30, loot: 0xf5c518, move: 0x38bdf8 };
+    const colHex = colorMap[kind] || colorMap.move;
+
+    // Limit to 6 active pings cleanly
+    while (this.worldPings.length >= 6) {
+      const old = this.worldPings.shift();
+      if (old && old.group) this.rootGroup.remove(old.group);
+    }
+
+    const group = new THREE.Group();
+    group.position.set(x, py, z);
+
+    const diamondMat = new THREE.MeshBasicMaterial({ color: colHex });
+    const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), diamondMat);
+    diamond.position.y = 1.85;
+    group.add(diamond);
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: colHex,
+      transparent: true,
+      opacity: 0.36,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: false,
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 18, 6, 1, true), beamMat);
+    beam.position.y = 9.0;
+    group.add(beam);
+
+    // Crisp floating pixel sprite badge
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = 'rgba(8, 14, 22, 0.88)';
+      ctx.fillRect(6, 8, 244, 48);
+      ctx.strokeStyle = kind === 'enemy' ? '#ff3b30' : (kind === 'loot' ? '#f5c518' : '#38bdf8');
+      ctx.lineWidth = 4;
+      ctx.strokeRect(8, 10, 240, 44);
+      ctx.font = 'bold 20px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(String(label || 'PING').toUpperCase().slice(0, 18), 128, 32);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(spriteMat);
+    sprite.scale.set(3.4, 0.85, 1);
+    sprite.position.y = 3.0;
+    group.add(sprite);
+
+    this.rootGroup.add(group);
+    const ping = {
+      id: `ping_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      x,
+      y: py,
+      z,
+      kind,
+      label: String(label || 'PING').toUpperCase(),
+      senderName,
+      life: 12.0,
+      maxLife: 12.0,
+      group,
+      diamond,
+      beamMat,
+      spriteMat,
+      tex,
+    };
+    this.worldPings.push(ping);
+    return ping;
+  }
+
+  // ---------------------------------------------------------------------------
+  // A4. Trap Master Electric Tripwires & Airborne Launch Pad
+  // ---------------------------------------------------------------------------
+  spawnElectricTrap(pos, yaw, ownerName = 'YOU', ownerTeam = 'teamA') {
+    if (!pos) return null;
+    while (this.electricTraps.length >= 4) {
+      const old = this.electricTraps.shift();
+      if (old && old.group) this.rootGroup.remove(old.group);
+    }
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    const halfSpan = 1.9;
+    const pA = new THREE.Vector3(pos.x - rx * halfSpan, this._getGroundY(pos.x - rx * halfSpan, pos.z - rz * halfSpan), pos.z - rz * halfSpan);
+    const pB = new THREE.Vector3(pos.x + rx * halfSpan, this._getGroundY(pos.x + rx * halfSpan, pos.z + rz * halfSpan), pos.z + rz * halfSpan);
+
+    const group = new THREE.Group();
+    const postGeo = new THREE.CylinderGeometry(0.1, 0.14, 0.95, 6);
+    const postMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+    const tipMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+
+    for (const p of [pA, pB]) {
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(p.x, p.y + 0.48, p.z);
+      group.add(post);
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), tipMat);
+      tip.position.set(p.x, p.y + 1.0, p.z);
+      group.add(tip);
+    }
+
+    const mid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
+    const len = pA.distanceTo(pB);
+    const wireMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+    });
+    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, len, 6), wireMat);
+    wire.position.set(mid.x, mid.y + 0.72, mid.z);
+    const dir = new THREE.Vector3().subVectors(pB, pA).normalize();
+    wire.quaternion.setFromUnitVectors(UP_VEC, dir);
+    group.add(wire);
+
+    this.rootGroup.add(group);
+    const trap = {
+      id: `trap_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      pA,
+      pB,
+      mid,
+      ownerName,
+      ownerTeam,
+      life: 36.0,
+      cooldown: 0,
+      group,
+      wireMat,
+    };
+    this.electricTraps.push(trap);
+    return trap;
+  }
+
+  checkTrapTriggers(targets = []) {
+    const hits = [];
+    for (let i = 0; i < this.electricTraps.length; i++) {
+      const trap = this.electricTraps[i];
+      if (trap.cooldown > 0) continue;
+      for (let j = 0; j < targets.length; j++) {
+        const tgt = targets[j];
+        if (!tgt || !tgt.pos || tgt.team === trap.ownerTeam) continue;
+        const dx = tgt.pos.x - trap.mid.x;
+        const dz = tgt.pos.z - trap.mid.z;
+        const dy = Math.abs(tgt.pos.y - trap.mid.y);
+        if (dy <= 1.8 && dx * dx + dz * dz <= 2.35 * 2.35) {
+          trap.cooldown = 2.8;
+          hits.push({ trap, target: tgt });
+          break;
+        }
+      }
+    }
+    return hits;
+  }
+
+  spawnAirbornePad(pos) {
+    if (!pos) return null;
+    const gy = this._getGroundY(pos.x, pos.z);
+    const group = new THREE.Group();
+    group.position.set(pos.x, gy, pos.z);
+    const pad = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.25, 1.45, 0.28, 12),
+      new THREE.MeshLambertMaterial({ color: 0x0ea5e9 })
+    );
+    pad.position.y = 0.14;
+    group.add(pad);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.3, 18), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.35;
+    group.add(ring);
+    this.rootGroup.add(group);
+    this.airbornePads.push({ group, ring, ringMat, life: 8.0 });
+    return group;
+  }
+
+  // ---------------------------------------------------------------------------
+  // E. MP Search & Destroy 3D Bomb Sites (Site A & Site B + Planted C4)
+  // ---------------------------------------------------------------------------
+  initMPSnD(arena) {
+    this.clearAll();
+    if (arena) this.arena = arena;
+    this.sndActive = true;
+    this.plantedBombSiteId = null;
+
+    const SITES = [
+      { id: 'A', name: 'SITE A (LEFT FLANK)', x: -18.5, z: -3.5, radius: 4.0, color: 0xf5c518 },
+      { id: 'B', name: 'SITE B (RIGHT CQC)',  x: 18.5,  z: 3.5,  radius: 4.0, color: 0x38bdf8 },
+    ];
+    for (const s of SITES) {
+      const gy = this._getGroundY(s.x, s.z);
+      const group = new THREE.Group();
+      group.position.set(s.x, gy, s.z);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: s.color,
+        transparent: true,
+        opacity: 0.8,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(s.radius - 0.3, s.radius, 28), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.08;
+      group.add(ring);
+
+      const crate = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 1.15, 1.6),
+        new THREE.MeshLambertMaterial({ color: 0x334155 })
+      );
+      crate.position.y = 0.58;
+      group.add(crate);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = 'rgba(10, 16, 26, 0.85)';
+        ctx.fillRect(14, 14, 100, 100);
+        ctx.strokeStyle = s.id === 'A' ? '#f5c518' : '#38bdf8';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(18, 18, 92, 92);
+        ctx.font = 'bold 66px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = s.id === 'A' ? '#f5c518' : '#38bdf8';
+        ctx.fillText(s.id, 64, 68);
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.minFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.NearestFilter;
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+      sprite.scale.set(2.0, 2.0, 1);
+      sprite.position.y = 2.75;
+      group.add(sprite);
+
+      this.rootGroup.add(group);
+      this.bombSites.push({ ...s, y: gy, group, ringMat });
+    }
+
+    // Planted C4 bomb mesh (hidden until planted)
+    const bombGroup = new THREE.Group();
+    bombGroup.visible = false;
+    const c4Body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.24, 0.38),
+      new THREE.MeshLambertMaterial({ color: 0x1e293b })
+    );
+    bombGroup.add(c4Body);
+    this.plantedBombLedMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+    const led = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), this.plantedBombLedMat);
+    led.position.y = 0.16;
+    bombGroup.add(led);
+    this.plantedBombMesh = bombGroup;
+    this.rootGroup.add(bombGroup);
+  }
+
+  setBombPlanted(siteId) {
+    const site = this.bombSites.find((s) => s.id === siteId);
+    if (!site || !this.plantedBombMesh) return;
+    this.plantedBombSiteId = site.id;
+    this.plantedBombMesh.position.set(site.x, site.y + 1.28, site.z);
+    this.plantedBombMesh.visible = true;
+    site.ringMat.color.setHex(0xff2a2a);
+  }
+
+  resetBombVisual() {
+    this.plantedBombSiteId = null;
+    if (this.plantedBombMesh) this.plantedBombMesh.visible = false;
+    for (const s of this.bombSites) {
+      s.ringMat.color.setHex(s.color);
+    }
+  }
+
+  getNearbyBombSite(pos) {
+    if (!this.sndActive || !pos) return null;
+    for (const s of this.bombSites) {
+      const dx = s.x - pos.x;
+      const dz = s.z - pos.z;
+      if (dx * dx + dz * dz <= s.radius * s.radius) {
+        return { id: s.id, name: s.name, x: s.x, z: s.z, radius: s.radius };
+      }
+    }
+    return null;
   }
 
   _spawnVehicles() {
@@ -1174,6 +1594,11 @@ export class WorldInteractives {
       vehicles: this.vehicles.filter((v) => v.kind !== 'chopper').map((v) => ({ x: v.pos.x, z: v.pos.z })),
       choppers: this.vehicles.filter((v) => v.kind === 'chopper').map((v) => ({ x: v.pos.x, z: v.pos.z })),
       terminals: this.terminals.map((t) => ({ x: t.pos.x, z: t.pos.z, used: t.used })),
+      buyStations: this.buyStations.map((b) => ({ x: b.pos.x, z: b.pos.z })),
+      pings: this.worldPings.map((p) => ({ x: p.x, z: p.z, kind: p.kind })),
+      bombSites: this.sndActive
+        ? this.bombSites.map((s) => ({ x: s.x, z: s.z, id: s.id, planted: this.plantedBombSiteId === s.id }))
+        : [],
       ziplines: this.ziplines.map((z) => ({
         x1: z.endA.x,
         z1: z.endA.z,
@@ -1260,6 +1685,62 @@ export class WorldInteractives {
       const pulse = 0.5 + 0.5 * Math.sin(this._clock * freq);
       this._hpRingMat.opacity = 0.58 + 0.34 * pulse;
       this._hpWallMat.opacity = 0.10 + 0.12 * pulse;
+    }
+
+    // Animate Buy Stations
+    for (let i = 0; i < this.buyStations.length; i++) {
+      const b = this.buyStations[i];
+      b.beamMat.opacity = 0.16 + 0.10 * Math.sin(this._clock * 3.5 + i);
+      b.ringMat.opacity = 0.55 + 0.25 * Math.sin(this._clock * 4.5 + i);
+    }
+
+    // Animate & expire 3D World Pings
+    for (let i = this.worldPings.length - 1; i >= 0; i--) {
+      const p = this.worldPings[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.rootGroup.remove(p.group);
+        if (p.tex) p.tex.dispose();
+        this.worldPings.splice(i, 1);
+      } else {
+        p.diamond.rotation.y += dt * 3.0;
+        p.diamond.position.y = 1.85 + Math.sin(this._clock * 5.0 + i) * 0.2;
+        const fade = Math.min(1, p.life / 2.0);
+        p.beamMat.opacity = 0.32 * fade;
+        p.spriteMat.opacity = fade;
+      }
+    }
+
+    // Animate & expire Trap Master Electric Tripwires
+    for (let i = this.electricTraps.length - 1; i >= 0; i--) {
+      const tr = this.electricTraps[i];
+      tr.life -= dt;
+      if (tr.cooldown > 0) tr.cooldown = Math.max(0, tr.cooldown - dt);
+      if (tr.life <= 0) {
+        this.rootGroup.remove(tr.group);
+        this.electricTraps.splice(i, 1);
+      } else {
+        tr.wireMat.opacity = tr.cooldown > 0 ? 0.2 : (0.6 + 0.35 * Math.sin(this._clock * 18 + i));
+      }
+    }
+
+    // Animate & expire Airborne Launch Pads
+    for (let i = this.airbornePads.length - 1; i >= 0; i--) {
+      const pad = this.airbornePads[i];
+      pad.life -= dt;
+      if (pad.life <= 0) {
+        this.rootGroup.remove(pad.group);
+        this.airbornePads.splice(i, 1);
+      } else {
+        pad.ring.position.y = 0.35 + ((this._clock * 2.5) % 1.4);
+        pad.ringMat.opacity = Math.max(0, 0.85 - ((this._clock * 2.5) % 1.4) * 0.55);
+      }
+    }
+
+    // Blink planted S&D C4 LED
+    if (this.sndActive && this.plantedBombSiteId && this.plantedBombLedMat) {
+      const blink = Math.sin(this._clock * 12) > 0;
+      this.plantedBombLedMat.color.setHex(blink ? 0xff2a2a : 0x450a0a);
     }
   }
 }

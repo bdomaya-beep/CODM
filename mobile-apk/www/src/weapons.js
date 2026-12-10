@@ -333,6 +333,63 @@ export const CODM_CLASSES = [
     skillDesc: '6s Flamethrower Cone Blast',
     skillCooldown: 28,
   },
+  {
+    id: 'airborne',
+    name: 'AIRBORNE',
+    primary: 'ar',
+    secondary: 'smg',
+    melee: 'knife',
+    startArmor: 50,
+    maxArmor: 100,
+    startPlates: 3,
+    maxPlates: 4,
+    sprintMult: 1.04,
+    slideMult: 1.08,
+    reloadMult: 0.96,
+    perkName: 'SKY DIVER (+20% GLIDE)',
+    skillId: 'airborne',
+    skillName: 'EJECTION LAUNCHER',
+    skillDesc: 'Launch Sky-High Into Wingsuit Glide',
+    skillCooldown: 26,
+  },
+  {
+    id: 'trapmaster',
+    name: 'TRAP MASTER',
+    primary: 'smg',
+    secondary: 'pistol',
+    melee: 'knife',
+    startArmor: 50,
+    maxArmor: 100,
+    startPlates: 3,
+    maxPlates: 4,
+    sprintMult: 1.02,
+    slideMult: 1.0,
+    reloadMult: 0.92,
+    perkName: 'TACTICAL TECH (-15% CD)',
+    skillId: 'trap',
+    skillName: 'ELECTRIC TRAP',
+    skillDesc: 'Deploy Tripwire (55 Shock DMG)',
+    skillCooldown: 20,
+  },
+  {
+    id: 'poltergeist',
+    name: 'POLTERGEIST',
+    primary: 'shotgun',
+    secondary: 'smg',
+    melee: 'knife',
+    startArmor: 50,
+    maxArmor: 100,
+    startPlates: 3,
+    maxPlates: 4,
+    sprintMult: 1.1,
+    slideMult: 1.12,
+    reloadMult: 0.95,
+    perkName: 'SHADOW STEP (+10% STEALTH)',
+    skillId: 'cloak',
+    skillName: 'ACTIVE CAMO',
+    skillDesc: '7s Optical Cloak (Invisible to Bots)',
+    skillCooldown: 24,
+  },
 ];
 
 /**
@@ -358,6 +415,122 @@ export const WEAPON_OPTICS = [
   { id: 'x2', name: '2X TACTICAL', zoomFov: 36, spreadMult: 0.68, overlay: 'x2', desc: '2.0x mid-range scope' },
   { id: 'x4', name: '4X ACOG', zoomFov: 24, spreadMult: 0.55, overlay: 'x4', desc: '3.2x precision optic' },
 ];
+
+/**
+ * CODM 5-Slot Gunsmith Attachments & Weapon Leveling (LV 1..10).
+ */
+export const GUNSMITH_SLOTS = ['muzzle', 'barrel', 'underbarrel', 'magazine', 'stock'];
+
+export const GUNSMITH_SLOT_LABELS = {
+  muzzle: 'MUZZLE',
+  barrel: 'BARREL',
+  underbarrel: 'UNDERBARREL',
+  magazine: 'MAGAZINE',
+  stock: 'STOCK',
+};
+
+export const GUNSMITH_ATTACHMENTS = {
+  muzzle: [
+    { id: 'none', name: 'STANDARD', unlockLv: 1, desc: 'Factory muzzle' },
+    { id: 'monolithic', name: 'MONOLITHIC SUPP', unlockLv: 2, desc: '+10% DMG & RANGE, -8% RECOIL', damageMult: 1.1, rangeMult: 1.15, recoilMult: 0.92 },
+    { id: 'compensator', name: 'OWC COMPENSATOR', unlockLv: 4, desc: '-18% RECOIL, -10% SPREAD', recoilMult: 0.82, spreadMult: 0.9 },
+  ],
+  barrel: [
+    { id: 'none', name: 'STANDARD', unlockLv: 1, desc: 'Factory barrel' },
+    { id: 'light_short', name: 'MIP LIGHT SHORT', unlockLv: 2, desc: '+8% MOBILITY, -8% RELOAD', speedMult: 1.08, reloadMult: 0.92 },
+    { id: 'marksman', name: 'OWC MARKSMAN', unlockLv: 5, desc: '+14% DMG, +20% RANGE, -12% RECOIL', damageMult: 1.14, rangeMult: 1.2, recoilMult: 0.88, speedMult: 0.96 },
+  ],
+  underbarrel: [
+    { id: 'none', name: 'NONE', unlockLv: 1, desc: 'No foregrip' },
+    { id: 'ranger_grip', name: 'RANGER FOREGRIP', unlockLv: 3, desc: '-16% RECOIL, -12% SPREAD', recoilMult: 0.84, spreadMult: 0.88 },
+    { id: 'merc_grip', name: 'MERC FOREGRIP', unlockLv: 6, desc: '-20% SPREAD, +4% MOBILITY', spreadMult: 0.8, speedMult: 1.04 },
+  ],
+  magazine: [
+    { id: 'none', name: 'STANDARD MAG', unlockLv: 1, desc: 'Factory capacity' },
+    { id: 'ext_mag', name: 'EXTENDED MAG A', unlockLv: 3, desc: '+30% MAG CAPACITY', magMult: 1.3 },
+    { id: 'fast_reload', name: 'SLEIGHT FAST MAG', unlockLv: 6, desc: '+15% MAG, -22% RELOAD', magMult: 1.15, reloadMult: 0.78 },
+  ],
+  stock: [
+    { id: 'none', name: 'STANDARD STOCK', unlockLv: 1, desc: 'Factory stock' },
+    { id: 'no_stock', name: 'NO STOCK', unlockLv: 4, desc: '+12% MOBILITY, +6% RECOIL', speedMult: 1.12, recoilMult: 1.06 },
+    { id: 'steady_stock', name: 'RTC STEADY STOCK', unlockLv: 7, desc: '-18% RECOIL, -10% SPREAD', recoilMult: 0.82, spreadMult: 0.9, speedMult: 0.97 },
+  ],
+};
+
+export function getWeaponLevelInfo(xp = 0) {
+  const safeXp = Math.max(0, Math.floor(Number(xp) || 0));
+  const perLevel = 150;
+  const maxLv = 10;
+  const level = Math.min(maxLv, 1 + Math.floor(safeXp / perLevel));
+  const maxed = level >= maxLv;
+  const curXp = maxed ? perLevel : (safeXp % perLevel);
+  return {
+    level,
+    xp: safeXp,
+    curXp,
+    nextXp: perLevel,
+    maxed,
+    progress: maxed ? 1 : Math.min(1, curXp / perLevel),
+  };
+}
+
+export function computeGunsmithProfile(weaponId, equippedMap = {}) {
+  const cfg = WEAPON_CATALOG[weaponId] || WEAPON_CATALOG.ar;
+  const mods = {
+    damageMult: 1.0,
+    rangeMult: 1.0,
+    recoilMult: 1.0,
+    spreadMult: 1.0,
+    magMult: 1.0,
+    reloadMult: 1.0,
+    speedMult: 1.0,
+  };
+  const equipped = {};
+  for (let i = 0; i < GUNSMITH_SLOTS.length; i++) {
+    const slot = GUNSMITH_SLOTS[i];
+    const list = GUNSMITH_ATTACHMENTS[slot] || [];
+    const reqId = equippedMap && typeof equippedMap === 'object' ? equippedMap[slot] : 'none';
+    const att = list.find((a) => a.id === reqId) || list[0];
+    equipped[slot] = att ? att.id : 'none';
+    if (!att) continue;
+    if (att.damageMult) mods.damageMult *= att.damageMult;
+    if (att.rangeMult) mods.rangeMult *= att.rangeMult;
+    if (att.recoilMult) mods.recoilMult *= att.recoilMult;
+    if (att.spreadMult) mods.spreadMult *= att.spreadMult;
+    if (att.magMult) mods.magMult *= att.magMult;
+    if (att.reloadMult) mods.reloadMult *= att.reloadMult;
+    if (att.speedMult) mods.speedMult *= att.speedMult;
+  }
+
+  const clampStat = (v) => Math.max(10, Math.min(100, Math.round(v)));
+  const baseDmg = clampStat((cfg.damage || 30) * (cfg.pellets > 1 ? 3.1 : 0.92));
+  const baseRof = clampStat((cfg.rpm || 600) / 10);
+  const baseAcc = clampStat(100 - (cfg.adsSpread || 0.8) * 28);
+  const baseMob = clampStat((cfg.moveSpeedMult || 1.0) * 76);
+  const baseCtrl = clampStat(100 - (cfg.recoilUp || 0.03) * 750);
+
+  const stats = {
+    damage: clampStat(baseDmg * mods.damageMult),
+    fireRate: baseRof,
+    accuracy: clampStat(baseAcc / Math.max(0.65, mods.spreadMult)),
+    mobility: clampStat(baseMob * mods.speedMult),
+    control: clampStat(baseCtrl / Math.max(0.55, mods.recoilMult)),
+  };
+
+  return {
+    weaponId: cfg.id,
+    equipped,
+    mods,
+    baseStats: {
+      damage: baseDmg,
+      fireRate: baseRof,
+      accuracy: baseAcc,
+      mobility: baseMob,
+      control: baseCtrl,
+    },
+    stats,
+  };
+}
 
 /**
  * 5 BR weapon mods with Rare / Epic / Legendary stat scaling.
@@ -1334,6 +1507,8 @@ export class WeaponSystem {
     if (fastAdsVal > 0) {
       spread *= Math.max(0.5, 1 - fastAdsVal * 0.45);
     }
+    const gs = this.getGunsmithModifiers(cfg.id);
+    spread *= gs.spreadMult;
     return spread;
   }
 
@@ -1342,7 +1517,30 @@ export class WeaponSystem {
   }
 
   get weaponMoveSpeedMult() {
-    return this.currentConfig.moveSpeedMult ?? 1.0;
+    const cfg = this.currentConfig;
+    const gs = this.getGunsmithModifiers(cfg.id);
+    return (cfg.moveSpeedMult ?? 1.0) * gs.speedMult;
+  }
+
+  setGunsmithLoadout(weaponId, equippedMap) {
+    if (!this._gunsmithByWeapon) this._gunsmithByWeapon = {};
+    if (!weaponId || !WEAPON_CATALOG[weaponId]) return;
+    this._gunsmithByWeapon[weaponId] = equippedMap && typeof equippedMap === 'object' ? { ...equippedMap } : {};
+  }
+
+  setAllGunsmithLoadouts(allMap) {
+    this._gunsmithByWeapon = {};
+    if (!allMap || typeof allMap !== 'object') return;
+    for (const [wid, cfg] of Object.entries(allMap)) {
+      if (WEAPON_CATALOG[wid] && cfg && typeof cfg === 'object') {
+        this._gunsmithByWeapon[wid] = { ...cfg };
+      }
+    }
+  }
+
+  getGunsmithModifiers(weaponId = this.currentConfig?.id) {
+    const map = this._gunsmithByWeapon && weaponId ? this._gunsmithByWeapon[weaponId] : null;
+    return computeGunsmithProfile(weaponId || 'ar', map || {}).mods;
   }
 
   // --- Loadout & Controls ---
@@ -1527,16 +1725,18 @@ export class WeaponSystem {
     const cfg = WEAPON_CATALOG[id] || this.currentConfig;
     if (!cfg || cfg.isMelee || cfg.magSize <= 0) return 0;
     const ext = this._getModValue('extmag');
-    return Math.round(cfg.magSize * (1 + ext));
+    const gs = this.getGunsmithModifiers(cfg.id);
+    return Math.round(cfg.magSize * (1 + ext) * gs.magMult);
   }
 
   /**
-   * Returns damage multiplier factoring in Long Barrel mod (+8% / +14% / +20%).
+   * Returns damage multiplier factoring in Long Barrel mod (+8% / +14% / +20%) & Gunsmith barrel/muzzle.
    */
   getEffectiveDamageMultiplier() {
     const lr = this._getModEntry('longrange');
-    if (!lr) return 1.0;
-    return 1.0 + (LONGRANGE_DMG_BONUS[lr.rarity] ?? 0.08);
+    const modMult = lr ? (1.0 + (LONGRANGE_DMG_BONUS[lr.rarity] ?? 0.08)) : 1.0;
+    const gs = this.getGunsmithModifiers(this.currentConfig?.id);
+    return modMult * gs.damageMult;
   }
 
   setInfiniteReserve(isInfinite) {
@@ -1758,9 +1958,10 @@ export class WeaponSystem {
       }
     }
 
+    const gs = this.getGunsmithModifiers(cfg.id);
     this._isReloading = true;
     this._reloadElapsed = 0;
-    this._reloadDuration = Math.max(0.25, cfg.reloadTime);
+    this._reloadDuration = Math.max(0.25, cfg.reloadTime * gs.reloadMult);
     this._reloadStageFlags = 0;
     this._boltAnim = 0;
     this._pumpAnim = 0;
@@ -2342,8 +2543,9 @@ export class WeaponSystem {
       this._semiLatch = true;
     }
 
-    // Kickback & recoil feel (scaled by Vert Recoil mod)
-    const recoilModMult = Math.max(0.4, 1 - this._getModValue('recoil'));
+    // Kickback & recoil feel (scaled by Vert Recoil mod & Gunsmith attachments)
+    const gs = this.getGunsmithModifiers(cfg.id);
+    const recoilModMult = Math.max(0.35, (1 - this._getModValue('recoil')) * gs.recoilMult);
     const adsRecoilScale = (1 - this._adsBlend * 0.35) * recoilModMult;
     this._kickZ = Math.min(this._kickZ + cfg.kickback * adsRecoilScale, cfg.kickback * 1.85);
     this._recoilPitch = Math.min(
@@ -2429,9 +2631,10 @@ export class WeaponSystem {
 
     if (typeof onShoot === 'function') {
       const longRangeVal = this._getModValue('longrange');
+      const rangeScale = (1 + longRangeVal) * gs.rangeMult;
       const shotConfig =
-        longRangeVal > 0
-          ? { ...cfg, range: Math.round(cfg.range * (1 + longRangeVal)) }
+        Math.abs(rangeScale - 1.0) > 0.001
+          ? { ...cfg, range: Math.round(cfg.range * rangeScale) }
           : cfg;
       onShoot({
         config: shotConfig,

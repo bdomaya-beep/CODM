@@ -8,6 +8,11 @@ import {
   WEAPON_CAMOS,
   WEAPON_OPTICS,
   WEAPON_MODS,
+  GUNSMITH_SLOTS,
+  GUNSMITH_SLOT_LABELS,
+  GUNSMITH_ATTACHMENTS,
+  getWeaponLevelInfo,
+  computeGunsmithProfile,
   CODM_CLASSES,
   WeaponSystem
 } from './weapons.js';
@@ -152,6 +157,8 @@ const DEFAULT_SETTINGS = {
   autoFire: false,
   autoSprint: true,
   aimAssist: true,
+  gyroMode: 'off',
+  gyroSens: 1.0,
   hudLayout: 'thumbs',
   gfxQuality: 'med',
   touchSens: 1.0,
@@ -169,6 +176,8 @@ function loadSettings() {
       autoFire: Boolean(p.autoFire),
       autoSprint: p.autoSprint !== undefined ? Boolean(p.autoSprint) : true,
       aimAssist: p.aimAssist !== undefined ? Boolean(p.aimAssist) : true,
+      gyroMode: ['off', 'on', 'ads'].includes(p.gyroMode) ? p.gyroMode : 'off',
+      gyroSens: Math.max(0.3, Math.min(2.0, Number(p.gyroSens) || 1.0)),
       hudLayout: p.hudLayout === 'claw' ? 'claw' : 'thumbs',
       gfxQuality: ['low', 'med', 'high'].includes(p.gfxQuality) ? p.gfxQuality : 'med',
       touchSens: Math.max(0.4, Math.min(2.2, Number(p.touchSens) || 1.0)),
@@ -195,6 +204,10 @@ function applyPlayerSettings(next = {}) {
   if (typeof next.autoFire === 'boolean') playerSettings.autoFire = next.autoFire;
   if (typeof next.autoSprint === 'boolean') playerSettings.autoSprint = next.autoSprint;
   if (typeof next.aimAssist === 'boolean') playerSettings.aimAssist = next.aimAssist;
+  if (['off', 'on', 'ads'].includes(next.gyroMode)) playerSettings.gyroMode = next.gyroMode;
+  if (Number.isFinite(Number(next.gyroSens))) {
+    playerSettings.gyroSens = Math.max(0.3, Math.min(2.0, Number(next.gyroSens)));
+  }
   if (next.hudLayout === 'claw' || next.hudLayout === 'thumbs') playerSettings.hudLayout = next.hudLayout;
   if (['low', 'med', 'high'].includes(next.gfxQuality)) playerSettings.gfxQuality = next.gfxQuality;
   if (Number.isFinite(Number(next.touchSens))) {
@@ -250,7 +263,10 @@ function loadProfile() {
     camoId: 'default',
     viewMode: 'fpp',
     opticId: 'reddot',
-    name: 'GHOST-OP'
+    name: 'GHOST-OP',
+    weaponXp: { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0 },
+    gunsmith: {},
+    matchHistory: []
   };
   try {
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
@@ -292,7 +308,10 @@ function loadProfile() {
       camoId: validCamo,
       viewMode: 'fpp',
       opticId: validOptic,
-      name: rawName || 'GHOST-OP'
+      name: rawName || 'GHOST-OP',
+      weaponXp: parsed.weaponXp && typeof parsed.weaponXp === 'object' ? { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0, ...parsed.weaponXp } : { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0 },
+      gunsmith: parsed.gunsmith && typeof parsed.gunsmith === 'object' ? parsed.gunsmith : {},
+      matchHistory: Array.isArray(parsed.matchHistory) ? parsed.matchHistory.slice(0, 10) : []
     };
   } catch (_) {
     return fallback;
@@ -314,7 +333,10 @@ function buildServerProfilePayload() {
     primaryId: selectedPrimaryId,
     secondaryId: selectedSecondaryId,
     camoId: selectedCamoId,
-    opticId: selectedOpticId
+    opticId: selectedOpticId,
+    weaponXp: playerProfile.weaponXp || {},
+    gunsmith: playerProfile.gunsmith || {},
+    matchHistory: Array.isArray(playerProfile.matchHistory) ? playerProfile.matchHistory.slice(0, 10) : []
   };
 }
 
@@ -595,6 +617,10 @@ let playerKills = 0;
 let playerDeaths = 0;
 let playerHeadshots = 0;
 let matchXpEarned = 0;
+let matchDamageDealt = 0;
+let matchShotsFired = 0;
+let matchShotsHit = 0;
+let matchLongestKillM = 0;
 let lobbyCamAngle = 0;
 
 // --- Kill Medals & Streaks ---
@@ -649,6 +675,9 @@ const snowboardState = {
 let isArsenalMenuOpen = false;
 let openArsenalBoxId = null;
 const openArsenalPos = new THREE.Vector3();
+let isBuyStationOpen = false;
+const openBuyStationPos = new THREE.Vector3();
+let brCash = 400;
 let isTacticalMapOpen = false;
 let outOfBoundsTimer = 0;
 let skillUpgraded = false;
@@ -658,6 +687,21 @@ let hardpointRotateTimer = 35.0;
 let hardpointTickAccum = 0;
 let hardpointOwnerState = 'neutral';
 const ffaKillsByName = new Map();
+
+// --- Phase 2: Search & Destroy (S&D) Bomb Mode State ---
+const sndState = {
+  roundNum: 1,
+  phase: 'live', // 'live' | 'planted' | 'round_end'
+  roundTimer: 90.0,
+  bombTimer: 35.0,
+  plantedSite: null,
+  actionProgress: 0,
+  roundEndTimer: 0,
+  beepTimer: 0,
+  attackerTeam: 'teamA',
+  touchHold: false,
+  pendingWinnerTeam: null
+};
 
 let hasSelfRevive = false;
 let isKnocked = false;
@@ -683,6 +727,7 @@ const _specLookPos = new THREE.Vector3();
 function getActiveTargetScore() {
   if (gameMode !== 'mp') return TARGET_SCORE;
   if (mpSubMode === 'hardpoint') return 100;
+  if (mpSubMode === 'snd') return 4;
   if (mpSubMode === 'duel') return 15;
   if (mpSubMode === 'ffa') return 20;
   return TARGET_SCORE;
@@ -818,6 +863,8 @@ const _ejectUp = new THREE.Vector3();
 const _smokeLandPos = new THREE.Vector3();
 const _grappleChest = new THREE.Vector3();
 const _grappleDelta = new THREE.Vector3();
+const _pingRayOrigin = new THREE.Vector3();
+const _pingRayDir = new THREE.Vector3();
 const _flameOrigin = new THREE.Vector3();
 const _flameDir = new THREE.Vector3();
 const _flameBotPos = new THREE.Vector3();
@@ -834,6 +881,8 @@ let touchMoveY = 0;
 let touchAutoSprint = false;
 let pendingTouchDX = 0;
 let pendingTouchDY = 0;
+let pendingGyroDX = 0;
+let pendingGyroDY = 0;
 let jumpRequested = false;
 let mouseFireHeld = false;
 let touchFireHeld = false;
@@ -1276,6 +1325,27 @@ function hydrateFromServerAccount(account) {
   playerProfile.secondaryId = validSecondary;
   playerProfile.camoId = validCamo;
   playerProfile.opticId = validOptic;
+  if (p.weaponXp && typeof p.weaponXp === 'object') {
+    playerProfile.weaponXp = {
+      ar: 0,
+      smg: 0,
+      sniper: 0,
+      shotgun: 0,
+      lmg: 0,
+      pistol: 0,
+      ...(playerProfile.weaponXp || {}),
+      ...p.weaponXp
+    };
+  }
+  if (p.gunsmith && typeof p.gunsmith === 'object') {
+    playerProfile.gunsmith = { ...(playerProfile.gunsmith || {}), ...p.gunsmith };
+  }
+  if (Array.isArray(p.matchHistory) && p.matchHistory.length > 0) {
+    playerProfile.matchHistory = p.matchHistory.slice(0, 10);
+  }
+  weaponSystem.setAllGunsmithLoadouts?.(playerProfile.gunsmith || {});
+  renderPrimaryGunsmithUI();
+  hud.renderMatchHistory?.(playerProfile.matchHistory || []);
 
   const cleanUser = String(account.username || playerCallsign).trim().toUpperCase().slice(0, 16);
   if (cleanUser) {
@@ -1705,7 +1775,7 @@ function onKillEvent(
         if (k !== 'YOU' && v > maxOpp) maxOpp = v;
       }
       teamBScore = maxOpp;
-    } else if (mpSubMode !== 'hardpoint') {
+    } else if (mpSubMode !== 'hardpoint' && mpSubMode !== 'snd') {
       if (attackerTeam === 'teamA') {
         teamAScore += 1;
       } else if (attackerTeam === 'teamB') {
@@ -1726,6 +1796,7 @@ function onKillEvent(
     awardXP(45, 15);
 
     const newTotalKills = getTotalLifetimeKills();
+    awardActiveWeaponXp(isHeadshot ? 75 : 50);
     for (let c = 0; c < WEAPON_CAMOS.length; c++) {
       const camo = WEAPON_CAMOS[c];
       if (camo && camo.unlockKills && prevTotalKills < camo.unlockKills && newTotalKills >= camo.unlockKills) {
@@ -1744,12 +1815,15 @@ function onKillEvent(
 
     const isMelee = lastKillMeta.isMelee || weaponName === 'COMBAT KNIFE';
     const killDist = lastKillMeta.distance || 0;
+    if (killDist > matchLongestKillM) matchLongestKillM = Math.round(killDist);
     triggerKillMedals(isHeadshot, isMelee, killDist);
     lastKillMeta = { isMelee: false, distance: 0 };
 
     if (gameMode === 'mp') {
       const pts = 100 + (isHeadshot ? 25 : 0) + (multiKillCount >= 2 ? 25 : 0);
       addStreakScore(pts);
+    } else if (gameMode === 'br') {
+      addBRCash(300 + (isHeadshot ? 100 : 0), isHeadshot ? 'HEADSHOT KILL' : 'ELIMINATION');
     }
 
     syncPlayerCombatHUD();
@@ -2065,6 +2139,10 @@ function deactivateActiveSkill() {
   vfxSystem.setKineticShield(false, player.pos);
   vfxSystem.setStimAura(false, player.pos);
   hud.setSkillOverlay('none');
+  if (prev === 'cloak') {
+    if (playerRig) playerRig.setCloaked?.(false);
+    soundFX.playCloakToggle?.(false);
+  }
   if (prev === 'uav') {
     syncUavState();
   }
@@ -2181,8 +2259,46 @@ function applyClassAndLoadout({ resetArmor = false } = {}) {
   );
   hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills());
   hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
+  renderPrimaryGunsmithUI();
   syncPlayerCombatHUD();
   syncWeaponHUD();
+}
+
+function awardActiveWeaponXp(amount = 50) {
+  const cfg = weaponSystem.currentConfig;
+  if (!cfg || cfg.isMelee || !cfg.id) return;
+  if (!playerProfile.weaponXp || typeof playerProfile.weaponXp !== 'object') {
+    playerProfile.weaponXp = { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0 };
+  }
+  const prevXp = Number(playerProfile.weaponXp[cfg.id]) || 0;
+  const prevLv = getWeaponLevelInfo(prevXp).level;
+  const nextXp = prevXp + Math.max(0, Math.round(amount));
+  playerProfile.weaponXp[cfg.id] = nextXp;
+  const nextInfo = getWeaponLevelInfo(nextXp);
+  saveProfile();
+  if (nextInfo.level > prevLv) {
+    soundFX.playMissionClaim?.();
+    hud.showMedal(`${cfg.shortName || cfg.name} LV ${nextInfo.level}!`, 'NEW GUNSMITH ATTACHMENT UNLOCKED', '#f5c518');
+  }
+}
+
+function renderPrimaryGunsmithUI() {
+  const wId = selectedPrimaryId || 'ar';
+  const cfg = WEAPON_CATALOG[wId] || WEAPON_CATALOG.ar;
+  const xp = (playerProfile.weaponXp && Number(playerProfile.weaponXp[wId])) || 0;
+  const levelInfo = getWeaponLevelInfo(xp);
+  const equipped = (playerProfile.gunsmith && playerProfile.gunsmith[wId]) || {};
+  const profile = computeGunsmithProfile(wId, equipped);
+  weaponSystem.setAllGunsmithLoadouts?.(playerProfile.gunsmith || {});
+  hud.renderGunsmith?.({
+    weaponId: wId,
+    weaponName: cfg.name,
+    levelInfo,
+    profile,
+    slots: GUNSMITH_SLOTS,
+    slotLabels: GUNSMITH_SLOT_LABELS,
+    attachmentsBySlot: GUNSMITH_ATTACHMENTS
+  });
 }
 
 function spawnWorldDamageNumber(worldPos, amount, opts = {}) {
@@ -2307,6 +2423,37 @@ function activateClassSkill() {
     purifierTickCooldown = 0;
     hud.setSkillOverlay('purifier');
     hud.showMedal('PURIFIER ONLINE', 'HOLD FIRE TO BURN', '#fb923c');
+  } else if (cls.skillId === 'airborne') {
+    cancelPlating();
+    cancelSlide();
+    worldInteractives.spawnAirbornePad?.(player.pos);
+    soundFX.playAirborneLaunch?.();
+    if (gameMode === 'br') {
+      player.pos.y += 42.0;
+      player.velY = 4.0;
+      player.grounded = false;
+      dropPhase = 'wingsuit';
+      playerWingsuit.visible = true;
+      hud.showMedal('AIRBORNE LAUNCH!', 'WINGSUIT GLIDE ENGAGED — STEER TO REPOSITION', '#38bdf8');
+    } else {
+      player.velY = 18.5;
+      player.grounded = false;
+      hud.showMedal('AIRBORNE LEAP!', 'EJECTION BOOST ENGAGED', '#38bdf8');
+    }
+  } else if (cls.skillId === 'trap') {
+    worldInteractives.spawnElectricTrap?.(player.pos, player.yaw, playerCallsign, getPlayerTeam());
+    soundFX.playElectricShock?.();
+    hud.showMedal('ELECTRIC TRAP SET!', 'HOSTILES CROSSING WIRE TAKE 55 SHOCK DMG', '#22d3ee');
+    hud.showLootToast('TRIPWIRE DEPLOYED — ARMED!', 'rare');
+  } else if (cls.skillId === 'cloak') {
+    const dur = skillUpgraded ? 10.0 : 7.0;
+    skillActiveId = 'cloak';
+    skillActiveDuration = dur;
+    skillActiveTimer = dur;
+    if (playerRig) playerRig.setCloaked?.(true);
+    soundFX.playCloakToggle?.(true);
+    hud.setSkillOverlay('cloak');
+    hud.showMedal('POLTERGEIST ACTIVE!', `OPTICAL CAMO (${dur}S) • SHOOTING BREAKS CLOAK`, '#22d3ee');
   }
 
   syncPlayerCombatHUD();
@@ -2362,6 +2509,7 @@ function firePurifierConeTick() {
     const res = botManager.damageBot(b, PURIFIER_TICK_DAMAGE, 'YOU', pTeam, 'PURIFIER', false);
     if (res.hit) {
       anyHit = true;
+      matchDamageDealt += info.totalDamage;
       if (res.killed) anyKilled = true;
       if (res.hitArmor) anyHitArmor = true;
       if (res.brokeArmor) anyBrokeArmor = true;
@@ -2653,12 +2801,21 @@ function triggerDropAction() {
 
 function updateBRDropPhase(dt, brStatus) {
   // Look input works smoothly while on plane, skydiving, and parachuting
-  const rawLookX = pendingMouseDX * MOUSE_SENS + pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens;
-  const rawLookY = pendingMouseDY * MOUSE_SENS + pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens;
+  const gyroRadPerDeg = 0.0175 * (playerSettings.gyroSens || 1.0);
+  const rawLookX =
+    pendingMouseDX * MOUSE_SENS +
+    pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens +
+    pendingGyroDX * gyroRadPerDeg;
+  const rawLookY =
+    pendingMouseDY * MOUSE_SENS +
+    pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens +
+    pendingGyroDY * gyroRadPerDeg;
   pendingMouseDX = 0;
   pendingMouseDY = 0;
   pendingTouchDX = 0;
   pendingTouchDY = 0;
+  pendingGyroDX = 0;
+  pendingGyroDY = 0;
   player.yaw -= rawLookX;
   player.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, player.pitch - rawLookY));
 
@@ -2993,6 +3150,9 @@ function takeAllFromDeathBox(lootId) {
     for (let i = 0; i < items.length; i++) {
       applyLootItemDescriptor(items[i]);
     }
+    if (items.length > 0 && gameMode === 'br') {
+      addBRCash(150, 'DEATH BOX');
+    }
   }
   if (netClient.inRoom) {
     netClient.sendLootTaken(lootId);
@@ -3015,6 +3175,204 @@ function closeArsenalMenu({ relock = false } = {}) {
   hud.hideArsenalModal?.();
   if (relock && gameState === 'playing' && !isTouchMode) {
     requestDesktopPointerLock();
+  }
+}
+
+// --- Phase 1: Black Market Buy Station, BR Cash & 3D World Ping ---
+function addBRCash(amount, reason = '') {
+  if (gameMode !== 'br' || !Number.isFinite(amount) || amount <= 0) return;
+  brCash += Math.round(amount);
+  hud.updateBRCash?.(brCash);
+  if (reason) {
+    hud.showLootToast(`+$${Math.round(amount)} CASH (${reason})`, 'rare');
+  }
+  if (isBuyStationOpen) {
+    hud.showBuyStation?.(brCash, getBuyStationCatalog());
+  }
+}
+
+function getBuyStationCatalog() {
+  return [
+    {
+      id: 'plates',
+      name: 'ARMOR PLATES x3',
+      desc: 'RESTOCK +3 KINETIC ARMOR PLATES IMMEDIATELY',
+      cost: 200,
+      disabled: player.plates >= player.maxPlates,
+      ownedLabel: player.plates >= player.maxPlates ? 'FULL' : ''
+    },
+    {
+      id: 'ammo',
+      name: 'AMMO CRATE (ALL TYPES)',
+      desc: 'FULL RESERVE AMMO (+90 HEAVY, +90 LIGHT, +24 SHOTGUN, +20 SNIPER)',
+      cost: 250
+    },
+    {
+      id: 'uav',
+      name: 'UAV RECON DRONE (15s)',
+      desc: 'REVEALS ALL NEARBY HOSTILES ON RADAR & TACTICAL MAP',
+      cost: 400
+    },
+    {
+      id: 'self_revive',
+      name: 'SELF-REVIVE KIT',
+      desc: 'HOLD [F] WHEN KNOCKED TO REVIVE YOURSELF IN BR',
+      cost: 500,
+      disabled: hasSelfRevive,
+      ownedLabel: hasSelfRevive ? 'OWNED' : ''
+    },
+    {
+      id: 'loadout',
+      name: 'CUSTOM LOADOUT DROP',
+      desc: 'EQUIP YOUR SAVED PRIMARY + CAMO + OPTIC + 2 EPIC MODS',
+      cost: 800
+    }
+  ];
+}
+
+function openBuyStationMenu(station) {
+  if (!station || gameMode !== 'br' || !player.alive || isKnocked) return;
+  if (isSnowboarding) stowSnowboard();
+  closeDeathBoxMenu({ relock: false });
+  closeArsenalMenu({ relock: false });
+  isBuyStationOpen = true;
+  openBuyStationPos.copy(player.pos);
+  mouseFireHeld = false;
+  touchFireHeld = false;
+  weaponSystem.setFireHeld(false);
+  weaponSystem.setAiming(false);
+  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+  soundFX.playUiClick?.();
+  hud.showBuyStation?.(brCash, getBuyStationCatalog());
+  if (!isTouchMode && document.pointerLockElement === canvas) {
+    try {
+      document.exitPointerLock();
+    } catch (_) {
+      // ignore
+    }
+  }
+}
+
+function closeBuyStationMenu({ relock = false } = {}) {
+  if (!isBuyStationOpen) return;
+  isBuyStationOpen = false;
+  hud.hideBuyStation?.();
+  if (relock && gameState === 'playing' && !isTouchMode) {
+    requestDesktopPointerLock();
+  }
+}
+
+function purchaseBuyStationItem(itemId) {
+  if (!isBuyStationOpen || gameMode !== 'br' || !player.alive) return;
+  const catalog = getBuyStationCatalog();
+  const entry = catalog.find((item) => item.id === itemId);
+  if (!entry || entry.disabled || brCash < entry.cost) {
+    soundFX.playUiClick?.();
+    return;
+  }
+
+  brCash -= entry.cost;
+  hud.updateBRCash?.(brCash);
+  soundFX.playBuyItem?.();
+
+  if (itemId === 'plates') {
+    player.plates = Math.min(player.maxPlates, player.plates + 3);
+    hud.showLootToast('BOUGHT +3 ARMOR PLATES!', 'rare');
+  } else if (itemId === 'ammo') {
+    weaponSystem.addReserveAmmo('heavy', 90);
+    weaponSystem.addReserveAmmo('light', 90);
+    weaponSystem.addReserveAmmo('shotgun', 24);
+    weaponSystem.addReserveAmmo('sniper', 20);
+    hud.showLootToast('BOUGHT FULL AMMO CRATE!', 'rare');
+  } else if (itemId === 'uav') {
+    streakUavTimer = Math.max(streakUavTimer, 15.0);
+    syncUavState();
+    soundFX.playUavOnline?.();
+    hud.showMedal('BUY STATION UAV!', 'ALL HOSTILES REVEALED FOR 15s', '#22d3ee');
+  } else if (itemId === 'self_revive') {
+    hasSelfRevive = true;
+    hud.showMedal('SELF-REVIVE PURCHASED!', 'HOLD [F] WHEN KNOCKED DOWN', '#4ade80');
+  } else if (itemId === 'loadout') {
+    equipLootedBRWeapon(selectedPrimaryId);
+    weaponSystem.applyCamo(selectedCamoId);
+    weaponSystem.equipOptic(selectedOpticId);
+    weaponSystem.applyMod('extmag', 'epic');
+    weaponSystem.applyMod('recoil', 'epic');
+    hud.updateWeaponMods(weaponSystem.getActiveMods());
+    hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
+    syncPlayerRigWeapon();
+    hud.showMedal('CUSTOM LOADOUT!', `${WEAPON_CATALOG[selectedPrimaryId]?.name || 'PRIMARY'} + 2 EPIC MODS`, '#f5c518');
+  }
+
+  syncPlayerCombatHUD();
+  syncWeaponHUD();
+  hud.showBuyStation?.(brCash, getBuyStationCatalog());
+}
+
+function triggerWorldPing() {
+  if (gameState !== 'playing' || !player.alive || isSpectating) return;
+  camera.updateMatrixWorld(true);
+  camera.getWorldPosition(_pingRayOrigin);
+  camera.getWorldDirection(_pingRayDir);
+
+  const maxRange = gameMode === 'br' ? 220 : 85;
+  const pTeam = getPlayerTeam();
+  const botHit = botManager.raycastBots(_pingRayOrigin, _pingRayDir, maxRange, pTeam);
+  const remoteHit = raycastRemotePlayers(_pingRayOrigin, _pingRayDir, maxRange);
+  const worldHit = raycastColliders(
+    _pingRayOrigin,
+    _pingRayDir,
+    maxRange,
+    activeArena.colliders,
+    activeArena.getGroundHeight
+  );
+
+  const botDist = botHit ? botHit.distance : Infinity;
+  const remoteDist = remoteHit ? remoteHit.distance : Infinity;
+  const worldDist = worldHit ? worldHit.distance : Infinity;
+
+  let kind = 'move';
+  let label = 'MOVE HERE';
+  let pt = null;
+
+  if (remoteHit && remoteDist <= botDist && remoteDist <= worldDist) {
+    kind = 'enemy';
+    label = `ENEMY ${Math.round(remoteDist)}M`;
+    pt = remoteHit.point;
+  } else if (botHit && botDist <= worldDist) {
+    kind = 'enemy';
+    label = `ENEMY ${Math.round(botDist)}M`;
+    pt = botHit.point;
+  } else if (worldHit) {
+    pt = worldHit.point;
+    const nearBs = gameMode === 'br' ? worldInteractives.getNearbyBuyStation?.(pt, 5.5) : null;
+    if (nearBs) {
+      kind = 'buy';
+      label = 'BUY STATION';
+    } else {
+      label = `PING ${Math.round(worldDist)}M`;
+    }
+  } else {
+    pt = _pingRayOrigin.clone().addScaledVector(_pingRayDir, 60);
+    pt.y = getGroundY(pt.x, pt.z) + 0.5;
+    label = 'MOVE 60M';
+  }
+
+  worldInteractives.spawnWorldPing?.({
+    x: pt.x,
+    y: pt.y,
+    z: pt.z,
+    kind,
+    label,
+    senderName: playerCallsign
+  });
+  soundFX.playPing?.(kind);
+  hud.showLootToast(
+    kind === 'enemy' ? `PINGED HOSTILE (${label})` : `PINGED: ${label}`,
+    kind === 'enemy' ? 'legendary' : (kind === 'buy' ? 'epic' : 'rare')
+  );
+  if (netClient.inRoom) {
+    netClient.sendPing?.({ x: pt.x, y: pt.y, z: pt.z, kind, label });
   }
 }
 
@@ -3209,12 +3567,21 @@ function toggleSnowboard() {
 function updateSnowboardRide(dt) {
   if (!isSnowboarding) return;
 
-  const rawLookX = pendingMouseDX * MOUSE_SENS + pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens;
-  const rawLookY = pendingMouseDY * MOUSE_SENS + pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens;
+  const gyroRadPerDeg = 0.0175 * (playerSettings.gyroSens || 1.0);
+  const rawLookX =
+    pendingMouseDX * MOUSE_SENS +
+    pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens +
+    pendingGyroDX * gyroRadPerDeg;
+  const rawLookY =
+    pendingMouseDY * MOUSE_SENS +
+    pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens +
+    pendingGyroDY * gyroRadPerDeg;
   pendingMouseDX = 0;
   pendingMouseDY = 0;
   pendingTouchDX = 0;
   pendingTouchDY = 0;
+  pendingGyroDX = 0;
+  pendingGyroDY = 0;
 
   player.yaw -= rawLookX;
   player.pitch = Math.max(-0.55, Math.min(0.42, player.pitch - rawLookY * 0.75));
@@ -3400,12 +3767,21 @@ function updateVehicleDriving(dt) {
   if (!activeVehicle) return;
 
   // Allow free camera look delta consumption cleanly
-  const rawLookX = pendingMouseDX * MOUSE_SENS + pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens;
-  const rawLookY = pendingMouseDY * MOUSE_SENS + pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens;
+  const gyroRadPerDeg = 0.0175 * (playerSettings.gyroSens || 1.0);
+  const rawLookX =
+    pendingMouseDX * MOUSE_SENS +
+    pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens +
+    pendingGyroDX * gyroRadPerDeg;
+  const rawLookY =
+    pendingMouseDY * MOUSE_SENS +
+    pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens +
+    pendingGyroDY * gyroRadPerDeg;
   pendingMouseDX = 0;
   pendingMouseDY = 0;
   pendingTouchDX = 0;
   pendingTouchDY = 0;
+  pendingGyroDX = 0;
+  pendingGyroDY = 0;
   player.pitch = Math.max(-0.45, Math.min(0.45, player.pitch - rawLookY * 0.55));
 
   let throttle = touchMoveY;
@@ -3611,12 +3987,21 @@ function startZipline(zip) {
 
 function updateZiplineRide(dt) {
   if (!activeZipline) return;
-  const rawLookX = pendingMouseDX * MOUSE_SENS + pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens;
-  const rawLookY = pendingMouseDY * MOUSE_SENS + pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens;
+  const gyroRadPerDeg = 0.0175 * (playerSettings.gyroSens || 1.0);
+  const rawLookX =
+    pendingMouseDX * MOUSE_SENS +
+    pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens +
+    pendingGyroDX * gyroRadPerDeg;
+  const rawLookY =
+    pendingMouseDY * MOUSE_SENS +
+    pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens +
+    pendingGyroDY * gyroRadPerDeg;
   pendingMouseDX = 0;
   pendingMouseDY = 0;
   pendingTouchDX = 0;
   pendingTouchDY = 0;
+  pendingGyroDX = 0;
+  pendingGyroDY = 0;
   player.yaw -= rawLookX;
   player.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, player.pitch - rawLookY));
 
@@ -3711,6 +4096,16 @@ function resolveNearbyBRInteraction() {
       rarity: 'epic',
       label: nearTerm.label || 'UPGRADE SKILL CHIP',
       ref: nearTerm
+    };
+  }
+  const nearBuy = worldInteractives.getNearbyBuyStation?.(player.pos, 3.8);
+  if (nearBuy) {
+    return {
+      kind: 'buystation',
+      type: 'buystation',
+      rarity: 'legendary',
+      label: `${nearBuy.name || 'BUY STATION'} ($${brCash})`,
+      ref: nearBuy
     };
   }
   return null;
@@ -3912,6 +4307,214 @@ function updateHardpointMode(dt) {
   }
 }
 
+function resetSnDRoundState(roundNum = 1) {
+  sndState.roundNum = roundNum;
+  sndState.phase = 'live';
+  sndState.roundTimer = 90.0;
+  sndState.bombTimer = 35.0;
+  sndState.plantedSite = null;
+  sndState.actionProgress = 0;
+  sndState.roundEndTimer = 0;
+  sndState.beepTimer = 0;
+  sndState.touchHold = false;
+  sndState.pendingWinnerTeam = null;
+  sndState.attackerTeam = roundNum >= 4 ? 'teamB' : 'teamA';
+  worldInteractives.resetBombVisual?.();
+}
+
+function finishSnDRound(winnerTeam, reasonTitle, reasonSub) {
+  if (sndState.phase === 'round_end') return;
+  sndState.phase = 'round_end';
+  sndState.roundEndTimer = 3.0;
+  sndState.actionProgress = 0;
+  sndState.pendingWinnerTeam = winnerTeam;
+
+  if (winnerTeam === 'teamA') teamAScore += 1;
+  else teamBScore += 1;
+
+  const targetPts = getActiveTargetScore();
+  hud.updateScore(teamAScore, teamBScore, targetPts, matchTimeSec);
+  const myTeam = getPlayerTeam();
+  const weWon = winnerTeam === myTeam;
+  hud.showMedal(reasonTitle, reasonSub, weWon ? '#4ade80' : '#ef4444');
+  soundFX.playMedal?.();
+}
+
+function startNextSnDRound() {
+  const targetPts = getActiveTargetScore();
+  const myTeam = getPlayerTeam();
+  if (teamAScore >= targetPts || teamBScore >= targetPts) {
+    endMatch(myTeam === 'teamB' ? teamBScore >= targetPts : teamAScore >= targetPts);
+    return;
+  }
+
+  const nextNum = sndState.roundNum + 1;
+  const swappedSides = nextNum === 4;
+  resetSnDRoundState(nextNum);
+  combatExtras.clearAll();
+  vfxSystem.clearAll();
+  botManager.setMode('mp', { mpSubMode: 'snd' });
+  respawnPlayer(true);
+  weaponSystem.resetAllAmmo();
+  syncPlayerCombatHUD();
+  syncWeaponHUD();
+
+  const isAtk = getPlayerTeam() === sndState.attackerTeam;
+  hud.showMedal(
+    swappedSides ? `ROUND ${nextNum} • SIDE SWAP!` : `ROUND ${nextNum} / 7`,
+    isAtk ? 'ATTACKERS: PLANT BOMB AT SITE A OR B' : 'DEFENDERS: GUARD SITE A & B',
+    '#f5c518'
+  );
+}
+
+function updateSnDMode(dt) {
+  if (gameMode !== 'mp' || mpSubMode !== 'snd' || matchStage !== 'live') return;
+
+  const myTeam = getPlayerTeam();
+  const playerIsAtk = myTeam === sndState.attackerTeam;
+
+  if (sndState.phase === 'round_end') {
+    sndState.roundEndTimer -= dt;
+    hud.updateSnDHud?.({
+      active: true,
+      roundNum: sndState.roundNum,
+      role: playerIsAtk ? 'atk' : 'def',
+      statusText: `NEXT ROUND IN ${Math.max(0, Math.ceil(sndState.roundEndTimer))}S`,
+      bombPlanted: false,
+      actionProgress: 0,
+      actionLabel: '',
+      canInteract: false
+    });
+    if (sndState.roundEndTimer <= 0) {
+      startNextSnDRound();
+    }
+    return;
+  }
+
+  // Count living Attackers & Defenders (bots + player + remote players)
+  const atkTeam = sndState.attackerTeam;
+  const defTeam = atkTeam === 'teamA' ? 'teamB' : 'teamA';
+  let atkAlive = botManager.getLivingTeamCount ? botManager.getLivingTeamCount(atkTeam) : 0;
+  let defAlive = botManager.getLivingTeamCount ? botManager.getLivingTeamCount(defTeam) : 0;
+  if (player.alive) {
+    if (myTeam === atkTeam) atkAlive += 1;
+    else defAlive += 1;
+  }
+  for (const r of remotePlayers.values()) {
+    if (!r.alive) continue;
+    if (r.team === atkTeam) atkAlive += 1;
+    else if (r.team === defTeam) defAlive += 1;
+  }
+
+  if (sndState.phase === 'live') {
+    sndState.roundTimer -= dt;
+    if (defAlive <= 0) {
+      finishSnDRound(atkTeam, 'ATTACKERS WIN ROUND!', 'ALL DEFENDERS ELIMINATED');
+      return;
+    }
+    if (atkAlive <= 0) {
+      finishSnDRound(defTeam, 'DEFENDERS WIN ROUND!', 'ALL ATTACKERS ELIMINATED');
+      return;
+    }
+    if (sndState.roundTimer <= 0) {
+      finishSnDRound(defTeam, 'DEFENDERS WIN ROUND!', 'TIME EXPIRED');
+      return;
+    }
+  } else if (sndState.phase === 'planted') {
+    sndState.bombTimer -= dt;
+    sndState.beepTimer -= dt;
+    const beepInterval = sndState.bombTimer < 8 ? 0.25 : (sndState.bombTimer < 16 ? 0.5 : 0.9);
+    if (sndState.beepTimer <= 0) {
+      sndState.beepTimer = beepInterval;
+      soundFX.playBombBeep?.(sndState.bombTimer < 8);
+    }
+    if (sndState.bombTimer <= 0) {
+      const site = (worldInteractives.bombSites || []).find((s) => s.id === sndState.plantedSite);
+      if (site) {
+        handleExplosion({
+          pos: new THREE.Vector3(site.x, 1.0, site.z),
+          radius: 14,
+          maxDamage: 180,
+          ownerName: 'C4 BOMB',
+          ownerTeam: atkTeam,
+          weaponName: 'C4 DETONATION',
+          big: true
+        });
+        soundFX.playExplosion?.(true);
+      }
+      finishSnDRound(atkTeam, 'TARGET DESTROYED!', `SITE ${sndState.plantedSite || 'A'} DETONATED`);
+      return;
+    }
+    if (defAlive <= 0) {
+      finishSnDRound(atkTeam, 'ATTACKERS WIN ROUND!', 'DEFENDERS WIPED OUT');
+      return;
+    }
+  }
+
+  // Player Plant / Defuse interaction check
+  const nearSite = player.alive ? worldInteractives.getNearbyBombSite?.(player.pos, 4.2) : null;
+  const canPlant = Boolean(nearSite && sndState.phase === 'live' && playerIsAtk);
+  const canDefuse = Boolean(
+    nearSite &&
+    sndState.phase === 'planted' &&
+    !playerIsAtk &&
+    nearSite.id === sndState.plantedSite
+  );
+  const canInteract = canPlant || canDefuse;
+  const holdingBomb = Boolean(canInteract && (keys.has('KeyF') || sndState.touchHold));
+
+  if (holdingBomb) {
+    const reqSec = canPlant ? 3.0 : 3.5;
+    sndState.actionProgress = Math.min(1.0, sndState.actionProgress + dt / reqSec);
+    if (sndState.actionProgress >= 1.0) {
+      sndState.actionProgress = 0;
+      sndState.touchHold = false;
+      if (canPlant && nearSite) {
+        sndState.phase = 'planted';
+        sndState.plantedSite = nearSite.id;
+        sndState.bombTimer = 35.0;
+        sndState.beepTimer = 0.2;
+        worldInteractives.setBombPlanted?.(nearSite.id);
+        soundFX.playBombPlant?.();
+        hud.showMedal(`BOMB PLANTED AT SITE ${nearSite.id}!`, 'DEFEND FOR 35 SECONDS', '#ef4444');
+      } else if (canDefuse) {
+        soundFX.playBombDefuse?.();
+        worldInteractives.resetBombVisual?.();
+        finishSnDRound(defTeam, 'BOMB DEFUSED!', 'DEFENDERS WIN THE ROUND');
+        return;
+      }
+    }
+  } else {
+    sndState.actionProgress = Math.max(0, sndState.actionProgress - dt * 1.4);
+  }
+
+  const mm = Math.floor(Math.max(0, sndState.phase === 'planted' ? sndState.bombTimer : sndState.roundTimer) / 60);
+  const ss = Math.floor(Math.max(0, sndState.phase === 'planted' ? sndState.bombTimer : sndState.roundTimer) % 60);
+  const clockStr = `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+  const statusText = sndState.phase === 'planted'
+    ? `BOMB AT SITE ${sndState.plantedSite} • ${Math.max(0, Math.ceil(sndState.bombTimer))}S`
+    : (playerIsAtk ? `PLANT AT A / B • ${clockStr}` : `DEFEND A & B • ${clockStr}`);
+
+  let actionLabel = '';
+  if (canPlant) {
+    actionLabel = holdingBomb ? `PLANTING AT SITE ${nearSite.id}...` : `HOLD [F] TO PLANT AT SITE ${nearSite.id}`;
+  } else if (canDefuse) {
+    actionLabel = holdingBomb ? `DEFUSING SITE ${nearSite.id}...` : `HOLD [F] TO DEFUSE BOMB`;
+  }
+
+  hud.updateSnDHud?.({
+    active: true,
+    roundNum: sndState.roundNum,
+    role: playerIsAtk ? 'atk' : 'def',
+    statusText,
+    bombPlanted: sndState.phase === 'planted',
+    actionProgress: sndState.actionProgress,
+    actionLabel,
+    canInteract,
+    touchLabel: canDefuse ? 'DEFUSE' : 'PLANT'
+  });
+}
+
 function pickupNearbyLoot() {
   if (gameMode !== 'br' || dropPhase !== 'landed' || gameState !== 'playing' || !player.alive || isKnocked) return;
 
@@ -3942,6 +4545,10 @@ function pickupNearbyLoot() {
   }
   if (prompt.kind === 'terminal' && prompt.ref) {
     activateUpgradeTerminal(prompt.ref);
+    return;
+  }
+  if (prompt.kind === 'buystation' && prompt.ref) {
+    openBuyStationMenu(prompt.ref);
     return;
   }
 
@@ -4017,8 +4624,10 @@ function pickupNearbyLoot() {
     soundFX.playModEquip();
     hud.showMedal('AIRDROP CLAIMED!', `${WEAPON_CATALOG[dropWeapon].name} + 200 ARMOR + LEGENDARY MOD`, '#f5c518');
     hud.showLootToast('AIRDROP: LEGENDARY GEAR EQUIPPED!', 'legendary');
+    addBRCash(500, 'AIRDROP');
   } else {
     applyLootItemDescriptor(item);
+    addBRCash(150, 'LOOT');
   }
 
   nearbyLoot = null;
@@ -4353,7 +4962,10 @@ function beginLiveBRDrop() {
   brStormDamageAccum = 0;
   nearbyLoot = null;
   lastAirdropBanner = '';
+  brCash = 400;
+  hud.updateBRCash?.(brCash);
   closeDeathBoxMenu({ relock: false });
+  closeBuyStationMenu({ relock: false });
   deactivateActiveSkill();
   syncUavState();
   skillCharge = 0;
@@ -4540,6 +5152,10 @@ function resetMatch() {
   playerDeaths = 0;
   playerHeadshots = 0;
   matchXpEarned = 0;
+  matchDamageDealt = 0;
+  matchShotsFired = 0;
+  matchShotsHit = 0;
+  matchLongestKillM = 0;
 
   firstBloodDone = false;
   multiKillCount = 0;
@@ -4557,6 +5173,7 @@ function resetMatch() {
   brStormDamageAccum = 0;
   currentPoiId = '';
   closeDeathBoxMenu({ relock: false });
+  closeBuyStationMenu({ relock: false });
   if (activeVehicle) exitVehicle();
   if (isSnowboarding) stowSnowboard();
   closeArsenalMenu({ relock: false });
@@ -4581,6 +5198,7 @@ function resetMatch() {
   worldInteractives.clearAll();
   hud.setSkillUpgraded?.(false);
   hud.updateHardpointHud?.({ active: false, zoneName: '', ownerState: 'neutral', timerSec: 0 });
+  hud.updateSnDHud?.({ active: false });
   hud.updateVehicleHud?.({ active: false, speed: 0 });
   hud.updateSpectateHud?.({ active: false, targetName: '' });
   hud.updateKnockedHud?.({ active: false, hasSelfRevive: false, progress: 0, bleedOutSec: 0 });
@@ -4684,6 +5302,20 @@ function resetMatch() {
       worldInteractives.setHardpointState({ zoneIndex: 0, ownerState: 'neutral' });
       const hp = worldInteractives.getActiveHardpoint();
       hud.updateHardpointHud?.({ active: true, zoneName: hp ? hp.name : 'ALPHA', ownerState: 'neutral', timerSec: 35 });
+    } else if (mpSubMode === 'snd') {
+      worldInteractives.initMPSnD?.(mpArena);
+      resetSnDRoundState(1);
+      const isAtk = getPlayerTeam() === sndState.attackerTeam;
+      hud.updateSnDHud?.({
+        active: true,
+        roundNum: 1,
+        role: isAtk ? 'atk' : 'def',
+        statusText: isAtk ? 'PLANT AT A / B • 01:30' : 'DEFEND A & B • 01:30',
+        bombPlanted: false,
+        actionProgress: 0,
+        actionLabel: '',
+        canInteract: false
+      });
     }
     respawnPlayer(true);
     syncScorestreaksHUD();
@@ -4694,6 +5326,7 @@ function resetMatch() {
     lastCountdownWhole = 4;
     const subLabel =
       mpSubMode === 'hardpoint' ? 'HARDPOINT • CAPTURE ZONES' :
+      mpSubMode === 'snd' ? 'SEARCH & DESTROY • FIRST TO 4 ROUNDS' :
       mpSubMode === 'duel' ? '1V1 DUEL • FIRST TO 15' :
       mpSubMode === 'ffa' ? 'FREE-FOR-ALL • FIRST TO 20' :
       '5V5 TDM • READY UP!';
@@ -4720,6 +5353,7 @@ function returnToLobby() {
   streakUavTimer = 0;
   currentPoiId = '';
   closeDeathBoxMenu({ relock: false });
+  closeBuyStationMenu({ relock: false });
   if (activeVehicle) exitVehicle();
   if (isSnowboarding) stowSnowboard();
   closeArsenalMenu({ relock: false });
@@ -4737,6 +5371,7 @@ function returnToLobby() {
   worldInteractives.clearAll();
   hud.setSkillUpgraded?.(false);
   hud.updateHardpointHud?.({ active: false, zoneName: '', ownerState: 'neutral', timerSec: 0 });
+  hud.updateSnDHud?.({ active: false });
   hud.updateVehicleHud?.({ active: false, speed: 0 });
   hud.updateSpectateHud?.({ active: false, targetName: '' });
   hud.updateKnockedHud?.({ active: false, hasSelfRevive: false, progress: 0, bleedOutSec: 0 });
@@ -4819,6 +5454,7 @@ function endMatch(playerWon, brPlacement = null) {
   lastCountdownWhole = -1;
   streakUavTimer = 0;
   closeDeathBoxMenu({ relock: false });
+  closeBuyStationMenu({ relock: false });
   if (activeVehicle) exitVehicle();
   if (isSnowboarding) stowSnowboard();
   closeArsenalMenu({ relock: false });
@@ -4839,6 +5475,7 @@ function endMatch(playerWon, brPlacement = null) {
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
   hud.updateWarmupHud?.({ active: false, phase: 'live', secondsLeft: 0, playersText: '', canSkip: false });
   hud.updateHardpointHud?.({ active: false, zoneName: '', ownerState: 'neutral', timerSec: 0 });
+  hud.updateSnDHud?.({ active: false });
   hud.updateVehicleHud?.({ active: false, speed: 0 });
   hud.updateKnockedHud?.({ active: false, hasSelfRevive: false, progress: 0, bleedOutSec: 0 });
   hud.updateSpectateHud?.({ active: false, targetName: '' });
@@ -4888,6 +5525,36 @@ function endMatch(playerWon, brPlacement = null) {
   hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
 
   const score = playerKills * 100 + playerHeadshots * 50;
+  const accuracyPct = matchShotsFired > 0 ? Math.min(100, Math.round((matchShotsHit / matchShotsFired) * 100)) : 0;
+  const headshotPct = playerKills > 0 ? Math.min(100, Math.round((playerHeadshots / playerKills) * 100)) : 0;
+  const isMvp = Boolean(playerWon || (gameMode === 'mp' && playerKills >= 6) || (gameMode === 'br' && brPlacement === 1));
+  const modeLabel = gameMode === 'br'
+    ? 'BR ISOLATED'
+    : (mpSubMode === 'snd' ? 'MP S&D' : (mpSubMode === 'hardpoint' ? 'MP HARDPOINT' : (mpSubMode === 'duel' ? 'MP 1V1' : (mpSubMode === 'ffa' ? 'MP FFA' : 'MP TDM'))));
+  const resultLabel = gameMode === 'br'
+    ? (brPlacement === 1 ? '#1 VICTORY' : `#${brPlacement} / 16`)
+    : (playerWon ? 'VICTORY' : 'DEFEAT');
+
+  if (!Array.isArray(playerProfile.matchHistory)) {
+    playerProfile.matchHistory = [];
+  }
+  playerProfile.matchHistory.unshift({
+    mode: gameMode,
+    modeLabel,
+    result: resultLabel,
+    won: Boolean(playerWon),
+    isMvp,
+    kills: playerKills,
+    deaths: playerDeaths,
+    damage: Math.round(matchDamageDealt),
+    accuracy: accuracyPct,
+    longestKill: Math.round(matchLongestKillM),
+    date: new Date().toISOString()
+  });
+  playerProfile.matchHistory = playerProfile.matchHistory.slice(0, 10);
+  saveProfile({ immediate: true });
+  hud.renderMatchHistory?.(playerProfile.matchHistory);
+
   hud.showOverlay(playerWon ? 'victory' : 'defeat', {
     mode: gameMode,
     playerWon,
@@ -4899,6 +5566,11 @@ function endMatch(playerWon, brPlacement = null) {
     deaths: playerDeaths,
     headshots: playerHeadshots,
     score,
+    damage: Math.round(matchDamageDealt),
+    accuracyPct,
+    headshotPct,
+    longestKillM: Math.round(matchLongestKillM),
+    isMvp,
     matchTimeSec,
     xpEarned: matchXpEarned
   });
@@ -5062,11 +5734,17 @@ function handleMeleeAttack(config, origin, direction) {
 
 function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isMelee }) {
   player.firingTimer = 0.30;
+  if (skillActiveId === 'cloak') {
+    deactivateActiveSkill();
+    hud.showLootToast('ACTIVE CAMO BROKEN BY GUNFIRE!', 'common');
+  }
 
   if (isMelee || config.isMelee) {
     handleMeleeAttack(config, origin, direction);
     return;
   }
+
+  matchShotsFired += 1;
 
   const pTeam = getPlayerTeam();
   const inTpp = isUsingTppCamera();
@@ -5233,6 +5911,7 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
     );
     if (res.hit) {
       anyHit = true;
+      matchDamageDealt += info.totalDamage;
       if (res.killed) anyKilled = true;
       if (info.anyHeadshot) anyHeadshot = true;
       if (res.hitArmor) anyHitArmor = true;
@@ -5250,6 +5929,7 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
   for (const [remote, info] of hitRemotesMap.entries()) {
     lastKillMeta = { isMelee: false, distance: info.distance };
     anyHit = true;
+    matchDamageDealt += info.totalDamage;
     if (info.anyHeadshot) anyHeadshot = true;
     const hitArm = remote.armor > 0;
     if (hitArm) anyHitArmor = true;
@@ -5273,6 +5953,7 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
   }
 
   if (anyHit) {
+    matchShotsHit += 1;
     hud.showHitmarker(anyKilled, anyHeadshot, anyHitArmor, anyBrokeArmor);
     soundFX.playHitmarker(anyKilled);
     if (anyBrokeArmor) {
@@ -5834,7 +6515,7 @@ hud.setCallbacks({
   onSelectMpSubMode(subMode) {
     soundFX.unlock();
     soundFX.playUiClick();
-    if (['tdm', 'hardpoint', 'duel', 'ffa'].includes(subMode)) {
+    if (['tdm', 'hardpoint', 'snd', 'duel', 'ffa'].includes(subMode)) {
       mpSubMode = subMode;
       hud.setMpSubMode?.(mpSubMode);
     }
@@ -5843,6 +6524,7 @@ hud.setCallbacks({
     soundFX.unlock();
     soundFX.playUiClick();
     hud.renderMissions?.(cachedMissionsData, netClient.isLoggedIn);
+    hud.renderMatchHistory?.(playerProfile.matchHistory || []);
     if (typeof netClient.fetchLeaderboard === 'function') {
       const res = await netClient.fetchLeaderboard();
       hud.renderLeaderboard?.(res && Array.isArray(res.leaderboard) ? res.leaderboard : []);
@@ -5934,6 +6616,46 @@ hud.setCallbacks({
     soundFX.unlock();
     soundFX.playUiClick?.();
     toggleTacticalMap(forceState);
+  },
+  onBuyStationPurchase(itemId) {
+    soundFX.unlock();
+    purchaseBuyStationItem(itemId);
+  },
+  onBuyStationClose() {
+    soundFX.unlock();
+    closeBuyStationMenu({ relock: true });
+  },
+  onPingWorld() {
+    soundFX.unlock();
+    triggerWorldPing();
+  },
+  onBombActionHold(held) {
+    soundFX.unlock();
+    sndState.touchHold = Boolean(held);
+  },
+  onSelectGunsmithAttachment(weaponId, slotKey, attachmentId) {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    if (!playerProfile.gunsmith || typeof playerProfile.gunsmith !== 'object') {
+      playerProfile.gunsmith = {};
+    }
+    if (!playerProfile.gunsmith[weaponId] || typeof playerProfile.gunsmith[weaponId] !== 'object') {
+      playerProfile.gunsmith[weaponId] = {};
+    }
+    playerProfile.gunsmith[weaponId][slotKey] = attachmentId;
+    weaponSystem.setAllGunsmithLoadouts?.(playerProfile.gunsmith);
+    weaponSystem.resetAllAmmo();
+    saveProfile();
+    renderPrimaryGunsmithUI();
+    syncWeaponHUD();
+  },
+  onGyroLook({ dx, dy }) {
+    if (gameState !== 'playing' || !player.alive) return;
+    const mode = playerSettings.gyroMode || 'off';
+    if (mode === 'off') return;
+    if (mode === 'ads' && !weaponSystem.isAiming) return;
+    pendingGyroDX += Number(dx) || 0;
+    pendingGyroDY += Number(dy) || 0;
   }
 });
 
@@ -5946,8 +6668,8 @@ document.addEventListener('pointerlockchange', () => {
     weaponSystem.setAiming(false);
     keys.clear();
 
-    // Do NOT pause when unlocking pointer for Death Box, Arsenal, Tactical Map, BR Spectate, or Touch mode
-    if (isDeathBoxMenuOpen || isArsenalMenuOpen || isTacticalMapOpen || isSpectating || isTouchMode) return;
+    // Do NOT pause when unlocking pointer for Death Box, Arsenal, Buy Station, Tactical Map, BR Spectate, or Touch mode
+    if (isDeathBoxMenuOpen || isArsenalMenuOpen || isBuyStationOpen || isTacticalMapOpen || isSpectating || isTouchMode) return;
 
     if (gameState === 'playing') {
       gameState = 'paused';
@@ -5995,6 +6717,10 @@ canvas.addEventListener('mousedown', (e) => {
   }
   if (isArsenalMenuOpen) {
     closeArsenalMenu({ relock: true });
+    return;
+  }
+  if (isBuyStationOpen) {
+    closeBuyStationMenu({ relock: true });
     return;
   }
   if (isTacticalMapOpen) {
@@ -6088,6 +6814,10 @@ window.addEventListener('keydown', (e) => {
     closeArsenalMenu({ relock: true });
     return;
   }
+  if (e.code === 'Escape' && isBuyStationOpen) {
+    closeBuyStationMenu({ relock: true });
+    return;
+  }
   if ((e.code === 'Escape' || e.code === 'KeyM') && isTacticalMapOpen && !e.repeat) {
     toggleTacticalMap(false);
     return;
@@ -6146,6 +6876,12 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyT' && !e.repeat) {
     soundFX.unlock();
     hud.toggleRadioMenu?.();
+    return;
+  }
+
+  if (e.code === 'KeyZ' && !e.repeat) {
+    soundFX.unlock();
+    triggerWorldPing();
     return;
   }
 
@@ -6380,6 +7116,24 @@ function updatePlayer(dt) {
   if (!player.alive) {
     player.deathTimer += dt;
     if (gameMode === 'mp') {
+      if (mpSubMode === 'snd') {
+        // S&D: No mid-round respawn — spectate a living teammate until the round finishes!
+        const myTeam = getPlayerTeam();
+        const livingAllies = (botManager.getLivingBots ? botManager.getLivingBots() : []).filter((b) => b.team === myTeam);
+        if (livingAllies.length > 0) {
+          const ally = livingAllies[0];
+          const fwdX = -Math.sin(ally.yaw || 0);
+          const fwdZ = -Math.cos(ally.yaw || 0);
+          _specCamPos.set(ally.pos.x - fwdX * 4.2, ally.pos.y + 2.35, ally.pos.z - fwdZ * 4.2);
+          camera.position.lerp(_specCamPos, 1 - Math.exp(-8 * dt));
+          _specLookPos.set(ally.pos.x, ally.pos.y + 1.35, ally.pos.z);
+          camera.lookAt(_specLookPos);
+          hud.updateRespawn(0);
+          return { lookDeltaX: 0, lookDeltaY: 0 };
+        }
+        updatePlayerCamera(dt);
+        return { lookDeltaX: 0, lookDeltaY: 0 };
+      }
       player.respawnTimer -= dt;
       syncPlayerCombatHUD();
       if (player.respawnTimer <= 0) {
@@ -6421,12 +7175,21 @@ function updatePlayer(dt) {
   const sensMult = weaponSystem.isScoped
     ? Math.min(0.45, playerSettings.adsSens * 0.45)
     : (weaponSystem.isAiming ? playerSettings.adsSens : 1.0);
-  const rawLookX = pendingMouseDX * MOUSE_SENS + pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens;
-  const rawLookY = pendingMouseDY * MOUSE_SENS + pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens;
+  const gyroRadPerDeg = 0.0175 * (playerSettings.gyroSens || 1.0);
+  const rawLookX =
+    pendingMouseDX * MOUSE_SENS +
+    pendingTouchDX * TOUCH_LOOK_SENS * playerSettings.touchSens +
+    pendingGyroDX * gyroRadPerDeg;
+  const rawLookY =
+    pendingMouseDY * MOUSE_SENS +
+    pendingTouchDY * TOUCH_LOOK_SENS * playerSettings.touchSens +
+    pendingGyroDY * gyroRadPerDeg;
   pendingMouseDX = 0;
   pendingMouseDY = 0;
   pendingTouchDX = 0;
   pendingTouchDY = 0;
+  pendingGyroDX = 0;
+  pendingGyroDY = 0;
 
   const appliedLookX = rawLookX * sensMult;
   const appliedLookY = rawLookY * sensMult;
@@ -6807,7 +7570,7 @@ netClient.setHandlers({
     if (msg && (msg.mode === 'mp' || msg.mode === 'br') && gameState === 'lobby' && msg.mode !== gameMode) {
       selectGameMode(msg.mode);
     }
-    if (msg && msg.subMode && ['tdm', 'hardpoint', 'duel', 'ffa'].includes(msg.subMode)) {
+    if (msg && msg.subMode && ['tdm', 'hardpoint', 'snd', 'duel', 'ffa'].includes(msg.subMode)) {
       mpSubMode = msg.subMode;
       hud.setMpSubMode?.(mpSubMode);
     }
@@ -6961,7 +7724,7 @@ netClient.setHandlers({
           if (k !== 'YOU' && v > maxOpp) maxOpp = v;
         }
         teamBScore = maxOpp;
-      } else if (mpSubMode !== 'hardpoint') {
+      } else if (mpSubMode !== 'hardpoint' && mpSubMode !== 'snd') {
         if (msg.killerTeam === 'teamA') teamAScore += 1;
         else if (msg.killerTeam === 'teamB') teamBScore += 1;
         if (msg.scores) {
@@ -7004,6 +7767,7 @@ netClient.setHandlers({
       matchXpEarned += 45;
       awardXP(45, 15);
       const newTotalKills = getTotalLifetimeKills();
+    awardActiveWeaponXp(isHeadshot ? 75 : 50);
       for (let c = 0; c < WEAPON_CAMOS.length; c++) {
         const camo = WEAPON_CAMOS[c];
         if (camo && camo.unlockKills && prevTotalKills < camo.unlockKills && newTotalKills >= camo.unlockKills) {
@@ -7021,6 +7785,8 @@ netClient.setHandlers({
       triggerKillMedals(Boolean(msg.isHeadshot), msg.weaponName === 'COMBAT KNIFE', lastKillMeta.distance || 0);
       if (gameMode === 'mp') {
         addStreakScore(100 + (msg.isHeadshot ? 25 : 0));
+      } else if (gameMode === 'br') {
+        addBRCash(300 + (msg.isHeadshot ? 100 : 0), msg.isHeadshot ? 'HEADSHOT KILL' : 'ELIMINATION');
       }
       hud.showHitmarker(true, Boolean(msg.isHeadshot), false, false);
       soundFX.playHitmarker(true);
@@ -7207,6 +7973,19 @@ netClient.setHandlers({
     } else if (msg.targetId !== netClient.playerId) {
       hud.showLootToast(`${msg.byName || 'SQUAD'} REVIVED A TEAMMATE!`, 'rare');
     }
+  },
+  onWorldPing(msg) {
+    if (!msg || gameState !== 'playing') return;
+    worldInteractives.spawnWorldPing?.({
+      x: Number(msg.x) || 0,
+      y: Number(msg.y) || 0,
+      z: Number(msg.z) || 0,
+      kind: msg.kind || 'move',
+      label: msg.label || 'PING',
+      senderName: msg.senderName || 'ALLY'
+    });
+    soundFX.playPing?.(msg.kind || 'move');
+    hud.showLootToast(`${msg.senderName || 'ALLY'} PINGED: ${msg.label || 'LOCATION'}`, msg.kind === 'enemy' ? 'legendary' : 'rare');
   }
 });
 
@@ -7447,6 +8226,9 @@ function animate(now) {
     if (isArsenalMenuOpen && (!player.alive || player.pos.distanceTo(openArsenalPos) > 5.0)) {
       closeArsenalMenu({ relock: false });
     }
+    if (isBuyStationOpen && (!player.alive || player.pos.distanceTo(openBuyStationPos) > 5.2)) {
+      closeBuyStationMenu({ relock: false });
+    }
 
     const platingProgress = player.isPlating
       ? Math.max(0, Math.min(1, 1 - player.platingTimer / PLATING_DURATION))
@@ -7605,6 +8387,8 @@ function animate(now) {
 
     if (gameMode === 'mp' && mpSubMode === 'hardpoint' && matchStage === 'live') {
       updateHardpointMode(dt);
+    } else if (gameMode === 'mp' && mpSubMode === 'snd' && matchStage === 'live') {
+      updateSnDMode(dt);
     }
 
     const botsCanFight = matchStage === 'live' || matchStage === 'warmup';
@@ -7619,6 +8403,7 @@ function animate(now) {
         position: player.pos,
         yaw: player.yaw,
         alive: player.alive,
+        isCloaked: skillActiveId === 'cloak',
         team: getPlayerTeam()
       },
       botsCanFight,
@@ -7626,6 +8411,53 @@ function animate(now) {
       _smokeCheckFn,
       activeHpPos
     );
+
+    // Check Trap Master Electric Tripwire triggers against hostile bots & remote players
+    if (matchStage === 'live' && typeof worldInteractives.checkTrapTriggers === 'function') {
+      const trapTargets = [];
+      const pTeam = getPlayerTeam();
+      for (let i = 0; i < botManager.bots.length; i++) {
+        const b = botManager.bots[i];
+        if (b.activeInMode && b.alive && b.team !== pTeam) {
+          trapTargets.push({ kind: 'bot', ref: b, pos: b.pos, team: b.team });
+        }
+      }
+      for (const r of remotePlayers.values()) {
+        if (r.alive && isRemotePlayerHostile(r)) {
+          trapTargets.push({ kind: 'remote', ref: r, pos: r.pos, team: r.team });
+        }
+      }
+      const trapHits = worldInteractives.checkTrapTriggers(trapTargets);
+      if (Array.isArray(trapHits) && trapHits.length > 0) {
+        const trapDmg = skillUpgraded ? 70 : 55;
+        for (let h = 0; h < trapHits.length; h++) {
+          const hit = trapHits[h];
+          const tgt = hit && hit.target;
+          if (!tgt) continue;
+          soundFX.playElectricShock?.();
+          if (tgt.kind === 'bot' && tgt.ref) {
+            const res = botManager.damageBot(tgt.ref, trapDmg, 'YOU', pTeam, 'ELECTRIC TRAP', false);
+            if (res.hit) {
+              vfxSystem.spawnHitSparks(tgt.ref.pos, new THREE.Vector3(0, 1, 0), 'armor');
+              spawnWorldDamageNumber(tgt.ref.pos, trapDmg, { hitArmor: true });
+              hud.showHitmarker(res.killed, false, res.hitArmor, res.brokeArmor);
+              hud.showLootToast(res.killed ? 'ELECTRIC TRAP ELIMINATION!' : `ELECTRIC TRAP HIT (-${trapDmg})`, 'epic');
+            }
+          } else if (tgt.kind === 'remote' && tgt.ref && netClient.inRoom && !isInvulnerableStage()) {
+            tgt.ref.rig.flashHit(0.1);
+            spawnWorldDamageNumber(tgt.ref.pos, trapDmg, { hitArmor: true });
+            netClient.sendDamage({
+              targetId: tgt.ref.id,
+              amount: trapDmg,
+              isHeadshot: false,
+              weaponName: 'ELECTRIC TRAP',
+              fromPos: { x: tgt.ref.pos.x, y: tgt.ref.pos.y, z: tgt.ref.pos.z }
+            });
+            hud.showLootToast(`ELECTRIC TRAP SHOCKED ${tgt.ref.name}!`, 'epic');
+          }
+        }
+      }
+    }
 
     updateVisualSoundRadar(dt);
     updateRemotePlayers(dt);

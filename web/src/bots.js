@@ -1165,7 +1165,7 @@ export class BotManager {
     return bestResult;
   }
 
-  _acquireTarget(bot, playerPos, playerAlive, playerTeam, smokeCheckFn = null) {
+  _acquireTarget(bot, playerPos, playerAlive, playerTeam, smokeCheckFn = null, playerCloaked = false) {
     const detectRange = this._isBigMap() ? DETECT_RANGE_BIG : DETECT_RANGE_SMALL;
     let bestTarget = null;
     let bestDistSq = detectRange * detectRange;
@@ -1189,7 +1189,7 @@ export class BotManager {
       }
     }
 
-    if (bot.team !== playerTeam && playerAlive && playerPos) {
+    if (bot.team !== playerTeam && playerAlive && playerPos && !playerCloaked) {
       const dx = playerPos.x - bot.pos.x;
       const dz = playerPos.z - bot.pos.z;
       const dSq = dx * dx + dz * dz;
@@ -1239,7 +1239,7 @@ export class BotManager {
     const botHit = this.raycastBots(_muzzleWorld, _shotDir, worldDist, bot.team);
 
     let playerHit = null;
-    if (bot.team !== playerTeam && playerAlive && playerPos) {
+    if (bot.team !== playerTeam && playerAlive && playerPos && !playerCloaked) {
       const pMaxDist = botHit ? botHit.distance : worldDist;
       const pBox = rayAABB(
         _muzzleWorld.x, _muzzleWorld.y, _muzzleWorld.z,
@@ -1332,6 +1332,7 @@ export class BotManager {
 
     const playerPos = playerState ? (playerState.pos || playerState.position || null) : null;
     const playerAlive = Boolean(playerState && playerState.alive);
+    const playerCloaked = Boolean(playerState && playerState.isCloaked);
     const playerTeam = playerState?.team || (this.mode === 'br' ? 'player' : 'teamA');
     const fireRange = this._isBigMap() ? FIRE_RANGE_BIG : FIRE_RANGE_SMALL;
 
@@ -1353,7 +1354,7 @@ export class BotManager {
             bot.rig.group.visible = false;
           }
         }
-        if (isRoundActive && this.mode === 'mp') {
+        if (isRoundActive && this.mode === 'mp' && this.mpSubMode !== 'snd') {
           bot.respawnTimer -= dt;
           if (bot.respawnTimer <= 0) {
             this._spawnBot(bot, playerPos, -1);
@@ -1454,14 +1455,14 @@ export class BotManager {
       if (bot.scanTimer <= 0) {
         bot.scanTimer = 0.16 + Math.random() * 0.10;
         const prevTarget = bot.target;
-        bot.target = this._acquireTarget(bot, playerPos, playerAlive, playerTeam, smokeCheckFn);
+        bot.target = this._acquireTarget(bot, playerPos, playerAlive, playerTeam, smokeCheckFn, playerCloaked);
         if (bot.target && (!prevTarget || prevTarget.type !== bot.target.type || prevTarget.bot !== bot.target.bot)) {
           bot.reactionTimer = 0.22 + Math.random() * 0.18;
         }
       } else if (bot.target) {
         if (bot.target.type === 'bot' && (!bot.target.bot.alive || !bot.target.bot.activeInMode)) {
           bot.target = null;
-        } else if (bot.target.type === 'player' && !playerAlive) {
+        } else if (bot.target.type === 'player' && (!playerAlive || playerCloaked)) {
           bot.target = null;
         } else if (smokeCheckFn) {
           _botEye.set(bot.pos.x, bot.pos.y + BOT_EYE_HEIGHT, bot.pos.z);
@@ -1688,6 +1689,15 @@ export class BotManager {
         aimPitch
       });
     }
+  }
+
+  getLivingTeamCount(team) {
+    let count = 0;
+    for (let i = 0; i < this.bots.length; i++) {
+      const b = this.bots[i];
+      if (b.activeInMode && b.alive && b.team === team) count++;
+    }
+    return count;
   }
 
   getMinimapEntities() {

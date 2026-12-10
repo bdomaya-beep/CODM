@@ -5967,3 +5967,499 @@ body {
   letter-spacing: 0.04em;
 }
 
+/* ==========================================================================
+   Phase 1: BR Cash Pill, Black Market Buy Station & 3D Ping Button
+   ========================================================================== */
+.br-pill-cash {
+  border-color: #f5c518;
+  color: #fde68a;
+  background: rgba(245, 197, 24, 0.14);
+}
+
+.br-pill-cash strong {
+  color: #f5c518;
+}
+
+.touch-btn-ping {
+  border-color: rgba(56, 226, 255, 0.72);
+  color: #67e8f9;
+}
+
+.buystation-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(470px, 94vw);
+  max-height: 84vh;
+  overflow-y: auto;
+  z-index: 56;
+  background: rgba(8, 14, 24, 0.97);
+  border: 3px solid #f5c518;
+  box-shadow: 0 0 28px rgba(245, 197, 24, 0.25), 6px 6px 0 #000000;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.buystation-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.buystation-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.buystation-badge {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 3px 7px;
+  background: #f5c518;
+  color: #0b111c;
+  letter-spacing: 0.06em;
+}
+
+.buystation-title {
+  font-size: 14px;
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: 0.08em;
+}
+
+.buystation-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.buystation-cash {
+  font-size: 14px;
+  font-weight: 900;
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.14);
+  border: 2px solid #22c55e;
+  padding: 3px 9px;
+  letter-spacing: 0.06em;
+}
+
+.buystation-items {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.buystation-item-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  background: rgba(15, 25, 39, 0.94);
+  border: 2px solid #334e68;
+  color: #e2e8f0;
+  font-family: var(--font-pixel);
+  cursor: pointer;
+  transition: border-color 0.08s linear, background-color 0.08s linear;
+}
+
+.buystation-item-btn:hover:not(.cannot-afford) {
+  border-color: #f5c518;
+  background: rgba(45, 38, 14, 0.82);
+}
+
+.buystation-item-btn.cannot-afford {
+  opacity: 0.5;
+  cursor: not-allowed;
+  border-color: #3b2226;
+}
+
+.buystation-item-price {
+  font-size: 12px;
+  font-weight: 900;
+  color: #4ade80;
+  padding: 4px 8px;
+  border: 2px solid #22c55e;
+  background: rgba(34, 197, 94, 0.14);
+  white-space: nowrap;
+}
+
+.buystation-item-btn.cannot-afford .buystation-item-price {
+  color: #f87171;
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+/* ==========================================================================
+   Phase 2: Search & Destroy (S&D) Bomb Mode HUD
+   ========================================================================== */
+.snd-hud {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  background: rgba(10, 16, 26, 0.9);
+  border: 2px solid #f5c518;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.snd-hud.planted {
+  border-color: #ef4444;
+  background: rgba(45, 10, 14, 0.92);
+  animation: snd-pulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes snd-pulse {
+  from { box-shadow: 0 0 6px rgba(239, 68, 68, 0.35); }
+  to { box-shadow: 0 0 18px rgba(239, 68, 68, 0.8); }
+}
+
+.snd-top-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.snd-round-badge {
+  padding: 2px 6px;
+  background: #1e293b;
+  border: 1px solid #64748b;
+  color: #f8fafc;
+}
+
+.snd-role-badge {
+  padding: 2px 7px;
+  font-weight: 900;
+}
+
+.snd-role-badge.atk {
+  background: rgba(245, 197, 24, 0.2);
+  border: 1px solid #f5c518;
+  color: #f5c518;
+}
+
+.snd-role-badge.def {
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid #38bdf8;
+  color: #38bdf8;
+}
+
+.snd-status-text {
+  color: #e2e8f0;
+}
+
+.snd-hud.planted .snd-status-text {
+  color: #fca5a5;
+}
+
+.snd-action-wrap {
+  width: min(260px, 76vw);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.snd-action-label {
+  font-size: 9px;
+  font-weight: 900;
+  color: #fde68a;
+  text-align: center;
+  letter-spacing: 0.06em;
+}
+
+.snd-action-track {
+  height: 7px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid #f5c518;
+  overflow: hidden;
+}
+
+.snd-action-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #4ade80);
+  transition: width 0.05s linear;
+}
+
+.touch-btn-bomb {
+  border-color: #f5c518;
+  color: #f5c518;
+  background: rgba(56, 40, 8, 0.88);
+  box-shadow: 0 0 14px rgba(245, 197, 24, 0.45);
+}
+
+/* Phase 3: Poltergeist Optical Cloak Vignette */
+.skill-vignette.skill-cloak {
+  box-shadow: inset 0 0 78px rgba(34, 211, 238, 0.45), inset 0 0 140px rgba(99, 102, 241, 0.25);
+  border: 2px solid rgba(34, 211, 238, 0.45);
+}
+
+/* ==========================================================================
+   Phase 4: 5-Slot CODM Gunsmith & Weapon Leveling
+   ========================================================================== */
+.gunsmith-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 2px solid #24384e;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gunsmith-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gunsmith-header .selector-section-title {
+  margin-bottom: 0;
+}
+
+.gunsmith-level-badge {
+  font-size: 9px;
+  font-weight: 900;
+  color: #f5c518;
+  background: rgba(245, 197, 24, 0.14);
+  border: 1px solid #f5c518;
+  padding: 2px 7px;
+  letter-spacing: 0.05em;
+}
+
+.gunsmith-xp-track {
+  height: 5px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid #334155;
+  overflow: hidden;
+}
+
+.gunsmith-xp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #f5c518);
+  transition: width 0.2s ease;
+}
+
+.gunsmith-stats-bars {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.gs-stat-col {
+  background: rgba(12, 20, 32, 0.85);
+  border: 1px solid #24384e;
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gs-stat-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 8px;
+  color: #94a3b8;
+}
+
+.gs-stat-val {
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.gs-stat-val.up {
+  color: #4ade80;
+}
+
+.gs-stat-val.down {
+  color: #f87171;
+}
+
+.gs-stat-track {
+  height: 5px;
+  background: #0f172a;
+  overflow: hidden;
+}
+
+.gs-stat-fill {
+  height: 100%;
+  background: #38bdf8;
+}
+
+.gs-stat-fill.up {
+  background: #4ade80;
+}
+
+.gs-stat-fill.down {
+  background: #f87171;
+}
+
+.gunsmith-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 6px;
+}
+
+.gs-slot-btn {
+  text-align: left;
+  padding: 7px 8px;
+  background: #0f1924;
+  border: 2px solid #2c4154;
+  color: #e2e8f0;
+  font-family: var(--font-pixel);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gs-slot-btn:hover {
+  border-color: #38bdf8;
+  background: #142334;
+}
+
+.gs-slot-btn.equipped {
+  border-color: #f5c518;
+  background: rgba(54, 42, 10, 0.55);
+}
+
+.gs-slot-kicker {
+  font-size: 8px;
+  color: #94a3b8;
+  letter-spacing: 0.06em;
+}
+
+.gs-slot-name {
+  font-size: 9px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.gs-slot-btn.equipped .gs-slot-name {
+  color: #f5c518;
+}
+
+.gs-slot-desc {
+  font-size: 7.5px;
+  color: #7dd3fc;
+  line-height: 1.25;
+}
+
+/* ==========================================================================
+   Phase 5: Post-Match MVP Breakdown & Match History Drawer
+   ========================================================================== */
+.mvp-badge-row {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  background: linear-gradient(90deg, rgba(245, 197, 24, 0.24), rgba(249, 115, 22, 0.16));
+  border: 2px solid #f5c518;
+  box-shadow: 0 0 14px rgba(245, 197, 24, 0.35);
+}
+
+.mvp-crown {
+  font-size: 12px;
+  font-weight: 900;
+  color: #f5c518;
+  letter-spacing: 0.08em;
+}
+
+.mvp-badge-sub {
+  font-size: 9px;
+  color: #fde68a;
+  letter-spacing: 0.06em;
+}
+
+.mvp-combat-grid {
+  margin-top: 8px;
+}
+
+.mvp-combat-grid .stat-val {
+  color: #38bdf8;
+  font-size: 14px;
+}
+
+.match-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.mh-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(13, 22, 34, 0.92);
+  border: 2px solid #24384e;
+  border-left: 4px solid #64748b;
+}
+
+.mh-row.win {
+  border-left-color: #4ade80;
+}
+
+.mh-row.loss {
+  border-left-color: #ef4444;
+}
+
+.mh-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mh-title {
+  font-size: 11px;
+  font-weight: 900;
+  color: #f8fafc;
+  letter-spacing: 0.05em;
+}
+
+.mh-row.win .mh-title strong {
+  color: #4ade80;
+}
+
+.mh-row.loss .mh-title strong {
+  color: #f87171;
+}
+
+.mh-meta {
+  font-size: 8.5px;
+  color: #94a3b8;
+}
+
+.mh-stats {
+  display: flex;
+  gap: 8px;
+  font-size: 9px;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.mh-stats strong {
+  color: #f5c518;
+}
+
+
+
+
+
+

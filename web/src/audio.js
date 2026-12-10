@@ -2403,4 +2403,211 @@ export class SoundFX {
       });
     });
   }
+
+  /**
+   * Crisp cash-register / vending dispense chime for Black Market Buy Station purchases.
+   */
+  playBuyItem() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    this._playTone({
+      startTime: t,
+      duration: 0.09,
+      type: 'triangle',
+      freqStart: 880,
+      freqEnd: 1175,
+      gain: 0.18,
+      attack: 0.003,
+    });
+    this._playTone({
+      startTime: t + 0.075,
+      duration: 0.16,
+      type: 'sine',
+      freqStart: 1318.5,
+      freqEnd: 1567.98,
+      gain: 0.2,
+      attack: 0.003,
+    });
+  }
+
+  /**
+   * Tactical 3D World Ping chirp (enemy = sharp double alert, loot = bright gold chime, move = cyan sonar).
+   */
+  playPing(kind = 'move') {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    if (kind === 'enemy') {
+      this._playTone({
+        startTime: t,
+        duration: 0.07,
+        type: 'sawtooth',
+        freqStart: 920,
+        freqEnd: 740,
+        gain: 0.16,
+        attack: 0.002,
+      });
+      this._playTone({
+        startTime: t + 0.085,
+        duration: 0.09,
+        type: 'sawtooth',
+        freqStart: 1120,
+        freqEnd: 880,
+        gain: 0.18,
+        attack: 0.002,
+      });
+    } else if (kind === 'loot') {
+      this._playTone({
+        startTime: t,
+        duration: 0.11,
+        type: 'triangle',
+        freqStart: 1046.5,
+        freqEnd: 1396.9,
+        gain: 0.16,
+        attack: 0.003,
+      });
+    } else {
+      this._playTone({
+        startTime: t,
+        duration: 0.11,
+        type: 'sine',
+        freqStart: 784,
+        freqEnd: 1174.66,
+        gain: 0.15,
+        attack: 0.003,
+      });
+    }
+  }
+
+  /**
+   * Search & Destroy C4 countdown beep (higher pitch when urgent).
+   */
+  playBombBeep(urgent = false) {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    this._playTone({
+      startTime: t,
+      duration: urgent ? 0.055 : 0.08,
+      type: 'square',
+      freqStart: urgent ? 1980 : 1520,
+      freqEnd: urgent ? 1960 : 1500,
+      gain: urgent ? 0.15 : 0.11,
+      attack: 0.001,
+    });
+  }
+
+  /**
+   * Search & Destroy bomb armed keypad confirm chirp.
+   */
+  playBombPlant() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    [660, 880, 1320].forEach((f, idx) => {
+      this._playTone({
+        startTime: t + idx * 0.065,
+        duration: 0.1,
+        type: 'square',
+        freqStart: f,
+        freqEnd: f,
+        gain: 0.15,
+        attack: 0.002,
+      });
+    });
+  }
+
+  /**
+   * Search & Destroy bomb disarmed downward relief chime.
+   */
+  playBombDefuse() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    [1046.5, 784, 523.25].forEach((f, idx) => {
+      this._playTone({
+        startTime: t + idx * 0.075,
+        duration: 0.14,
+        type: 'triangle',
+        freqStart: f,
+        freqEnd: f * 0.98,
+        gain: 0.18,
+        attack: 0.003,
+      });
+    });
+  }
+
+  /**
+   * Trap Master electric shock arc crackle.
+   */
+  playElectricShock() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    this._playNoise({
+      startTime: t,
+      duration: 0.22,
+      gain: 0.28,
+      filterType: 'bandpass',
+      freqStart: 3200,
+      freqEnd: 950,
+      q: 1.8,
+    });
+    this._playTone({
+      startTime: t,
+      duration: 0.18,
+      type: 'sawtooth',
+      freqStart: 420,
+      freqEnd: 115,
+      gain: 0.22,
+      attack: 0.002,
+    });
+  }
+
+  /**
+   * Airborne Ejection Launch Pad pneumatic whoosh + sky thrust.
+   */
+  playAirborneLaunch() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    this._playNoise({
+      startTime: t,
+      duration: 0.42,
+      gain: 0.34,
+      filterType: 'bandpass',
+      freqStart: 380,
+      freqEnd: 2400,
+      q: 0.8,
+    });
+    this._playTone({
+      startTime: t,
+      duration: 0.36,
+      type: 'triangle',
+      freqStart: 130,
+      freqEnd: 560,
+      gain: 0.28,
+      attack: 0.01,
+    });
+  }
+
+  /**
+   * Poltergeist Active Camo optical cloak shimmer sweep.
+   */
+  playCloakToggle(active = true) {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    this._playTone({
+      startTime: t,
+      duration: 0.26,
+      type: 'sine',
+      freqStart: active ? 260 : 920,
+      freqEnd: active ? 1040 : 280,
+      gain: 0.18,
+      attack: 0.01,
+    });
+    this._playNoise({
+      startTime: t,
+      duration: 0.22,
+      gain: 0.12,
+      filterType: 'highpass',
+      freqStart: active ? 1800 : 2600,
+      freqEnd: active ? 3600 : 1200,
+      q: 1.2,
+    });
+  }
 }

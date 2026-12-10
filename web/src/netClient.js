@@ -139,6 +139,7 @@ export class NetClient {
       onJoinError: null,
       onKicked: null,
       onPlayerRevived: null,
+      onWorldPing: null,
     };
   }
 
@@ -964,6 +965,14 @@ export class NetClient {
           byId: payload.byId || null,
           byName: payload.byName || 'ALLY',
         });
+      }
+    });
+
+    channel.on('broadcast', { event: 'world_ping' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload) return;
+      if (payload.id && payload.id === this._playerId) return;
+      if (typeof this._handlers.onWorldPing === 'function') {
+        this._handlers.onWorldPing({ ...payload, type: 'world_ping' });
       }
     });
 
@@ -1866,6 +1875,12 @@ export class NetClient {
         }
         break;
 
+      case 'world_ping':
+        if (typeof this._handlers.onWorldPing === 'function') {
+          this._handlers.onWorldPing(msg);
+        }
+        break;
+
       default:
         break;
     }
@@ -2188,5 +2203,25 @@ export class NetClient {
       return;
     }
     this._send({ type: 'throw_fx', kind, origin, dir, targetPos });
+  }
+
+  sendPing({ x = 0, y = 0, z = 0, kind = 'move', label = '' } = {}) {
+    if (!this._inRoom || !this._connected) return false;
+    const payload = {
+      x: Number(x) || 0,
+      y: Number(y) || 0,
+      z: Number(z) || 0,
+      kind: String(kind || 'move').slice(0, 12),
+      label: String(label || '').slice(0, 28),
+    };
+    if (this._useSupabase) {
+      return this._broadcastRoom('world_ping', {
+        ...payload,
+        id: this._playerId,
+        senderName: this._roomMeta.name || (this._account && this._account.username) || 'OPERATOR',
+        team: this._team,
+      });
+    }
+    return this._send({ type: 'world_ping', ...payload });
   }
 }
