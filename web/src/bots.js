@@ -1206,7 +1206,7 @@ export class BotManager {
     return bestTarget;
   }
 
-  _fireBotShot(bot, target, playerPos, playerAlive, playerTeam) {
+  _fireBotShot(bot, target, playerPos, playerAlive, playerTeam, playerCloaked = false) {
     bot.rig.group.updateMatrixWorld(true);
     bot.rig.getWorldMuzzlePos(_muzzleWorld);
 
@@ -1522,7 +1522,7 @@ export class BotManager {
               if (bot.burstRemaining <= 0) {
                 bot.burstRemaining = bot.burstMin + Math.floor(Math.random() * (bot.burstMax - bot.burstMin + 1));
               }
-              this._fireBotShot(bot, bot.target, playerPos, playerAlive, playerTeam);
+              this._fireBotShot(bot, bot.target, playerPos, playerAlive, playerTeam, playerCloaked);
               bot.burstRemaining--;
               if (bot.burstRemaining <= 0) {
                 bot.fireCooldown = bot.burstPause * (0.8 + Math.random() * 0.45);

@@ -1478,7 +1478,11 @@ export class WeaponSystem {
   }
 
   get activeOpticConfig() {
-    return WEAPON_OPTICS.find((o) => o.id === this._activeOpticId) || WEAPON_OPTICS[0];
+    if (this._activeOpticObj && this._activeOpticObj.id === this._activeOpticId) {
+      return this._activeOpticObj;
+    }
+    this._activeOpticObj = WEAPON_OPTICS.find((o) => o.id === this._activeOpticId) || WEAPON_OPTICS[0];
+    return this._activeOpticObj;
   }
 
   get activeOverlayType() {
@@ -1526,10 +1530,12 @@ export class WeaponSystem {
     if (!this._gunsmithByWeapon) this._gunsmithByWeapon = {};
     if (!weaponId || !WEAPON_CATALOG[weaponId]) return;
     this._gunsmithByWeapon[weaponId] = equippedMap && typeof equippedMap === 'object' ? { ...equippedMap } : {};
+    if (this._gunsmithModCache) delete this._gunsmithModCache[weaponId];
   }
 
   setAllGunsmithLoadouts(allMap) {
     this._gunsmithByWeapon = {};
+    this._gunsmithModCache = {};
     if (!allMap || typeof allMap !== 'object') return;
     for (const [wid, cfg] of Object.entries(allMap)) {
       if (WEAPON_CATALOG[wid] && cfg && typeof cfg === 'object') {
@@ -1539,8 +1545,15 @@ export class WeaponSystem {
   }
 
   getGunsmithModifiers(weaponId = this.currentConfig?.id) {
-    const map = this._gunsmithByWeapon && weaponId ? this._gunsmithByWeapon[weaponId] : null;
-    return computeGunsmithProfile(weaponId || 'ar', map || {}).mods;
+    const id = weaponId || 'ar';
+    if (!this._gunsmithModCache) this._gunsmithModCache = {};
+    let cached = this._gunsmithModCache[id];
+    if (!cached) {
+      const map = this._gunsmithByWeapon ? this._gunsmithByWeapon[id] : null;
+      cached = computeGunsmithProfile(id, map || {}).mods;
+      this._gunsmithModCache[id] = cached;
+    }
+    return cached;
   }
 
   // --- Loadout & Controls ---

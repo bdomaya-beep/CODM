@@ -1864,7 +1864,7 @@ export class HUDController {
       this._stickOriginY = null;
 
       const updateStickFromEvent = (e, originX = null, originY = null) => {
-        const rect = this.touchJoystickEl.getBoundingClientRect();
+        const rect = this._stickRect || this.touchJoystickEl.getBoundingClientRect();
         const cx = originX !== null ? originX : (rect.left + rect.width * 0.5);
         const cy = originY !== null ? originY : (rect.top + rect.height * 0.5);
         const maxRadius = Math.max(22, rect.width * 0.38);
@@ -1925,6 +1925,7 @@ export class HUDController {
           e.preventDefault();
           if (this._joystickPointerId !== null) return;
           this._joystickPointerId = e.pointerId;
+          this._stickRect = this.touchJoystickEl.getBoundingClientRect();
           this._stickOriginX = isFloatingZone ? e.clientX : null;
           this._stickOriginY = isFloatingZone ? e.clientY : null;
           try {
@@ -1945,6 +1946,7 @@ export class HUDController {
         const releaseJoystick = (e) => {
           if (e.pointerId !== this._joystickPointerId) return;
           e.stopPropagation();
+          this._stickRect = null;
           this._stickOriginX = null;
           this._stickOriginY = null;
           this._resetJoystick();
@@ -2717,6 +2719,18 @@ export class HUDController {
     }
   }
 
+  _restartAnimClass(el, cls = 'active') {
+    if (!el) return;
+    el.classList.remove(cls);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (el) el.classList.add(cls);
+      });
+    } else {
+      el.classList.add(cls);
+    }
+  }
+
   showSoundIndicator(angleRad, kind = 'footstep') {
     if (!this._soundPool.length || !Number.isFinite(angleRad)) return;
     const slot = this._soundPool[this._soundPoolIndex];
@@ -2730,8 +2744,7 @@ export class HUDController {
     const cls = kind === 'gunshot' ? 'sound-arc-gunshot' : 'sound-arc-footstep';
     slot.el.className = `sound-arc ${cls}`;
     slot.el.style.transform = `rotate(${angleRad.toFixed(3)}rad)`;
-    void slot.el.offsetWidth;
-    slot.el.classList.add('active');
+    this._restartAnimClass(slot.el, 'active');
 
     slot.timer = setTimeout(() => {
       slot.el.classList.remove('active');
@@ -4847,17 +4860,19 @@ export class HUDController {
     const a = Math.max(0, Math.floor(teamAScore || 0));
     const b = Math.max(0, Math.floor(teamBScore || 0));
 
-    this._lastTeamAScore = a;
-    this._lastTeamBScore = b;
-
-    if (this.scoreTeamAEl) this.scoreTeamAEl.textContent = String(a);
-    if (this.scoreTeamBEl) this.scoreTeamBEl.textContent = String(b);
-
-    if (this.barTeamAEl) {
-      this.barTeamAEl.style.width = `${clamp((a / safeTarget) * 100, 0, 100)}%`;
+    if (a !== this._lastTeamAScore || safeTarget !== this._lastTargetScore) {
+      this._lastTeamAScore = a;
+      if (this.scoreTeamAEl) this.scoreTeamAEl.textContent = String(a);
+      if (this.barTeamAEl) {
+        this.barTeamAEl.style.width = `${clamp((a / safeTarget) * 100, 0, 100)}%`;
+      }
     }
-    if (this.barTeamBEl) {
-      this.barTeamBEl.style.width = `${clamp((b / safeTarget) * 100, 0, 100)}%`;
+    if (b !== this._lastTeamBScore || safeTarget !== this._lastTargetScore) {
+      this._lastTeamBScore = b;
+      if (this.scoreTeamBEl) this.scoreTeamBEl.textContent = String(b);
+      if (this.barTeamBEl) {
+        this.barTeamBEl.style.width = `${clamp((b / safeTarget) * 100, 0, 100)}%`;
+      }
     }
 
     if (this.scoreTargetEl && safeTarget !== this._lastTargetScore) {
@@ -4875,25 +4890,30 @@ export class HUDController {
   updateHealth(hp, maxHp, isDead, respawnTimer) {
     const safeMax = Math.max(1, maxHp || 100);
     const safeHp = clamp(Math.ceil(hp || 0), 0, safeMax);
+    const deadFlag = Boolean(isDead);
+    const secs = deadFlag ? Math.max(1, Math.ceil(respawnTimer || 0)) : 0;
+    const sig = `${safeHp}|${safeMax}|${deadFlag ? 1 : 0}|${secs}|${this._gameMode}`;
+    if (sig === this._lastHealthSig) return;
+    this._lastHealthSig = sig;
+
     const pct = clamp((safeHp / safeMax) * 100, 0, 100);
 
     if (this.hpValueEl) {
-      this.hpValueEl.textContent = String(isDead ? 0 : safeHp);
-      this.hpValueEl.classList.toggle('low', isDead || pct <= 30);
-      this.hpValueEl.classList.toggle('mid', !isDead && pct > 30 && pct <= 60);
+      this.hpValueEl.textContent = String(deadFlag ? 0 : safeHp);
+      this.hpValueEl.classList.toggle('low', deadFlag || pct <= 30);
+      this.hpValueEl.classList.toggle('mid', !deadFlag && pct > 30 && pct <= 60);
     }
 
     if (this.hpBarFillEl) {
-      this.hpBarFillEl.style.width = `${isDead ? 0 : pct}%`;
-      this.hpBarFillEl.classList.toggle('low', isDead || pct <= 30);
-      this.hpBarFillEl.classList.toggle('mid', !isDead && pct > 30 && pct <= 60);
+      this.hpBarFillEl.style.width = `${deadFlag ? 0 : pct}%`;
+      this.hpBarFillEl.classList.toggle('low', deadFlag || pct <= 30);
+      this.hpBarFillEl.classList.toggle('mid', !deadFlag && pct > 30 && pct <= 60);
     }
 
     if (this.respawnBannerEl) {
-      if (isDead && this._gameMode !== 'br') {
+      if (deadFlag && this._gameMode !== 'br') {
         this.respawnBannerEl.classList.remove('hidden');
         if (this.respawnTextEl) {
-          const secs = Math.max(1, Math.ceil(respawnTimer || 0));
           this.respawnTextEl.textContent = `ELIMINATED \u2014 RESPAWNING IN ${secs}s`;
         }
       } else {
@@ -4906,6 +4926,12 @@ export class HUDController {
     const safeMax = Math.max(1, maxArmor || 100);
     const safeArmor = Math.max(0, Math.ceil(armor || 0));
     const safePlates = Math.max(0, Math.floor(plates || 0));
+    const platingFlag = Boolean(isPlating);
+    const pPctInt = platingFlag ? Math.round(clamp((platingProgress || 0) * 100, 0, 100)) : 0;
+    const sig = `${safeArmor}|${safeMax}|${safePlates}|${platingFlag ? 1 : 0}|${pPctInt}`;
+    if (sig === this._lastArmorSig) return;
+    this._lastArmorSig = sig;
+
     const isOvercharge = safeArmor > safeMax;
     const pct = clamp((safeArmor / safeMax) * 100, 0, 100);
 
@@ -4938,10 +4964,9 @@ export class HUDController {
     }
 
     if (this.platingBarWrapEl) {
-      this.platingBarWrapEl.classList.toggle('hidden', !isPlating);
-      if (isPlating && this.platingBarFillEl) {
-        const pPct = clamp((platingProgress || 0) * 100, 0, 100);
-        this.platingBarFillEl.style.width = `${pPct.toFixed(1)}%`;
+      this.platingBarWrapEl.classList.toggle('hidden', !platingFlag);
+      if (platingFlag && this.platingBarFillEl) {
+        this.platingBarFillEl.style.width = `${pPctInt}%`;
       }
     }
   }
@@ -5040,9 +5065,13 @@ export class HUDController {
   }
 
   updateClassSkill(skillName, chargeNorm, isActive, activeTimeLeft) {
-    const pct = clamp((chargeNorm || 0) * 100, 0, 100);
+    const pctInt = Math.floor(clamp((chargeNorm || 0) * 100, 0, 100));
     const active = Boolean(isActive);
     const ready = !active && (chargeNorm || 0) >= 0.999;
+    const activeDec = active ? Math.max(0, activeTimeLeft || 0).toFixed(1) : '';
+    const sig = `${skillName || ''}|${pctInt}|${active ? 1 : 0}|${ready ? 1 : 0}|${activeDec}`;
+    if (sig === this._lastSkillSig) return;
+    this._lastSkillSig = sig;
 
     if (this.skillNameEl && skillName) {
       if (this.skillNameEl.textContent !== skillName) {
@@ -5059,15 +5088,15 @@ export class HUDController {
       this.btnTouchSkill.classList.toggle('ready', ready);
       this.btnTouchSkill.classList.toggle('active', active);
       const mobileSkillTxt = active
-        ? `${Math.max(0, activeTimeLeft || 0).toFixed(1)}s`
-        : (ready ? 'READY' : `${Math.floor(pct)}%`);
+        ? `${activeDec}s`
+        : (ready ? 'READY' : `${pctInt}%`);
       this._setButtonLabel(this.btnTouchSkill, mobileSkillTxt);
     }
 
     if (this.skillStatusEl) {
-      let statusTxt = `${Math.floor(pct)}%`;
+      let statusTxt = `${pctInt}%`;
       if (active) {
-        statusTxt = `${Math.max(0, activeTimeLeft || 0).toFixed(1)}s`;
+        statusTxt = `${activeDec}s`;
       } else if (ready) {
         statusTxt = 'READY';
       }
@@ -5077,8 +5106,8 @@ export class HUDController {
     }
 
     if (this.skillBarFillEl) {
-      const fillPct = active ? (pct > 0 ? pct : 100) : pct;
-      this.skillBarFillEl.style.width = `${fillPct.toFixed(1)}%`;
+      const fillPct = active ? (pctInt > 0 ? pctInt : 100) : pctInt;
+      this.skillBarFillEl.style.width = `${fillPct}%`;
     }
   }
 
@@ -5257,7 +5286,6 @@ export class HUDController {
     }
 
     this.hitmarkerEl.classList.remove('active', 'kill', 'headshot', 'armor', 'armor-break');
-    void this.hitmarkerEl.offsetWidth;
 
     if (hitArmor && !isKill) this.hitmarkerEl.classList.add('armor');
     if (brokeArmor) this.hitmarkerEl.classList.add('armor-break');
@@ -5278,7 +5306,7 @@ export class HUDController {
       }
     }
 
-    this.hitmarkerEl.classList.add('active');
+    this._restartAnimClass(this.hitmarkerEl, 'active');
     const duration = isKill ? 420 : (brokeArmor ? 360 : 145);
     this._hitmarkerTimer = setTimeout(() => {
       this.hitmarkerEl.classList.remove('active', 'kill', 'headshot', 'armor', 'armor-break');
@@ -5349,8 +5377,7 @@ export class HUDController {
     el.style.top = `${Math.round(screenY + jitterY)}px`;
     el.textContent = isHeadshot ? `${val}!` : String(val);
 
-    void el.offsetWidth;
-    el.classList.add('active');
+    this._restartAnimClass(el, 'active');
 
     slot.timer = setTimeout(() => {
       el.className = 'dmg-num';
@@ -5368,8 +5395,7 @@ export class HUDController {
     const angle = Number.isFinite(angleRad) ? angleRad : 0;
     this.damageArcWrapEl.classList.remove('active');
     this.damageArcWrapEl.style.transform = `translate(-50%, -50%) rotate(${angle.toFixed(3)}rad)`;
-    void this.damageArcWrapEl.offsetWidth;
-    this.damageArcWrapEl.classList.add('active');
+    this._restartAnimClass(this.damageArcWrapEl, 'active');
 
     this._damageArcTimer = setTimeout(() => {
       this.damageArcWrapEl.classList.remove('active');
@@ -5396,8 +5422,7 @@ export class HUDController {
       this.medalSubtitleEl.classList.toggle('hidden', !subtitle);
     }
 
-    void this.medalBannerEl.offsetWidth;
-    this.medalBannerEl.classList.add('active');
+    this._restartAnimClass(this.medalBannerEl, 'active');
 
     this._medalTimer = setTimeout(() => {
       this.medalBannerEl.classList.remove('active');
@@ -5410,28 +5435,33 @@ export class HUDController {
   // --------------------------------------------------------------------------
 
   updateBRStatus({ alive, kills, phaseLabel, timerSec, inZone, airdropBanner } = {}) {
-    if (this.brAliveValEl && alive !== undefined) {
-      this.brAliveValEl.textContent = String(Math.max(0, Math.floor(alive)));
+    const aliveInt = alive !== undefined ? Math.max(0, Math.floor(alive)) : -1;
+    const killsInt = kills !== undefined ? Math.max(0, Math.floor(kills)) : -1;
+    const label = String(phaseLabel || 'SAFE ZONE').toUpperCase();
+    const clock = formatClock(timerSec || 0);
+    const zoneOk = inZone !== false;
+    const bannerStr = airdropBanner ? String(airdropBanner).toUpperCase() : '';
+    const sig = `${aliveInt}|${killsInt}|${label}|${clock}|${zoneOk ? 1 : 0}|${bannerStr}`;
+    if (sig === this._lastBrStatusSig) return;
+    this._lastBrStatusSig = sig;
+
+    if (this.brAliveValEl && aliveInt >= 0) {
+      this.brAliveValEl.textContent = String(aliveInt);
     }
-    if (this.brKillsValEl && kills !== undefined) {
-      this.brKillsValEl.textContent = String(Math.max(0, Math.floor(kills)));
+    if (this.brKillsValEl && killsInt >= 0) {
+      this.brKillsValEl.textContent = String(killsInt);
     }
     if (this.brZonePhaseEl) {
-      const label = String(phaseLabel || 'SAFE ZONE').toUpperCase();
-      const clock = formatClock(timerSec || 0);
       this.brZonePhaseEl.textContent = `${label} ${clock}`;
     }
     if (this.brZoneWarningEl) {
-      this.brZoneWarningEl.classList.toggle('hidden', inZone !== false);
+      this.brZoneWarningEl.classList.toggle('hidden', zoneOk);
     }
     if (this.brAirdropBannerEl) {
-      const hasBanner = Boolean(airdropBanner);
+      const hasBanner = Boolean(bannerStr);
       this.brAirdropBannerEl.classList.toggle('hidden', !hasBanner);
-      if (hasBanner) {
-        const upperBanner = String(airdropBanner).toUpperCase();
-        if (this.brAirdropBannerEl.textContent !== upperBanner) {
-          this.brAirdropBannerEl.textContent = upperBanner;
-        }
+      if (hasBanner && this.brAirdropBannerEl.textContent !== bannerStr) {
+        this.brAirdropBannerEl.textContent = bannerStr;
       }
     }
   }
@@ -5452,8 +5482,7 @@ export class HUDController {
     this.brPoiBadgeEl.classList.remove('hidden', 'enter', 'outskirts');
     if (clean) {
       this.brPoiBadgeEl.textContent = clean;
-      void this.brPoiBadgeEl.offsetWidth;
-      this.brPoiBadgeEl.classList.add('enter');
+      this._restartAnimClass(this.brPoiBadgeEl, 'enter');
     } else {
       this.brPoiBadgeEl.textContent = 'OUTSKIRTS';
       this.brPoiBadgeEl.classList.add('outskirts');
@@ -5467,6 +5496,14 @@ export class HUDController {
 
     const deg = (((-(Number(yawRad) || 0) * 180) / Math.PI) % 360 + 360) % 360;
     const roundedDeg = Math.round(deg) % 360;
+
+    // Skip redundant 2D canvas redraws when player heading hasn't moved
+    if (this._lastCompassDrawDeg !== undefined) {
+      let dDiff = Math.abs(deg - this._lastCompassDrawDeg);
+      if (dDiff > 180) dDiff = 360 - dDiff;
+      if (dDiff < 0.35) return;
+    }
+    this._lastCompassDrawDeg = deg;
 
     if (this.compassDegEl && roundedDeg !== this._lastCompassDeg) {
       this._lastCompassDeg = roundedDeg;
@@ -5606,6 +5643,8 @@ export class HUDController {
 
   updateLootPrompt(nearbyLoot) {
     if (!nearbyLoot) {
+      if (this._lastLootPromptSig === '') return;
+      this._lastLootPromptSig = '';
       if (this.lootPromptEl) this.lootPromptEl.classList.add('hidden');
       if (this.btnTouchLoot) this.btnTouchLoot.classList.add('hidden');
       return;
@@ -5613,6 +5652,10 @@ export class HUDController {
 
     const rarity = String(nearbyLoot.rarity || 'common').toLowerCase();
     const label = String(nearbyLoot.label || 'LOOT').toUpperCase();
+    const countVal = Number.isFinite(nearbyLoot.contentsCount) ? nearbyLoot.contentsCount : -1;
+    const sig = `${nearbyLoot.type || ''}|${rarity}|${label}|${countVal}`;
+    if (sig === this._lastLootPromptSig) return;
+    this._lastLootPromptSig = sig;
 
     if (this.lootPromptEl) {
       this.lootPromptEl.classList.remove(
@@ -5760,107 +5803,117 @@ export class HUDController {
     const toMapX = (wx) => pad + (wx - bounds.minX) * scaleX;
     const toMapY = (wz) => pad + (wz - bounds.minZ) * scaleY;
 
-    // 1. Dark tactical background (or Isolated Biomes)
-    ctx.fillStyle = '#08111a';
-    ctx.fillRect(0, 0, w, h);
-
-    if (mapMeta && mapMeta.biomeSplitZ) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(pad, pad, drawW, drawH);
-      ctx.clip();
-
-      // Coastal ocean rim
-      ctx.fillStyle = '#0b2c40';
-      ctx.fillRect(pad, pad, drawW, drawH);
-
-      const snowY = Math.round(toMapY(mapMeta.biomeSplitZ.snow ?? -42));
-      const southY = Math.round(toMapY(mapMeta.biomeSplitZ.south ?? 40));
-      const landPad = 4;
-
-      // Snow north biome
-      ctx.fillStyle = '#2d4050';
-      ctx.fillRect(pad + landPad, pad + landPad, drawW - landPad * 2, Math.max(0, snowY - (pad + landPad)));
-
-      // Central green valley
-      ctx.fillStyle = '#142a20';
-      ctx.fillRect(pad + landPad, snowY, drawW - landPad * 2, Math.max(0, southY - snowY));
-
-      // Warm south coastal biome
-      ctx.fillStyle = '#262b1c';
-      ctx.fillRect(pad + landPad, southY, drawW - landPad * 2, Math.max(0, (pad + drawH - landPad) - southY));
-
-      ctx.restore();
+    // 1-4. Pre-baked static minimap layer (biomes, roads, water & ALL building colliders drawn ONCE per map!)
+    const staticKey = `${w}x${h}|${bounds.minX},${bounds.maxX},${bounds.minZ},${bounds.maxZ}|${Array.isArray(colliders) ? colliders.length : 0}|${brZoneState ? 1 : 0}`;
+    if (!this._minimapBgCanvas) {
+      this._minimapBgCanvas = document.createElement('canvas');
+      this._minimapBgCtx = this._minimapBgCanvas.getContext('2d');
+      this._minimapBgKey = '';
     }
+    if (this._minimapBgKey !== staticKey && this._minimapBgCtx) {
+      this._minimapBgKey = staticKey;
+      this._minimapBgCanvas.width = w;
+      this._minimapBgCanvas.height = h;
+      const bctx = this._minimapBgCtx;
+      bctx.imageSmoothingEnabled = false;
 
-    // 2. Spawn zone strips (MP only)
-    if (!brZoneState) {
-      ctx.fillStyle = 'rgba(255, 62, 73, 0.14)';
-      ctx.fillRect(pad, pad, drawW, Math.round(drawH * 0.16));
-      ctx.fillStyle = 'rgba(41, 227, 255, 0.14)';
-      ctx.fillRect(pad, pad + drawH - Math.round(drawH * 0.16), drawW, Math.round(drawH * 0.16));
-    }
+      bctx.fillStyle = '#08111a';
+      bctx.fillRect(0, 0, w, h);
 
-    // 3. Tactical pixel grid
-    ctx.fillStyle = this._uavActive ? 'rgba(41, 227, 255, 0.22)' : 'rgba(74, 112, 140, 0.22)';
-    const gridCols = 6;
-    const gridRows = 5;
-    for (let i = 1; i < gridCols; i++) {
-      const gx = Math.round(pad + (drawW / gridCols) * i);
-      ctx.fillRect(gx, pad, 1, drawH);
-    }
-    for (let j = 1; j < gridRows; j++) {
-      const gy = Math.round(pad + (drawH / gridRows) * j);
-      ctx.fillRect(pad, gy, drawW, 1);
-    }
-
-    // 3.2. Isolated Connecting Road Network (drawn beneath river & buildings)
-    if (mapMeta && Array.isArray(mapMeta.roadSegments) && mapMeta.roadSegments.length > 0) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(pad, pad, drawW, drawH);
-      ctx.clip();
-
-      ctx.strokeStyle = 'rgba(118, 130, 142, 0.72)';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < mapMeta.roadSegments.length; i++) {
-        const seg = mapMeta.roadSegments[i];
-        if (!seg) continue;
-        ctx.beginPath();
-        ctx.moveTo(toMapX(seg.x1), toMapY(seg.z1));
-        ctx.lineTo(toMapX(seg.x2), toMapY(seg.z2));
-        ctx.stroke();
+      if (mapMeta && mapMeta.biomeSplitZ) {
+        bctx.save();
+        bctx.beginPath();
+        bctx.rect(pad, pad, drawW, drawH);
+        bctx.clip();
+        bctx.fillStyle = '#0b2c40';
+        bctx.fillRect(pad, pad, drawW, drawH);
+        const snowY = Math.round(toMapY(mapMeta.biomeSplitZ.snow ?? -42));
+        const southY = Math.round(toMapY(mapMeta.biomeSplitZ.south ?? 40));
+        const landPad = 4;
+        bctx.fillStyle = '#2d4050';
+        bctx.fillRect(pad + landPad, pad + landPad, drawW - landPad * 2, Math.max(0, snowY - (pad + landPad)));
+        bctx.fillStyle = '#142a20';
+        bctx.fillRect(pad + landPad, snowY, drawW - landPad * 2, Math.max(0, southY - snowY));
+        bctx.fillStyle = '#262b1c';
+        bctx.fillRect(pad + landPad, southY, drawW - landPad * 2, Math.max(0, (pad + drawH - landPad) - southY));
+        bctx.restore();
       }
 
-      ctx.restore();
-    }
-
-    // 3.5. Water / River bands (drawn beneath cover & buildings)
-    if (mapMeta && Array.isArray(mapMeta.waterRects) && mapMeta.waterRects.length > 0) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(pad, pad, drawW, drawH);
-      ctx.clip();
-
-      for (let i = 0; i < mapMeta.waterRects.length; i++) {
-        const wr = mapMeta.waterRects[i];
-        if (!wr) continue;
-        const wx1 = Math.floor(toMapX(wr.minX));
-        const wy1 = Math.floor(toMapY(wr.minZ));
-        const wx2 = Math.ceil(toMapX(wr.maxX));
-        const wy2 = Math.ceil(toMapY(wr.maxZ));
-        const ww = Math.max(2, wx2 - wx1);
-        const wh = Math.max(2, wy2 - wy1);
-
-        ctx.fillStyle = 'rgba(22, 165, 224, 0.42)';
-        ctx.fillRect(wx1, wy1, ww, wh);
-        ctx.fillStyle = 'rgba(110, 232, 255, 0.48)';
-        ctx.fillRect(wx1, wy1, ww, 1);
-        ctx.fillRect(wx1, wy1 + wh - 1, ww, 1);
+      if (!brZoneState) {
+        bctx.fillStyle = 'rgba(255, 62, 73, 0.14)';
+        bctx.fillRect(pad, pad, drawW, Math.round(drawH * 0.16));
+        bctx.fillStyle = 'rgba(41, 227, 255, 0.14)';
+        bctx.fillRect(pad, pad + drawH - Math.round(drawH * 0.16), drawW, Math.round(drawH * 0.16));
       }
 
-      ctx.restore();
+      bctx.fillStyle = 'rgba(74, 112, 140, 0.22)';
+      const gridCols = 6;
+      const gridRows = 5;
+      for (let i = 1; i < gridCols; i++) {
+        bctx.fillRect(Math.round(pad + (drawW / gridCols) * i), pad, 1, drawH);
+      }
+      for (let j = 1; j < gridRows; j++) {
+        bctx.fillRect(pad, Math.round(pad + (drawH / gridRows) * j), drawW, 1);
+      }
+
+      if (mapMeta && Array.isArray(mapMeta.roadSegments) && mapMeta.roadSegments.length > 0) {
+        bctx.save();
+        bctx.beginPath();
+        bctx.rect(pad, pad, drawW, drawH);
+        bctx.clip();
+        bctx.strokeStyle = 'rgba(118, 130, 142, 0.72)';
+        bctx.lineWidth = 2;
+        for (let i = 0; i < mapMeta.roadSegments.length; i++) {
+          const seg = mapMeta.roadSegments[i];
+          if (!seg) continue;
+          bctx.beginPath();
+          bctx.moveTo(toMapX(seg.x1), toMapY(seg.z1));
+          bctx.lineTo(toMapX(seg.x2), toMapY(seg.z2));
+          bctx.stroke();
+        }
+        bctx.restore();
+      }
+
+      if (mapMeta && Array.isArray(mapMeta.waterRects) && mapMeta.waterRects.length > 0) {
+        bctx.save();
+        bctx.beginPath();
+        bctx.rect(pad, pad, drawW, drawH);
+        bctx.clip();
+        for (let i = 0; i < mapMeta.waterRects.length; i++) {
+          const wr = mapMeta.waterRects[i];
+          if (!wr) continue;
+          const wx1 = Math.floor(toMapX(wr.minX));
+          const wy1 = Math.floor(toMapY(wr.minZ));
+          const ww = Math.max(2, Math.ceil(toMapX(wr.maxX)) - wx1);
+          const wh = Math.max(2, Math.ceil(toMapY(wr.maxZ)) - wy1);
+          bctx.fillStyle = 'rgba(22, 165, 224, 0.42)';
+          bctx.fillRect(wx1, wy1, ww, wh);
+          bctx.fillStyle = 'rgba(110, 232, 255, 0.48)';
+          bctx.fillRect(wx1, wy1, ww, 1);
+          bctx.fillRect(wx1, wy1 + wh - 1, ww, 1);
+        }
+        bctx.restore();
+      }
+
+      if (Array.isArray(colliders)) {
+        for (let i = 0; i < colliders.length; i++) {
+          const c = colliders[i];
+          if (!c) continue;
+          const x1 = Math.floor(toMapX(c.minX));
+          const y1 = Math.floor(toMapY(c.minZ));
+          const bw = Math.max(2, Math.ceil(toMapX(c.maxX)) - x1);
+          const bh = Math.max(2, Math.ceil(toMapY(c.maxZ)) - y1);
+          bctx.fillStyle = c.isCover ? '#4a6b84' : '#2a3d4f';
+          bctx.fillRect(x1, y1, bw, bh);
+          if (c.isCover && bw >= 3 && bh >= 3) {
+            bctx.fillStyle = '#759bb8';
+            bctx.fillRect(x1, y1, bw, 1);
+          }
+        }
+      }
     }
+
+    ctx.drawImage(this._minimapBgCanvas, 0, 0);
 
     // Subtle UAV sweep line across radar
     if (this._uavActive) {
@@ -5874,28 +5927,6 @@ export class HUDController {
     ctx.strokeStyle = this._uavActive ? '#29e3ff' : '#3c5870';
     ctx.lineWidth = 1;
     ctx.strokeRect(pad - 0.5, pad - 0.5, drawW + 1, drawH + 1);
-
-    // 4. Arena cover blocks & walls
-    if (Array.isArray(colliders)) {
-      for (let i = 0; i < colliders.length; i++) {
-        const c = colliders[i];
-        if (!c) continue;
-        const x1 = Math.floor(toMapX(c.minX));
-        const y1 = Math.floor(toMapY(c.minZ));
-        const x2 = Math.ceil(toMapX(c.maxX));
-        const y2 = Math.ceil(toMapY(c.maxZ));
-        const bw = Math.max(2, x2 - x1);
-        const bh = Math.max(2, y2 - y1);
-
-        ctx.fillStyle = c.isCover ? '#4a6b84' : '#2a3d4f';
-        ctx.fillRect(x1, y1, bw, bh);
-
-        if (c.isCover && bw >= 3 && bh >= 3) {
-          ctx.fillStyle = '#759bb8';
-          ctx.fillRect(x1, y1, bw, 1);
-        }
-      }
-    }
 
     const pulseOn = (Math.floor(performance.now() / 110) % 2) === 0;
 

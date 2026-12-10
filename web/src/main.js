@@ -120,9 +120,15 @@ camera.rotation.order = 'YXZ';
 // Camera MUST be in scene so first-person weaponHolder & armor plate render
 scene.add(camera);
 
-// Build BOTH maps on startup: MP Killhouse 3-Lane + BR Pixel Isolated Island
+// Build MP Killhouse 3-Lane on startup; lazily build 8KM BR Isolated only when BR is selected (saves huge mobile RAM/VRAM in MP!)
 const mpArena = buildArena(scene);
-const brMap = buildIsolatedBRMap(scene);
+let brMap = null;
+function getOrBuildBRMap() {
+  if (!brMap) {
+    brMap = buildIsolatedBRMap(scene);
+  }
+  return brMap;
+}
 let activeArena = mpArena;
 
 function getGroundY(x, z) {
@@ -153,6 +159,12 @@ const vfxSystem = new VFXSystem(scene, activeArena, soundFX);
 const netClient = new NetClient();
 
 // --- Mobile HUD & Controls Settings (Auto-Fire, Aim Assist, Claw Layout, Sensitivity) ---
+const IS_MOBILE_DEVICE =
+  Boolean(window.CODM_IS_MOBILE_APK) ||
+  ('ontouchstart' in window) ||
+  (navigator.maxTouchPoints > 0) ||
+  (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+
 const DEFAULT_SETTINGS = {
   autoFire: false,
   autoSprint: true,
@@ -160,7 +172,7 @@ const DEFAULT_SETTINGS = {
   gyroMode: 'off',
   gyroSens: 1.0,
   hudLayout: 'thumbs',
-  gfxQuality: 'med',
+  gfxQuality: IS_MOBILE_DEVICE ? 'low' : 'med',
   touchSens: 1.0,
   adsSens: 0.55,
   btnScale: 1.0,
@@ -225,13 +237,13 @@ function applyPlayerSettings(next = {}) {
   saveSettings();
   if (typeof applyRenderResolution === 'function') applyRenderResolution();
   if (typeof setActiveArena === 'function' && activeArena) {
-    const isIso = activeArena === brMap;
-    const q = playerSettings.gfxQuality || 'med';
-    camera.far = isIso ? (q === 'low' ? 540 : (q === 'high' ? 980 : 760)) : 220;
+    const isIso = Boolean(brMap && activeArena === brMap);
+    const q = playerSettings.gfxQuality || (IS_MOBILE_DEVICE ? 'low' : 'med');
+    camera.far = isIso ? (q === 'low' ? 320 : (q === 'high' ? 780 : 480)) : 190;
     camera.updateProjectionMatrix();
     if (scene.fog) {
-      scene.fog.near = isIso ? (q === 'low' ? 160 : (q === 'high' ? 280 : 220)) : 28;
-      scene.fog.far = isIso ? (q === 'low' ? 480 : (q === 'high' ? 920 : 700)) : 115;
+      scene.fog.near = isIso ? (q === 'low' ? 110 : (q === 'high' ? 240 : 160)) : 28;
+      scene.fog.far = isIso ? (q === 'low' ? 300 : (q === 'high' ? 720 : 450)) : 115;
     }
   }
   hud.applySettingsUI?.({
@@ -531,7 +543,7 @@ function syncPlayerRigWeapon() {
 }
 
 function getLobbyShowcasePose() {
-  if (activeArena === brMap) {
+  if (brMap && activeArena === brMap) {
     // Open scenic overlook on 8KM Isolated central staging valley looking North toward River Bridge, Black Market & Snow Peaks
     const hx = 0;
     const hz = 58;
@@ -1280,7 +1292,7 @@ function selectGameMode(mode) {
     hud.setMpSubMode?.(mpSubMode);
   }
   if (gameState === 'lobby') {
-    setActiveArena(gameMode === 'br' ? brMap : mpArena);
+    setActiveArena(gameMode === 'br' ? getOrBuildBRMap() : mpArena);
     botManager.setMode(gameMode, gameMode === 'mp' ? { mpSubMode } : {});
     positionHeroForLobby();
   }
@@ -1504,6 +1516,11 @@ function releaseAutoFire() {
   }
 }
 
+let _autoFireScanAccum = 0;
+let _aimAssistScanAccum = 0;
+let _aimAssistHasTarget = false;
+const _aaBestPos = new THREE.Vector3();
+
 function updateAutoFire(dt, canFire) {
   const cfg = weaponSystem.currentConfig;
   const eligible =
@@ -1518,9 +1535,21 @@ function updateAutoFire(dt, canFire) {
     !weaponSystem.isReloading;
 
   if (!eligible) {
+    _autoFireScanAccum = 0;
     releaseAutoFire();
     return;
   }
+
+  _autoFireScanAccum += dt;
+  const scanInterval = isTouchMode ? 0.05 : 0.025;
+  if (_autoFireScanAccum < scanInterval) {
+    if (autoFireHolding) {
+      weaponSystem.setFireHeld(true);
+    }
+    return;
+  }
+  const scanDt = _autoFireScanAccum;
+  _autoFireScanAccum = 0;
 
   camera.updateMatrixWorld(true);
   camera.getWorldPosition(_aaCamPos);
@@ -1543,7 +1572,7 @@ function updateAutoFire(dt, canFire) {
   const remoteHit = raycastRemotePlayers(rayStart, _aaCamDir, maxDist);
 
   if (botHit || remoteHit) {
-    autoFireLockTimer += dt;
+    autoFireLockTimer += scanDt;
     if (autoFireLockTimer >= 0.085) {
       if (!autoFireHolding) {
         autoFireHolding = true;
@@ -1565,57 +1594,66 @@ function updateMobileAimAssist(dt) {
     isDeathBoxMenuOpen ||
     (matchStage !== 'live' && matchStage !== 'warmup')
   ) {
+    _aimAssistHasTarget = false;
     return;
   }
 
-  camera.updateMatrixWorld(true);
-  camera.getWorldPosition(_aaCamPos);
-  camera.getWorldDirection(_aaCamDir);
+  _aimAssistScanAccum += dt;
+  if (_aimAssistScanAccum >= 0.05) {
+    _aimAssistScanAccum = 0;
+    camera.updateMatrixWorld(true);
+    camera.getWorldPosition(_aaCamPos);
+    camera.getWorldDirection(_aaCamDir);
 
-  const pTeam = getPlayerTeam();
-  const minCos = Math.cos(THREE.MathUtils.degToRad(4.5));
-  const maxRangeSq = 48 * 48;
-  let bestDot = minCos;
-  let bestTargetPos = null;
+    const pTeam = getPlayerTeam();
+    const minCos = Math.cos(THREE.MathUtils.degToRad(4.5));
+    const maxRangeSq = 48 * 48;
+    let bestDot = minCos;
+    _aimAssistHasTarget = false;
 
-  for (let i = 0; i < botManager.bots.length; i++) {
-    const b = botManager.bots[i];
-    if (!b.activeInMode || !b.alive || b.team === pTeam) continue;
-    _aaTargetPos.set(b.pos.x, b.pos.y + 1.25, b.pos.z);
-    _aaToTarget.subVectors(_aaTargetPos, _aaCamPos);
-    const dSq = _aaToTarget.lengthSq();
-    if (dSq < 1.0 || dSq > maxRangeSq) continue;
-    _aaToTarget.divideScalar(Math.sqrt(dSq));
-    const dot = _aaToTarget.dot(_aaCamDir);
-    if (dot > bestDot) {
-      if (hasLineOfSight(_aaCamPos, _aaTargetPos, activeArena.colliders, activeArena.getGroundHeight)) {
-        bestDot = dot;
-        bestTargetPos = _aaTargetPos.clone();
+    for (let i = 0; i < botManager.bots.length; i++) {
+      const b = botManager.bots[i];
+      if (!b.activeInMode || !b.alive || b.team === pTeam) continue;
+      _aaTargetPos.set(b.pos.x, b.pos.y + 1.25, b.pos.z);
+      _aaToTarget.subVectors(_aaTargetPos, _aaCamPos);
+      const dSq = _aaToTarget.lengthSq();
+      if (dSq < 1.0 || dSq > maxRangeSq) continue;
+      _aaToTarget.divideScalar(Math.sqrt(dSq));
+      const dot = _aaToTarget.dot(_aaCamDir);
+      if (dot > bestDot) {
+        if (hasLineOfSight(_aaCamPos, _aaTargetPos, activeArena.colliders, activeArena.getGroundHeight)) {
+          bestDot = dot;
+          _aaBestPos.copy(_aaTargetPos);
+          _aimAssistHasTarget = true;
+        }
       }
     }
-  }
 
-  for (const r of remotePlayers.values()) {
-    if (!r.alive || r.dropPhase === 'plane' || !isRemotePlayerHostile(r)) continue;
-    _aaTargetPos.set(r.pos.x, r.pos.y + 1.25, r.pos.z);
-    _aaToTarget.subVectors(_aaTargetPos, _aaCamPos);
-    const dSq = _aaToTarget.lengthSq();
-    if (dSq < 1.0 || dSq > maxRangeSq) continue;
-    _aaToTarget.divideScalar(Math.sqrt(dSq));
-    const dot = _aaToTarget.dot(_aaCamDir);
-    if (dot > bestDot) {
-      if (hasLineOfSight(_aaCamPos, _aaTargetPos, activeArena.colliders, activeArena.getGroundHeight)) {
-        bestDot = dot;
-        bestTargetPos = _aaTargetPos.clone();
+    for (const r of remotePlayers.values()) {
+      if (!r.alive || r.dropPhase === 'plane' || !isRemotePlayerHostile(r)) continue;
+      _aaTargetPos.set(r.pos.x, r.pos.y + 1.25, r.pos.z);
+      _aaToTarget.subVectors(_aaTargetPos, _aaCamPos);
+      const dSq = _aaToTarget.lengthSq();
+      if (dSq < 1.0 || dSq > maxRangeSq) continue;
+      _aaToTarget.divideScalar(Math.sqrt(dSq));
+      const dot = _aaToTarget.dot(_aaCamDir);
+      if (dot > bestDot) {
+        if (hasLineOfSight(_aaCamPos, _aaTargetPos, activeArena.colliders, activeArena.getGroundHeight)) {
+          bestDot = dot;
+          _aaBestPos.copy(_aaTargetPos);
+          _aimAssistHasTarget = true;
+        }
       }
     }
+  } else {
+    camera.getWorldPosition(_aaCamPos);
   }
 
-  if (!bestTargetPos) return;
+  if (!_aimAssistHasTarget) return;
 
-  const dx = bestTargetPos.x - _aaCamPos.x;
-  const dy = bestTargetPos.y - _aaCamPos.y;
-  const dz = bestTargetPos.z - _aaCamPos.z;
+  const dx = _aaBestPos.x - _aaCamPos.x;
+  const dy = _aaBestPos.y - _aaCamPos.y;
+  const dz = _aaBestPos.z - _aaCamPos.z;
   const horiz = Math.hypot(dx, dz) || 0.001;
   const targetYaw = Math.atan2(-dx, -dz);
   const targetPitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, Math.atan2(dy, horiz)));
@@ -2049,10 +2087,11 @@ const botManager = new BotManager(
 
 // --- Dynamic Multi-Map Switching (MP Killhouse <-> BR Pixel Isolated) ---
 function setActiveArena(targetArena) {
-  const next = targetArena === brMap ? brMap : mpArena;
+  const isBrTarget = Boolean(targetArena && targetArena !== mpArena);
+  const next = isBrTarget ? getOrBuildBRMap() : mpArena;
   activeArena = next;
   if (mpArena.group) mpArena.group.visible = next === mpArena;
-  if (brMap.group) brMap.group.visible = next === brMap;
+  if (brMap && brMap.group) brMap.group.visible = next === brMap;
 
   botManager.setArena(activeArena);
   brMode.setArena(activeArena);
@@ -2060,13 +2099,13 @@ function setActiveArena(targetArena) {
   combatExtras.setArena(activeArena);
   vfxSystem.setArena(activeArena);
 
-  const isIsolated = next === brMap;
-  const q = playerSettings.gfxQuality || 'med';
-  camera.far = isIsolated ? (q === 'low' ? 540 : (q === 'high' ? 980 : 760)) : 220;
+  const isIsolated = Boolean(brMap && next === brMap);
+  const q = playerSettings.gfxQuality || (IS_MOBILE_DEVICE ? 'low' : 'med');
+  camera.far = isIsolated ? (q === 'low' ? 320 : (q === 'high' ? 780 : 480)) : 190;
   camera.updateProjectionMatrix();
   if (scene.fog) {
-    scene.fog.near = isIsolated ? (q === 'low' ? 160 : (q === 'high' ? 280 : 220)) : 28;
-    scene.fog.far = isIsolated ? (q === 'low' ? 480 : (q === 'high' ? 920 : 700)) : 115;
+    scene.fog.near = isIsolated ? (q === 'low' ? 110 : (q === 'high' ? 240 : 160)) : 28;
+    scene.fog.far = isIsolated ? (q === 'low' ? 300 : (q === 'high' ? 720 : 450)) : 115;
   }
 }
 
@@ -4707,12 +4746,14 @@ function applyRenderResolution() {
   if (isRetroPixel) {
     renderer.setPixelRatio(1);
     const scale = q === 'low' ? 3.2 : (q === 'high' ? 2.0 : PIXEL_SCALE);
-    const rw = Math.max(300, Math.floor(w / scale));
-    const rh = Math.max(170, Math.floor(h / scale));
+    const rw = Math.max(280, Math.floor(w / scale));
+    const rh = Math.max(160, Math.floor(h / scale));
     renderer.setSize(rw, rh, false);
     canvas.style.imageRendering = 'pixelated';
   } else {
-    const maxDpr = q === 'low' ? 1.0 : (q === 'high' ? 2.0 : 1.5);
+    const maxDpr = IS_MOBILE_DEVICE
+      ? (q === 'low' ? 1.0 : (q === 'high' ? 1.5 : 1.15))
+      : (q === 'low' ? 1.0 : (q === 'high' ? 2.0 : 1.5));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.setSize(w, h, false);
     canvas.style.imageRendering = 'auto';
@@ -5004,7 +5045,7 @@ function beginLiveBRDrop() {
   syncPlayerCombatHUD();
 
   brMode.start();
-  worldInteractives.initBR(brMap);
+  worldInteractives.initBR(getOrBuildBRMap());
   if (roomTakenLootIds.size > 0) {
     for (const takenId of roomTakenLootIds) {
       brMode.removeLootById(takenId);
@@ -5224,7 +5265,7 @@ function resetMatch() {
   hud.updateBRPoi('');
 
   // Activate the map matching the selected mode BEFORE spawning bots/player/loot
-  setActiveArena(gameMode === 'br' ? brMap : mpArena);
+  setActiveArena(gameMode === 'br' ? getOrBuildBRMap() : mpArena);
   hud.setGameMode(gameMode);
   hud.setViewModeLabel(viewMode);
 
@@ -5408,7 +5449,7 @@ function returnToLobby() {
   hud.updateLootPrompt(null);
   hud.updateBRPoi('');
 
-  setActiveArena(gameMode === 'br' ? brMap : mpArena);
+  setActiveArena(gameMode === 'br' ? getOrBuildBRMap() : mpArena);
   hud.setGameMode(gameMode);
   if (gameMode === 'mp') {
     hud.setMpSubMode?.(mpSubMode);
@@ -8031,20 +8072,25 @@ netClient.restoreSession().then((res) => {
   }
 });
 
-assetManager.init().then(() => {
-  const op = getSelectedOperator();
-  if (op && op.preferGLB) {
-    rebuildPlayerRig();
-    if (gameState === 'lobby') {
-      positionHeroForLobby();
+// Skip heavy external GLB SkinnedMesh swap on low-spec mobile to avoid mid-match shader compile stalls
+if (!(IS_MOBILE_DEVICE && playerSettings.gfxQuality === 'low')) {
+  assetManager.init().then(() => {
+    const op = getSelectedOperator();
+    if (op && op.preferGLB) {
+      rebuildPlayerRig();
+      if (gameState === 'lobby') {
+        positionHeroForLobby();
+      }
     }
-  }
-  botManager.refreshGLBModels();
-});
+    botManager.refreshGLBModels();
+  });
+}
 
 // --- Main Game Loop ---
 let lastTime = performance.now();
 let minimapAccum = 0;
+
+let _lastLoopErrMs = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -8052,6 +8098,20 @@ function animate(now) {
   const delta = (now - lastTime) / 1000;
   lastTime = now;
   const dt = Math.min(Math.max(delta, 0.0001), 0.05);
+
+  try {
+    stepFrame(dt);
+  } catch (err) {
+    if (now - _lastLoopErrMs > 2000) {
+      _lastLoopErrMs = now;
+      console.error('[Mini-CODM] Frame error:', err);
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+
+function stepFrame(dt) {
 
   if (gameState === 'playing') {
     worldInteractives.update(dt);
@@ -8077,7 +8137,7 @@ function animate(now) {
         airdropBanner: brStatus.airdropBanner
       });
       minimapAccum += dt;
-      if (minimapAccum >= 0.05) {
+      if (minimapAccum >= (isTouchMode ? 0.1 : 0.05)) {
         minimapAccum = 0;
         hud.updateMinimap(
           activeArena.bounds,
@@ -8088,7 +8148,6 @@ function animate(now) {
           getActiveMapMeta()
         );
       }
-      renderer.render(scene, camera);
       return;
     }
 
@@ -8160,7 +8219,7 @@ function animate(now) {
       }
 
       minimapAccum += dt;
-      if (minimapAccum >= 0.05) {
+      if (minimapAccum >= (isTouchMode ? 0.1 : 0.05)) {
         minimapAccum = 0;
         const dropPlayerSnap = {
           x: player.pos.x,
@@ -8193,7 +8252,6 @@ function animate(now) {
         }
       }
 
-      renderer.render(scene, camera);
       return;
     }
 
@@ -8412,8 +8470,13 @@ function animate(now) {
       activeHpPos
     );
 
-    // Check Trap Master Electric Tripwire triggers against hostile bots & remote players
-    if (matchStage === 'live' && typeof worldInteractives.checkTrapTriggers === 'function') {
+    // Check Trap Master Electric Tripwire triggers against hostile bots & remote players (skip when no traps active!)
+    if (
+      matchStage === 'live' &&
+      worldInteractives.electricTraps &&
+      worldInteractives.electricTraps.length > 0 &&
+      typeof worldInteractives.checkTrapTriggers === 'function'
+    ) {
       const trapTargets = [];
       const pTeam = getPlayerTeam();
       for (let i = 0; i < botManager.bots.length; i++) {
@@ -8497,7 +8560,7 @@ function animate(now) {
 
     // Update minimap & fullscreen 8KM Tactical Map at ~20Hz
     minimapAccum += dt;
-    if (minimapAccum >= 0.05) {
+    if (minimapAccum >= (isTouchMode ? 0.1 : 0.05)) {
       minimapAccum = 0;
       const livePlayerSnap = {
         x: player.pos.x,
@@ -8600,8 +8663,6 @@ function animate(now) {
     }
     syncWeaponHUD();
   }
-
-  renderer.render(scene, camera);
 }
 
 requestAnimationFrame(animate);

@@ -710,6 +710,53 @@ export function buildArena(scene) {
   };
 }
 
+// Fast 2D Spatial Hash Grid attached lazily to any colliders[] array (O(1) cell lookup, zero allocs per frame)
+const SPATIAL_CELL_SIZE = 24;
+let _spatialQueryStamp = 1;
+
+function getSpatialGrid(colliders) {
+  if (!Array.isArray(colliders) || colliders.length < 48) return null;
+  if (colliders._spatialGrid && colliders._spatialGridCount === colliders.length) {
+    return colliders._spatialGrid;
+  }
+  const cells = new Map();
+  const walkCells = new Map();
+  const inv = 1 / SPATIAL_CELL_SIZE;
+
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (!c) continue;
+    c._qStamp = 0;
+    const x0 = Math.floor(c.minX * inv);
+    const x1 = Math.floor(c.maxX * inv);
+    const z0 = Math.floor(c.minZ * inv);
+    const z1 = Math.floor(c.maxZ * inv);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const key = (cx + 4096) * 8192 + (cz + 4096);
+        let bucket = cells.get(key);
+        if (!bucket) {
+          bucket = [];
+          cells.set(key, bucket);
+        }
+        bucket.push(c);
+        if (c.isWalkable) {
+          let wb = walkCells.get(key);
+          if (!wb) {
+            wb = [];
+            walkCells.set(key, wb);
+          }
+          wb.push(c);
+        }
+      }
+    }
+  }
+  const grid = { cells, walkCells, inv };
+  colliders._spatialGrid = grid;
+  colliders._spatialGridCount = colliders.length;
+  return grid;
+}
+
 /**
  * Returns the highest walkable surface (terrain or walkable building floor/stair/rooftop slab)
  * directly beneath (x, z) that the character can stand on or smoothly step up onto.
@@ -718,6 +765,33 @@ export function getWalkableSurfaceY(x, z, feetY, colliders, baseGroundY = 0, rad
   let bestY = baseGroundY;
   if (!Array.isArray(colliders)) return bestY;
   const maxStepUp = feetY + 0.72;
+  const grid = getSpatialGrid(colliders);
+  if (grid) {
+    const x0 = Math.floor((x - radius) * grid.inv);
+    const x1 = Math.floor((x + radius) * grid.inv);
+    const z0 = Math.floor((z - radius) * grid.inv);
+    const z1 = Math.floor((z + radius) * grid.inv);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const wb = grid.walkCells.get((cx + 4096) * 8192 + (cz + 4096));
+        if (!wb) continue;
+        for (let i = 0; i < wb.length; i++) {
+          const c = wb[i];
+          if (c.maxY <= bestY || c.maxY > maxStepUp) continue;
+          if (
+            x >= c.minX - radius &&
+            x <= c.maxX + radius &&
+            z >= c.minZ - radius &&
+            z <= c.maxZ + radius
+          ) {
+            bestY = c.maxY;
+          }
+        }
+      }
+    }
+    return bestY;
+  }
+
   for (let i = 0; i < colliders.length; i++) {
     const c = colliders[i];
     if (!c.isWalkable) continue;
@@ -753,49 +827,65 @@ export function resolveCircleAABB(pos, radius, height, colliders, bounds = null,
   const minBoundZ = activeBounds.minZ + margin;
   const maxBoundZ = activeBounds.maxZ - margin;
 
+  const grid = getSpatialGrid(colliders);
+  const resolveOne = (c) => {
+    if (pos.y >= c.maxY - 0.05 || pos.y + height <= c.minY + 0.05) {
+      return;
+    }
+    const closestX = Math.max(c.minX, Math.min(pos.x, c.maxX));
+    const closestZ = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
+    const dx = pos.x - closestX;
+    const dz = pos.z - closestZ;
+    const distSq = dx * dx + dz * dz;
+    if (distSq >= rSq) return;
+
+    if (c.isWalkable && c.maxY > pos.y && c.maxY - pos.y <= 0.68) {
+      pos.y = c.maxY;
+      return;
+    }
+
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      const push = radius - dist;
+      pos.x += (dx / dist) * push;
+      pos.z += (dz / dist) * push;
+    } else {
+      const penLeft = pos.x - c.minX;
+      const penRight = c.maxX - pos.x;
+      const penBack = pos.z - c.minZ;
+      const penFront = c.maxZ - pos.z;
+      const minPen = Math.min(penLeft, penRight, penBack, penFront);
+      if (minPen === penLeft) pos.x = c.minX - radius;
+      else if (minPen === penRight) pos.x = c.maxX + radius;
+      else if (minPen === penBack) pos.z = c.minZ - radius;
+      else pos.z = c.maxZ + radius;
+    }
+  };
+
   // Two passes cleanly resolve L-shaped corners without jitter or snagging
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < colliders.length; i++) {
-      const c = colliders[i];
-
-      // Vertical clearance check (above cover or under overhead doorway lintel)
-      if (pos.y >= c.maxY - 0.05 || pos.y + height <= c.minY + 0.05) {
-        continue;
+    if (grid) {
+      const stamp = ++_spatialQueryStamp;
+      const pad = radius + 0.25;
+      const x0 = Math.floor((pos.x - pad) * grid.inv);
+      const x1 = Math.floor((pos.x + pad) * grid.inv);
+      const z0 = Math.floor((pos.z - pad) * grid.inv);
+      const z1 = Math.floor((pos.z + pad) * grid.inv);
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cz = z0; cz <= z1; cz++) {
+          const bucket = grid.cells.get((cx + 4096) * 8192 + (cz + 4096));
+          if (!bucket) continue;
+          for (let i = 0; i < bucket.length; i++) {
+            const c = bucket[i];
+            if (c._qStamp === stamp) continue;
+            c._qStamp = stamp;
+            resolveOne(c);
+          }
+        }
       }
-
-      const closestX = Math.max(c.minX, Math.min(pos.x, c.maxX));
-      const closestZ = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
-      const dx = pos.x - closestX;
-      const dz = pos.z - closestZ;
-      const distSq = dx * dx + dz * dz;
-
-      if (distSq >= rSq) {
-        continue;
-      }
-
-      // Smooth stair / floor slab step-up for walkable multi-story structures
-      if (c.isWalkable && c.maxY > pos.y && c.maxY - pos.y <= 0.68) {
-        pos.y = c.maxY;
-        continue;
-      }
-
-      if (distSq > 1e-8) {
-        const dist = Math.sqrt(distSq);
-        const push = radius - dist;
-        pos.x += (dx / dist) * push;
-        pos.z += (dz / dist) * push;
-      } else {
-        // Center is inside the box: eject along shallowest axis
-        const penLeft = pos.x - c.minX;
-        const penRight = c.maxX - pos.x;
-        const penBack = pos.z - c.minZ;
-        const penFront = c.maxZ - pos.z;
-        const minPen = Math.min(penLeft, penRight, penBack, penFront);
-
-        if (minPen === penLeft) pos.x = c.minX - radius;
-        else if (minPen === penRight) pos.x = c.maxX + radius;
-        else if (minPen === penBack) pos.z = c.minZ - radius;
-        else pos.z = c.maxZ + radius;
+    } else {
+      for (let i = 0; i < colliders.length; i++) {
+        resolveOne(colliders[i]);
       }
     }
 
@@ -859,9 +949,8 @@ export function raycastColliders(origin, dir, maxDist, colliders, getGroundHeigh
     }
   }
 
-  // Exact ray-AABB slab checks
-  for (let i = 0; i < colliders.length; i++) {
-    const c = colliders[i];
+  // Exact ray-AABB slab check helper
+  const testCollider = (c) => {
     let tmin = 0;
     let tmax = bestDist;
     let nx = -dx;
@@ -870,7 +959,7 @@ export function raycastColliders(origin, dir, maxDist, colliders, getGroundHeigh
 
     // X slab
     if (Math.abs(dx) < 1e-8) {
-      if (ox < c.minX || ox > c.maxX) continue;
+      if (ox < c.minX || ox > c.maxX) return;
     } else {
       const invX = 1 / dx;
       let t1 = (c.minX - ox) * invX;
@@ -889,12 +978,12 @@ export function raycastColliders(origin, dir, maxDist, colliders, getGroundHeigh
         nz = 0;
       }
       if (t2 < tmax) tmax = t2;
-      if (tmin > tmax) continue;
+      if (tmin > tmax) return;
     }
 
     // Y slab
     if (Math.abs(dy) < 1e-8) {
-      if (oy < c.minY || oy > c.maxY) continue;
+      if (oy < c.minY || oy > c.maxY) return;
     } else {
       const invY = 1 / dy;
       let t1 = (c.minY - oy) * invY;
@@ -913,12 +1002,12 @@ export function raycastColliders(origin, dir, maxDist, colliders, getGroundHeigh
         nz = 0;
       }
       if (t2 < tmax) tmax = t2;
-      if (tmin > tmax) continue;
+      if (tmin > tmax) return;
     }
 
     // Z slab
     if (Math.abs(dz) < 1e-8) {
-      if (oz < c.minZ || oz > c.maxZ) continue;
+      if (oz < c.minZ || oz > c.maxZ) return;
     } else {
       const invZ = 1 / dz;
       let t1 = (c.minZ - oz) * invZ;
@@ -937,7 +1026,7 @@ export function raycastColliders(origin, dir, maxDist, colliders, getGroundHeigh
         nz = s;
       }
       if (t2 < tmax) tmax = t2;
-      if (tmin > tmax) continue;
+      if (tmin > tmax) return;
     }
 
     if (tmin >= 0 && tmin < bestDist) {
@@ -946,6 +1035,53 @@ export function raycastColliders(origin, dir, maxDist, colliders, getGroundHeigh
       bestNy = ny;
       bestNz = nz;
       hitFound = true;
+    }
+  };
+
+  // Spatial-grid ray traversal (checks only cells touched by the ray instead of all 1,800+ colliders!)
+  const grid = getSpatialGrid(colliders);
+  if (grid) {
+    const stamp = ++_spatialQueryStamp;
+    const inv = grid.inv;
+    let cx = Math.floor(ox * inv);
+    let cz = Math.floor(oz * inv);
+    const endX = ox + dx * maxDist;
+    const endZ = oz + dz * maxDist;
+    const endCx = Math.floor(endX * inv);
+    const endCz = Math.floor(endZ * inv);
+    const stepX = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
+    const stepZ = dz > 0 ? 1 : (dz < 0 ? -1 : 0);
+    const tDeltaX = stepX !== 0 ? Math.abs(SPATIAL_CELL_SIZE / dx) : Infinity;
+    const tDeltaZ = stepZ !== 0 ? Math.abs(SPATIAL_CELL_SIZE / dz) : Infinity;
+    const nextBoundX = stepX > 0 ? (cx + 1) * SPATIAL_CELL_SIZE : cx * SPATIAL_CELL_SIZE;
+    const nextBoundZ = stepZ > 0 ? (cz + 1) * SPATIAL_CELL_SIZE : cz * SPATIAL_CELL_SIZE;
+    let tMaxX = stepX !== 0 ? (nextBoundX - ox) / dx : Infinity;
+    let tMaxZ = stepZ !== 0 ? (nextBoundZ - oz) / dz : Infinity;
+
+    for (let step = 0; step < 64; step++) {
+      const bucket = grid.cells.get((cx + 4096) * 8192 + (cz + 4096));
+      if (bucket) {
+        for (let i = 0; i < bucket.length; i++) {
+          const c = bucket[i];
+          if (c._qStamp === stamp) continue;
+          c._qStamp = stamp;
+          testCollider(c);
+        }
+      }
+      if (cx === endCx && cz === endCz) break;
+      const nextT = tMaxX < tMaxZ ? tMaxX : tMaxZ;
+      if (nextT > bestDist) break;
+      if (tMaxX < tMaxZ) {
+        tMaxX += tDeltaX;
+        cx += stepX;
+      } else {
+        tMaxZ += tDeltaZ;
+        cz += stepZ;
+      }
+    }
+  } else {
+    for (let i = 0; i < colliders.length; i++) {
+      testCollider(colliders[i]);
     }
   }
 
@@ -1036,14 +1172,124 @@ export function raycastColliders(origin, dir, maxDist, colliders, getGroundHeigh
  * @returns {boolean}
  */
 export function hasLineOfSight(fromVec3, toVec3, colliders, getGroundHeight = null) {
-  const dx = toVec3.x - fromVec3.x;
-  const dy = toVec3.y - fromVec3.y;
-  const dz = toVec3.z - fromVec3.z;
-  const dist = Math.hypot(dx, dy, dz);
-  if (dist < 1e-4) {
-    return true;
+  const rdx = toVec3.x - fromVec3.x;
+  const rdy = toVec3.y - fromVec3.y;
+  const rdz = toVec3.z - fromVec3.z;
+  const dist = Math.hypot(rdx, rdy, rdz);
+  if (dist < 1e-4) return true;
+
+  const maxDist = dist - 0.05;
+  if (maxDist <= 0) return true;
+
+  const invLen = 1 / dist;
+  const dx = rdx * invLen;
+  const dy = rdy * invLen;
+  const dz = rdz * invLen;
+  const ox = fromVec3.x;
+  const oy = fromVec3.y;
+  const oz = fromVec3.z;
+
+  // Flat floor plane early-out when no heightfield callback is supplied
+  if (typeof getGroundHeight !== 'function') {
+    if (dy < -1e-6 && oy > 0) {
+      const tFloor = -oy / dy;
+      if (tFloor >= 0 && tFloor < maxDist) return false;
+    }
   }
-  const dir = { x: dx / dist, y: dy / dist, z: dz / dist };
-  const hit = raycastColliders(fromVec3, dir, Math.max(0, dist - 0.05), colliders, getGroundHeight);
-  return hit === null;
+
+  const hitsCollider = (c) => {
+    let tmin = 0;
+    let tmax = maxDist;
+    if (Math.abs(dx) < 1e-8) {
+      if (ox < c.minX || ox > c.maxX) return false;
+    } else {
+      const invX = 1 / dx;
+      let t1 = (c.minX - ox) * invX;
+      let t2 = (c.maxX - ox) * invX;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+      if (tmin > tmax) return false;
+    }
+    if (Math.abs(dy) < 1e-8) {
+      if (oy < c.minY || oy > c.maxY) return false;
+    } else {
+      const invY = 1 / dy;
+      let t1 = (c.minY - oy) * invY;
+      let t2 = (c.maxY - oy) * invY;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+      if (tmin > tmax) return false;
+    }
+    if (Math.abs(dz) < 1e-8) {
+      if (oz < c.minZ || oz > c.maxZ) return false;
+    } else {
+      const invZ = 1 / dz;
+      let t1 = (c.minZ - oz) * invZ;
+      let t2 = (c.maxZ - oz) * invZ;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
+      if (tmin > tmax) return false;
+    }
+    return tmin >= 0 && tmin < maxDist;
+  };
+
+  const grid = getSpatialGrid(colliders);
+  if (grid) {
+    const stamp = ++_spatialQueryStamp;
+    const inv = grid.inv;
+    let cx = Math.floor(ox * inv);
+    let cz = Math.floor(oz * inv);
+    const endCx = Math.floor((ox + dx * maxDist) * inv);
+    const endCz = Math.floor((oz + dz * maxDist) * inv);
+    const stepX = dx > 0 ? 1 : (dx < 0 ? -1 : 0);
+    const stepZ = dz > 0 ? 1 : (dz < 0 ? -1 : 0);
+    const tDeltaX = stepX !== 0 ? Math.abs(SPATIAL_CELL_SIZE / dx) : Infinity;
+    const tDeltaZ = stepZ !== 0 ? Math.abs(SPATIAL_CELL_SIZE / dz) : Infinity;
+    const nextBoundX = stepX > 0 ? (cx + 1) * SPATIAL_CELL_SIZE : cx * SPATIAL_CELL_SIZE;
+    const nextBoundZ = stepZ > 0 ? (cz + 1) * SPATIAL_CELL_SIZE : cz * SPATIAL_CELL_SIZE;
+    let tMaxX = stepX !== 0 ? (nextBoundX - ox) / dx : Infinity;
+    let tMaxZ = stepZ !== 0 ? (nextBoundZ - oz) / dz : Infinity;
+
+    for (let step = 0; step < 64; step++) {
+      const bucket = grid.cells.get((cx + 4096) * 8192 + (cz + 4096));
+      if (bucket) {
+        for (let i = 0; i < bucket.length; i++) {
+          const c = bucket[i];
+          if (c._qStamp === stamp) continue;
+          c._qStamp = stamp;
+          if (hitsCollider(c)) return false;
+        }
+      }
+      if (cx === endCx && cz === endCz) break;
+      const nextT = tMaxX < tMaxZ ? tMaxX : tMaxZ;
+      if (nextT > maxDist) break;
+      if (tMaxX < tMaxZ) {
+        tMaxX += tDeltaX;
+        cx += stepX;
+      } else {
+        tMaxZ += tDeltaZ;
+        cz += stepZ;
+      }
+    }
+  } else {
+    for (let i = 0; i < colliders.length; i++) {
+      if (hitsCollider(colliders[i])) return false;
+    }
+  }
+
+  // Coarse terrain occlusion check (early-out, zero allocations)
+  if (typeof getGroundHeight === 'function' && maxDist > 2.0) {
+    const step = 3.0;
+    for (let t = step; t < maxDist; t += step) {
+      const rx = ox + dx * t;
+      const ry = oy + dy * t;
+      const rz = oz + dz * t;
+      if (ry <= getGroundHeight(rx, rz)) return false;
+    }
+  }
+
+  return true;
 }

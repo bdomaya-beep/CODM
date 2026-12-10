@@ -321,6 +321,110 @@ export function buildIsolatedBRMap(scene) {
   const colliders = [];
   const solidMeshes = [];
 
+  // Mobile-Optimized Static Geometry Batcher: merges ~2,500+ buildings, houses, stairs & trees into ~10 draw calls!
+  const _unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const _unitPos = _unitBox.attributes.position.array;
+  const _unitNorm = _unitBox.attributes.normal.array;
+  const _unitUv = _unitBox.attributes.uv.array;
+  const _unitIdx = _unitBox.index.array;
+  const _unitVertCount = _unitBox.attributes.position.count;
+  const _batchBuckets = new Map();
+  const _batchColor = new THREE.Color();
+  const _batchMat4 = new THREE.Matrix4();
+  const _batchPos = new THREE.Vector3();
+  const _batchQuat = new THREE.Quaternion();
+  const _batchEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const _batchScale = new THREE.Vector3();
+  const _batchNormMat = new THREE.Matrix3();
+  const _vTmp = new THREE.Vector3();
+  const _nTmp = new THREE.Vector3();
+
+  function _getBucket(texture, isGlow) {
+    const texId = texture ? (texture.uuid || 'tex') : 'solid';
+    const key = `${texId}|${isGlow ? 'glow' : 'lit'}`;
+    let b = _batchBuckets.get(key);
+    if (!b) {
+      b = { texture: texture || null, isGlow: Boolean(isGlow), boxes: [] };
+      _batchBuckets.set(key, b);
+    }
+    return b;
+  }
+
+  function flushBatchedGeometry() {
+    for (const bucket of _batchBuckets.values()) {
+      const count = bucket.boxes.length;
+      if (count === 0) continue;
+
+      const totalVerts = count * _unitVertCount;
+      const totalIdx = count * _unitIdx.length;
+      const positions = new Float32Array(totalVerts * 3);
+      const normals = new Float32Array(totalVerts * 3);
+      const uvs = new Float32Array(totalVerts * 2);
+      const colors = new Float32Array(totalVerts * 3);
+      const indices = totalVerts > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+
+      let vOff = 0;
+      let iOff = 0;
+
+      for (let bi = 0; bi < count; bi++) {
+        const box = bucket.boxes[bi];
+        _batchPos.set(box.cx, box.centerY, box.cz);
+        _batchEuler.set(0, box.rotY, box.rotZ, 'YXZ');
+        _batchQuat.setFromEuler(_batchEuler);
+        _batchScale.set(box.w, box.h, box.d);
+        _batchMat4.compose(_batchPos, _batchQuat, _batchScale);
+        _batchNormMat.getNormalMatrix(_batchMat4);
+        _batchColor.setHex(box.color);
+
+        for (let v = 0; v < _unitVertCount; v++) {
+          const vi = (vOff + v) * 3;
+          const ui = (vOff + v) * 2;
+          _vTmp.set(_unitPos[v * 3], _unitPos[v * 3 + 1], _unitPos[v * 3 + 2]).applyMatrix4(_batchMat4);
+          positions[vi] = _vTmp.x;
+          positions[vi + 1] = _vTmp.y;
+          positions[vi + 2] = _vTmp.z;
+
+          _nTmp.set(_unitNorm[v * 3], _unitNorm[v * 3 + 1], _unitNorm[v * 3 + 2]).applyMatrix3(_batchNormMat).normalize();
+          normals[vi] = _nTmp.x;
+          normals[vi + 1] = _nTmp.y;
+          normals[vi + 2] = _nTmp.z;
+
+          uvs[ui] = _unitUv[v * 2] * box.repeatX;
+          uvs[ui + 1] = _unitUv[v * 2 + 1] * box.repeatY;
+
+          colors[vi] = _batchColor.r;
+          colors[vi + 1] = _batchColor.g;
+          colors[vi + 2] = _batchColor.b;
+        }
+
+        for (let k = 0; k < _unitIdx.length; k++) {
+          indices[iOff + k] = _unitIdx[k] + vOff;
+        }
+        vOff += _unitVertCount;
+        iOff += _unitIdx.length;
+      }
+
+      const mergedGeo = new THREE.BufferGeometry();
+      mergedGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      mergedGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+      mergedGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      mergedGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      mergedGeo.setIndex(new THREE.BufferAttribute(indices, 1));
+      mergedGeo.computeBoundingSphere();
+
+      const mat = bucket.isGlow
+        ? new THREE.MeshBasicMaterial({ map: bucket.texture, vertexColors: true })
+        : new THREE.MeshLambertMaterial({ map: bucket.texture, vertexColors: true });
+
+      const mergedMesh = new THREE.Mesh(mergedGeo, mat);
+      mergedMesh.frustumCulled = false;
+      group.add(mergedMesh);
+      solidMeshes.push(mergedMesh);
+    }
+    _batchBuckets.clear();
+    _unitBox.dispose();
+  }
+
   function addBox({
     cx,
     cz,
@@ -345,26 +449,25 @@ export function buildIsolatedBRMap(scene) {
     const centerY = minY + h * 0.5;
     const maxY = minY + h;
 
-    const geo = new THREE.BoxGeometry(w, h, d);
     const repeatX = Math.max(1, Math.round(Math.max(w, d) / tileSize));
     const repeatY = Math.max(1, Math.round(h / tileSize));
+    const isGlow = !texture && rimIntensity >= 0.65;
 
-    const mat = createStylizedMaterial({
-      map: texture,
+    _getBucket(texture, isGlow).boxes.push({
+      cx,
+      centerY,
+      cz,
+      w,
+      h,
+      d,
       color,
-      uvScale: [repeatX, repeatY],
-      rimIntensity,
-      rimColor,
+      repeatX,
+      repeatY,
+      rotY,
+      rotZ,
     });
 
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(cx, centerY, cz);
-    if (rotY !== 0) mesh.rotation.y = rotY;
-    if (rotZ !== 0) mesh.rotation.z = rotZ;
-    group.add(mesh);
-
     if (collide) {
-      solidMeshes.push(mesh);
       colliders.push({
         minX: cx - w * 0.5,
         maxX: cx + w * 0.5,
@@ -377,13 +480,13 @@ export function buildIsolatedBRMap(scene) {
       });
     }
 
-    return mesh;
+    return null;
   }
 
   // ---------------------------------------------------------------------------
-  // 1. 960x960 Subdivided 128x128 Pixel Terrain + 3 Biomes + Roads + Ocean
+  // 1. 960x960 Subdivided 96x96 Pixel Terrain + 3 Biomes + Roads + Ocean
   // ---------------------------------------------------------------------------
-  const terrainGeo = new THREE.PlaneGeometry(976, 976, 128, 128);
+  const terrainGeo = new THREE.PlaneGeometry(976, 976, 96, 96);
   terrainGeo.rotateX(-Math.PI / 2);
 
   const posAttr = terrainGeo.attributes.position;
@@ -756,8 +859,8 @@ export function buildIsolatedBRMap(scene) {
 
     // Walkable Stepped Exterior Steel Staircase climbing smoothly from ground up to rooftop!
     const totalClimb = roofTopY - baseY;
-    const stepH = 0.45;
-    const stepCount = Math.max(8, Math.ceil(totalClimb / stepH));
+    const stepH = 0.54;
+    const stepCount = Math.max(7, Math.ceil(totalClimb / stepH));
     const stairW = 2.3;
     const runLen = Math.max(d + 2.0, stepCount * 0.62);
     const stepD = runLen / stepCount;
@@ -1125,25 +1228,13 @@ export function buildIsolatedBRMap(scene) {
     return isClearOfColliders(x, z, 2.6);
   }
 
-  const trunkMat = createStylizedMaterial({ color: 0x6b4423, rimIntensity: 0.14 });
-  const leafDarkMat = createStylizedMaterial({ color: 0x2a5c34, rimIntensity: 0.18, rimColor: 0x86efac });
-  const leafMidMat = createStylizedMaterial({ color: 0x357342, rimIntensity: 0.2, rimColor: 0x86efac });
-  const leafTopMat = createStylizedMaterial({ color: 0x458c52, rimIntensity: 0.22, rimColor: 0xbbf7d0 });
-  const snowDarkMat = createStylizedMaterial({ color: 0x416878, rimIntensity: 0.2, rimColor: 0xe0f2fe });
-  const snowMidMat = createStylizedMaterial({ color: 0x8cb8cc, rimIntensity: 0.22, rimColor: 0xf0f9ff });
-  const snowTopMat = createStylizedMaterial({ color: 0xeaf6ff, rimIntensity: 0.26, rimColor: 0xffffff });
-
-  const trunkGeo = new THREE.BoxGeometry(1.1, 4.4, 1.1);
-  const tier1Geo = new THREE.BoxGeometry(4.8, 2.2, 4.8);
-  const tier2Geo = new THREE.BoxGeometry(3.4, 1.9, 3.4);
-  const tier3Geo = new THREE.BoxGeometry(2.0, 1.6, 2.0);
-
   let rngSeed = 90817263;
   const nextRand = () => {
     rngSeed = (Math.imul(1664525, rngSeed) + 1013904223) >>> 0;
     return rngSeed / 4294967296;
   };
 
+  // Batch ALL 120 trees into the static vertex-colored mesh (480 draw calls -> 0 extra draw calls!)
   let treesPlaced = 0;
   for (let attempt = 0; attempt < 520 && treesPlaced < 120; attempt++) {
     const tx = -400 + nextRand() * 800;
@@ -1153,27 +1244,11 @@ export function buildIsolatedBRMap(scene) {
     if (ty < 0.05) continue;
     const isSnow = tz < BIOME_SPLIT_Z.snow;
 
-    const treeGroup = new THREE.Group();
-    treeGroup.position.set(tx, ty, tz);
+    addBox({ cx: tx, cz: tz, baseY: ty, w: 1.1, h: 4.4, d: 1.1, color: 0x6b4423, collide: false });
+    addBox({ cx: tx, cz: tz, baseY: ty + 3.3, w: 4.8, h: 2.2, d: 4.8, color: isSnow ? 0x416878 : 0x2a5c34, collide: false });
+    addBox({ cx: tx, cz: tz, baseY: ty + 5.25, w: 3.4, h: 1.9, d: 3.4, color: isSnow ? 0x8cb8cc : 0x357342, collide: false });
+    addBox({ cx: tx, cz: tz, baseY: ty + 7.0, w: 2.0, h: 1.6, d: 2.0, color: isSnow ? 0xeaf6ff : 0x458c52, collide: false });
 
-    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-    trunk.position.y = 2.2;
-    treeGroup.add(trunk);
-
-    const t1 = new THREE.Mesh(tier1Geo, isSnow ? snowDarkMat : leafDarkMat);
-    t1.position.y = 4.4;
-    treeGroup.add(t1);
-
-    const t2 = new THREE.Mesh(tier2Geo, isSnow ? snowMidMat : leafMidMat);
-    t2.position.y = 6.2;
-    treeGroup.add(t2);
-
-    const t3 = new THREE.Mesh(tier3Geo, isSnow ? snowTopMat : leafTopMat);
-    t3.position.y = 7.8;
-    treeGroup.add(t3);
-
-    group.add(treeGroup);
-    solidMeshes.push(trunk);
     colliders.push({
       minX: tx - 0.65,
       maxX: tx + 0.65,
@@ -1205,6 +1280,9 @@ export function buildIsolatedBRMap(scene) {
     });
     bouldersPlaced++;
   }
+
+  // Finalize all batched buildings, towers, stairs, houses, trees & boulders into ~10 draw calls!
+  flushBatchedGeometry();
 
   // ---------------------------------------------------------------------------
   // 16. Verified 36 BR Spawns, 96+ Ground Loot Anchors & 3 Island-Wide Bot Lanes

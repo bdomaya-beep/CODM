@@ -211,7 +211,14 @@ function createDeathSkullLidTexture() {
   });
 }
 
+const _labelTexCache = new Map();
+
 function createFloatingLabelTexture(text, rarity = 'common') {
+  const displayText = String(text || 'LOOT').toUpperCase().slice(0, 24);
+  const cacheKey = `${displayText}|${rarity || 'common'}`;
+  const cached = _labelTexCache.get(cacheKey);
+  if (cached) return cached;
+
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 44;
@@ -219,7 +226,6 @@ function createFloatingLabelTexture(text, rarity = 'common') {
   ctx.imageSmoothingEnabled = false;
 
   const borderCol = RARITY_HEX_CSS[rarity] || '#3be860';
-  const displayText = String(text || 'LOOT').toUpperCase().slice(0, 24);
 
   ctx.fillStyle = 'rgba(10, 14, 22, 0.84)';
   ctx.fillRect(2, 4, 252, 36);
@@ -246,6 +252,7 @@ function createFloatingLabelTexture(text, rarity = 'common') {
   tex.generateMipmaps = false;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
+  _labelTexCache.set(cacheKey, tex);
   return tex;
 }
 
@@ -1840,15 +1847,37 @@ export class BRModeManager {
       }
     }
 
-    // 4. Animate loot, toggle proximity floating labels, and find closest manual loot
+    // 4. Animate loot, distance-cull far ground loot (saves ~900 mobile draw calls!), and find closest manual loot
     let nearbyLoot = null;
     let bestDistSq = 3.6 * 3.6;
     const labelDistSq = 14.0 * 14.0;
+    const lootVisDistSq = 62.0 * 62.0;
     const dropFallSpeed = this.halfSpan >= 200 ? 6.8 : 5.2;
 
     for (let i = 0; i < this.lootItems.length; i++) {
       const item = this.lootItems[i];
       if (item.picked) continue;
+
+      const isImportant = item.isAirdrop || item.isDeathBox || item.isDogTag;
+      let dSq = Infinity;
+      let dy = 0;
+      if (playerPos) {
+        const dx = item.x - playerPos.x;
+        const dz = item.z - playerPos.z;
+        dy = Math.abs((item.y ?? item.groundY ?? 0) - playerPos.y);
+        dSq = dx * dx + dz * dz;
+      }
+
+      if (!isImportant) {
+        const shouldShow = !playerPos || dSq <= lootVisDistSq;
+        if (item.group.visible !== shouldShow) {
+          item.group.visible = shouldShow;
+        }
+        if (!shouldShow) {
+          if (item.labelSprite && item.labelSprite.visible) item.labelSprite.visible = false;
+          continue;
+        }
+      }
 
       if (item.isAirdrop) {
         if (item.falling) {
@@ -1876,11 +1905,6 @@ export class BRModeManager {
       }
 
       if (playerPos && !item.falling) {
-        const dx = item.x - playerPos.x;
-        const dz = item.z - playerPos.z;
-        const dy = Math.abs((item.y ?? item.groundY ?? 0) - playerPos.y);
-        const dSq = dx * dx + dz * dz;
-
         if (item.labelSprite) {
           item.labelSprite.visible = !item.claimedByLocal && dy <= 4.5 && dSq <= labelDistSq;
         }
