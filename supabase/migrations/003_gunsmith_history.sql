@@ -33,17 +33,7 @@ as $$
       'gunsmith', coalesce(acc.profile->'gunsmith', '{}'::jsonb),
       'matchHistory', coalesce(acc.profile->'matchHistory', '[]'::jsonb)
     ),
-    'missions', public.codm_normalize_missions(acc.missions),
-    'friendsCount', (
-      select count(*)::integer
-      from public.codm_friendships f
-      where f.uid = acc.uid
-    ),
-    'incomingCount', (
-      select count(*)::integer
-      from public.codm_friend_requests r
-      where r.to_uid = acc.uid
-    )
+    'missions', public.codm_normalize_missions(acc.missions)
   );
 $$;
 

@@ -738,6 +738,7 @@
         </button>
         <button id="btn-open-ranks" class="px-btn lobby-ranks-btn" type="button">RANKS</button>
         <button id="btn-open-custom" class="px-btn lobby-custom-btn" type="button">CUSTOM MATCH</button>
+        <button id="btn-open-room-lobby" class="px-btn lobby-room-btn" type="button">ROOM LOBBY</button>
         <span id="lobby-operator-badge" class="lobby-operator-badge">OPERATOR: GHOST</span>
         <button id="lobby-view-btn" class="px-btn toolbar-btn active" type="button" title="Switch Third-Person / First-Person Camera (V)">VIEW: TPP</button>
         <button id="btn-lobby-pixel" class="px-btn toolbar-btn active" type="button">PIXEL: ON</button>
@@ -1102,6 +1103,60 @@
     </div>
 
     <div id="custom-room-feedback" class="auth-message hidden"></div>
+  </div>
+
+  <!-- Dedicated CODM Room Lobby Page (Host Start + Player Ready Waiting Room) -->
+  <div id="room-lobby-page" class="room-lobby-page hidden" role="dialog" aria-label="Custom Room Lobby">
+    <div class="rl-header">
+      <div class="rl-header-left">
+        <div class="rl-title-row">
+          <span class="rl-title">CUSTOM ROOM LOBBY</span>
+          <span id="rl-mode-badge" class="rl-mode-badge">MP &bull; 1V1 DUEL</span>
+          <span id="rl-lock-badge" class="rl-lock-badge hidden">PRIVATE</span>
+        </div>
+        <div class="rl-meta-row">
+          <span class="rl-code-pill">ROOM ID: <strong id="rl-room-code">CM-1042</strong></span>
+          <button id="btn-rl-copy-id" class="px-btn rl-mini-btn" type="button">COPY ID</button>
+          <span id="rl-player-count" class="rl-count-pill">1 / 16 OPS</span>
+        </div>
+      </div>
+      <div class="rl-header-actions">
+        <button id="btn-rl-loadout" class="px-btn rl-nav-btn" type="button">LOADOUT</button>
+        <button id="btn-rl-invite" class="px-btn rl-nav-btn" type="button">INVITE</button>
+        <button id="btn-rl-home" class="px-btn rl-nav-btn" type="button">HOME</button>
+        <button id="btn-rl-leave" class="px-btn rl-leave-btn" type="button">LEAVE</button>
+      </div>
+    </div>
+
+    <div class="rl-body">
+      <div id="rl-teams-grid" class="rl-teams-grid">
+        <div id="rl-col-a" class="rl-team-col team-a">
+          <div class="rl-team-head">
+            <span id="rl-col-a-title">BLUE TEAM (TEAM A)</span>
+            <span id="rl-col-a-count" class="rl-team-count">0</span>
+          </div>
+          <div id="rl-list-a" class="rl-player-list"></div>
+        </div>
+        <div id="rl-col-b" class="rl-team-col team-b">
+          <div class="rl-team-head">
+            <span id="rl-col-b-title">RED TEAM (TEAM B)</span>
+            <span id="rl-col-b-count" class="rl-team-count">0</span>
+          </div>
+          <div id="rl-list-b" class="rl-player-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rl-footer">
+      <div class="rl-footer-left">
+        <button id="btn-rl-switch-team" class="px-btn rl-switch-btn" type="button">SWITCH TEAM</button>
+        <span id="rl-ready-status" class="rl-ready-status">WAITING FOR OPERATORS...</span>
+      </div>
+      <div class="rl-footer-right">
+        <button id="btn-rl-ready" class="px-btn rl-ready-btn hidden" type="button">READY UP</button>
+        <button id="btn-rl-host-start" class="px-btn rl-start-btn hidden" type="button">START MATCH</button>
+      </div>
+    </div>
   </div>
 
   <!-- Live Squad Room Invite Toast -->

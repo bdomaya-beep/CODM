@@ -1,6 +1,9 @@
 const AUTH_TOKEN_KEY = 'mini_codm_auth_token';
 const SERVER_URL_KEY = 'mini_codm_server_url';
-const SUPABASE_ESM_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+const SUPABASE_ESM_CDNS = [
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm',
+  'https://esm.sh/@supabase/supabase-js@2.49.4',
+];
 
 const CLIENT_WEAPON_CAPS = {
   'DLQ-PX SNIPER': 165,
@@ -94,13 +97,17 @@ export class NetClient {
     this._lanUrl = '';
 
     this._token = this._readStorage(AUTH_TOKEN_KEY);
-    this._customServerUrl = normalizeServerUrl(this._readStorage(SERVER_URL_KEY));
+    this._customServerUrl = this._sanitizeInitialCustomServerUrl(
+      normalizeServerUrl(this._readStorage(SERVER_URL_KEY))
+    );
     this._account = null;
 
     this._pendingJoin = null;
     this._lastStateSentMs = 0;
     this._reconnectTimer = null;
     this._reconnectDelay = 1500;
+    this._sbReconnectTimer = null;
+    this._sbReconnectDelay = 1500;
     this._intentionallyClosed = false;
     this._staticOnlyHost = false;
 
@@ -112,6 +119,7 @@ export class NetClient {
     this._roomChannel = null;
     this._roomHeartbeatTimer = null;
     this._roomPeers = new Map();
+    this._localReady = false;
     this._joinSeq = 0;
     this._roomScores = { teamA: 0, teamB: 0 };
     this._roomMeta = { name: 'GHOST-OP', password: '', hasPassword: false, joinedAt: 0 };
@@ -140,7 +148,38 @@ export class NetClient {
       onKicked: null,
       onPlayerRevived: null,
       onWorldPing: null,
+      onPlayerReady: null,
+      onRoomStart: null,
     };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        if (this._useSupabase && !this._connected) {
+          this._sbReconnectDelay = 1500;
+          this._connectSupabase();
+        }
+      });
+    }
+  }
+
+  // Prevent accidental self-lockout if a user saved the static Vercel origin or Supabase URL as a custom Node server
+  _sanitizeInitialCustomServerUrl(url) {
+    if (!url) return '';
+    const { url: sbUrl } = getInjectedSupabaseConfig();
+    const pageOrigin =
+      typeof window !== 'undefined' && window.location && window.location.origin
+        ? window.location.origin.replace(/\/+$/, '')
+        : '';
+    const isSameStaticOrigin = Boolean(sbUrl && pageOrigin && url.toLowerCase() === pageOrigin.toLowerCase());
+    const isSupabaseHost = Boolean(
+      (sbUrl && url.toLowerCase() === sbUrl.replace(/\/+$/, '').toLowerCase()) ||
+      /\.supabase\.co$/i.test(url.replace(/^https?:\/\//i, ''))
+    );
+    if (isSameStaticOrigin || isSupabaseHost) {
+      this._writeStorage(SERVER_URL_KEY, null);
+      return '';
+    }
+    return url;
   }
 
   // --- Backend Mode Detection ---
@@ -228,7 +267,7 @@ export class NetClient {
    * Saves (or clears) a custom cross-platform server URL, reconnects, and refreshes server info.
    */
   setServerUrl(url) {
-    const normalized = normalizeServerUrl(url);
+    const normalized = this._sanitizeInitialCustomServerUrl(normalizeServerUrl(url));
     this._customServerUrl = normalized;
     this._writeStorage(SERVER_URL_KEY, normalized || null);
     this._staticOnlyHost = false;
@@ -239,6 +278,8 @@ export class NetClient {
 
     this._connected = false;
     this._inRoom = false;
+    this._localReady = false;
+    this._roomPeers.clear();
     this._roomCode = null;
     this._roomMode = null;
     this._roomSubMode = 'tdm';
@@ -287,6 +328,53 @@ export class NetClient {
 
   get isHost() {
     return Boolean(this._inRoom && this._playerId && this._hostId === this._playerId);
+  }
+
+  get hostId() {
+    return this._hostId;
+  }
+
+  get localReady() {
+    return Boolean(this._localReady);
+  }
+
+  get hasPassword() {
+    return Boolean(this._roomMeta && this._roomMeta.hasPassword);
+  }
+
+  getRoomRoster() {
+    if (!this._inRoom || !this._playerId) return [];
+    const list = [
+      {
+        id: this._playerId,
+        name: (this._roomMeta && this._roomMeta.name) || (this._account && this._account.username) || 'YOU',
+        team: this._team || 'teamA',
+        charId: (this._roomMeta && this._roomMeta.charId) || 'ghost',
+        weaponId: (this._roomMeta && this._roomMeta.weaponId) || 'ar',
+        isHost: this._hostId === this._playerId,
+        isSelf: true,
+        ready: this._hostId === this._playerId ? true : Boolean(this._localReady),
+      },
+    ];
+    for (const peer of this._roomPeers.values()) {
+      if (!peer || peer.id === this._playerId) continue;
+      list.push({
+        id: peer.id,
+        name: peer.name || 'OPERATOR',
+        team: peer.team || 'teamA',
+        charId: peer.charId || 'ghost',
+        weaponId: peer.weaponId || 'ar',
+        isHost: this._hostId === peer.id,
+        isSelf: false,
+        ready: this._hostId === peer.id ? true : Boolean(peer.ready),
+      });
+    }
+    list.sort((a, b) => {
+      if (a.isHost !== b.isHost) return a.isHost ? -1 : 1;
+      if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
+      return String(a.name).localeCompare(String(b.name));
+    });
+    return list;
   }
 
   get playerCount() {
@@ -349,44 +437,78 @@ export class NetClient {
     if (!url || !key) return null;
 
     this._sbInitPromise = (async () => {
-      try {
-        const mod = await import(SUPABASE_ESM_CDN);
-        if (!mod || typeof mod.createClient !== 'function') return null;
-        this._sb = mod.createClient(url, key, {
-          auth: { persistSession: false, autoRefreshToken: false },
-          realtime: { params: { eventsPerSecond: 20 } },
-        });
-        return this._sb;
-      } catch (err) {
-        console.warn('[NetClient] Supabase JS import failed:', err && err.message ? err.message : err);
-        return null;
-      } finally {
-        this._sbInitPromise = null;
+      for (const cdnUrl of SUPABASE_ESM_CDNS) {
+        try {
+          const mod = await import(cdnUrl);
+          if (mod && typeof mod.createClient === 'function') {
+            this._sb = mod.createClient(url, key, {
+              auth: { persistSession: false, autoRefreshToken: false },
+              realtime: { params: { eventsPerSecond: 20 } },
+            });
+            return this._sb;
+          }
+        } catch (err) {
+          console.warn('[NetClient] Supabase JS import failed from', cdnUrl, err && err.message ? err.message : err);
+        }
       }
-    })();
+      return null;
+    })().finally(() => {
+      this._sbInitPromise = null;
+    });
 
     return this._sbInitPromise;
   }
 
+  /**
+   * Calls Supabase Postgres RPC directly via fetch() (zero CDN dependency!) so Sign In,
+   * Register, Session Restore, Friends, and Room Finder NEVER fail if a JS CDN hiccups.
+   */
   async _sbRpc(fnName, params = {}) {
-    const sb = await this._ensureSupabaseClient();
-    if (!sb) return { ok: false, data: null, error: 'Supabase unavailable' };
+    const { url, key } = getInjectedSupabaseConfig();
+    if (!url || !key) return { ok: false, data: null, error: 'Supabase not configured' };
+
+    const endpoint = `${url.replace(/\/+$/, '')}/rest/v1/rpc/${encodeURIComponent(fnName)}`;
     try {
-      const { data, error } = await sb.rpc(fnName, params);
-      if (error) {
-        return { ok: false, data: null, error: error.message || 'RPC error' };
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        cache: 'no-store',
+        body: JSON.stringify(params || {}),
+      });
+
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (_) {
+        data = null;
       }
+
+      if (!res.ok) {
+        const msg =
+          (data && (data.message || data.error || data.hint || data.details)) ||
+          `Server error (${res.status})`;
+        return { ok: false, data: null, error: msg };
+      }
+
       if (data && typeof data === 'object' && data.ok === false) {
         return { ok: false, data, error: data.error || 'Request rejected' };
       }
+
       return { ok: true, data, error: null };
     } catch (_) {
-      return { ok: false, data: null, error: 'Supabase request failed' };
+      return { ok: false, data: null, error: 'Network error — check internet connection' };
     }
   }
 
   async _activateSupabaseFallback() {
-    if (!this._hasSupabaseConfig() || this._customServerUrl) return false;
+    if (!this._hasSupabaseConfig()) return false;
+    this._customServerUrl = '';
+    this._writeStorage(SERVER_URL_KEY, null);
     this._teardownWs();
     this._staticOnlyHost = false;
     this._useSupabase = true;
@@ -394,18 +516,45 @@ export class NetClient {
     return true;
   }
 
+  _scheduleSupabaseReconnect() {
+    if (!this._useSupabase || this._sbReconnectTimer) return;
+    const delay = this._sbReconnectDelay;
+    this._sbReconnectDelay = Math.min(8000, Math.round(this._sbReconnectDelay * 1.5));
+    this._sbReconnectTimer = setTimeout(() => {
+      this._sbReconnectTimer = null;
+      if (this._useSupabase && !this._connected) {
+        this._connectSupabase();
+      }
+    }, delay);
+  }
+
   async _connectSupabase() {
+    if (this._sbReconnectTimer) {
+      clearTimeout(this._sbReconnectTimer);
+      this._sbReconnectTimer = null;
+    }
     const sb = await this._ensureSupabaseClient();
     if (!this._useSupabase) return;
     if (!sb) {
       this._connected = false;
       this._emitStatus();
+      this._scheduleSupabaseReconnect();
       return;
     }
 
     if (this._lobbyChannel) {
-      if (this._connected) this._trackLobbyPresence();
-      return;
+      if (this._connected) {
+        this._trackLobbyPresence();
+        return;
+      }
+      // Remove stale/errored lobby channel before re-subscribing
+      const stale = this._lobbyChannel;
+      this._lobbyChannel = null;
+      try {
+        sb.removeChannel(stale);
+      } catch (_) {
+        // ignore
+      }
     }
 
     const presenceKey = (this._account && this._account.uid) || this._localClientId;
@@ -447,6 +596,7 @@ export class NetClient {
       if (this._lobbyChannel !== channel) return;
       if (status === 'SUBSCRIBED') {
         this._connected = true;
+        this._sbReconnectDelay = 1500;
         this._trackLobbyPresence();
         this._emitStatus();
 
@@ -456,8 +606,17 @@ export class NetClient {
           this._joinSupabaseRoom(joinMsg);
         }
       } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        this._connected = false;
+        if (!this._inRoom) {
+          this._connected = false;
+        }
+        this._lobbyChannel = null;
+        try {
+          sb.removeChannel(channel);
+        } catch (_) {
+          // ignore
+        }
         this._emitStatus();
+        this._scheduleSupabaseReconnect();
       }
     });
   }
@@ -556,6 +715,10 @@ export class NetClient {
   }
 
   _teardownSupabase() {
+    if (this._sbReconnectTimer) {
+      clearTimeout(this._sbReconnectTimer);
+      this._sbReconnectTimer = null;
+    }
     this._teardownSupabaseRoom();
     if (this._lobbyChannel && this._sb) {
       const ch = this._lobbyChannel;
@@ -686,6 +849,7 @@ export class NetClient {
         charId: String(first.charId || 'ghost'),
         weaponId: String(first.weaponId || 'ar'),
         camoId: String(first.camoId || 'default'),
+        ready: Boolean(first.ready),
         joinedAt: typeof first.joinedAt === 'number' ? first.joinedAt : Date.now(),
         state: null,
       };
@@ -725,6 +889,7 @@ export class NetClient {
 
       this._inRoom = true;
       this._connected = true;
+      this._localReady = false;
       this._playerId = playerId;
       this._team = team;
       this._roomCode = code;
@@ -743,6 +908,7 @@ export class NetClient {
           charId: this._roomMeta.charId,
           weaponId: this._roomMeta.weaponId,
           camoId: this._roomMeta.camoId,
+          ready: false,
           joinedAt,
         });
       } catch (_) {
@@ -976,6 +1142,38 @@ export class NetClient {
       }
     });
 
+    channel.on('broadcast', { event: 'player_ready' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload || !payload.id) return;
+      const isReady = Boolean(payload.ready);
+      if (payload.id === this._playerId) {
+        this._localReady = isReady;
+      } else {
+        const peer = this._roomPeers.get(payload.id);
+        if (peer) peer.ready = isReady;
+      }
+      if (typeof this._handlers.onPlayerReady === 'function') {
+        this._handlers.onPlayerReady({ id: payload.id, ready: isReady });
+      }
+    });
+
+    channel.on('broadcast', { event: 'room_start' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload) return;
+      if (payload.fromId && this._hostId && payload.fromId !== this._hostId) return;
+      this._localReady = false;
+      for (const peer of this._roomPeers.values()) {
+        peer.ready = false;
+      }
+      if (typeof this._handlers.onRoomStart === 'function') {
+        this._handlers.onRoomStart({
+          type: 'room_start',
+          fromId: payload.fromId || this._hostId,
+          room: payload.room || this._roomCode,
+          mode: payload.mode || this._roomMode || 'mp',
+          subMode: payload.subMode || this._roomSubMode || 'tdm',
+        });
+      }
+    });
+
     channel.subscribe((status) => {
       if (this._roomChannel !== channel) return;
       if (status === 'SUBSCRIBED' && !subscribed) {
@@ -1078,8 +1276,8 @@ export class NetClient {
 
     const res = await this._apiRequest('/api/server-info');
     if (res.status === 404) {
-      // If Supabase credentials are configured, upgrade seamlessly from static host -> Supabase!
-      if (this._hasSupabaseConfig() && !this._customServerUrl) {
+      // If Supabase credentials are configured, always recover to Supabase instead of locking out auth!
+      if (this._hasSupabaseConfig()) {
         await this._activateSupabaseFallback();
         return { lanUrls: [], port: null, rooms: [], backend: 'supabase' };
       }
@@ -1093,7 +1291,7 @@ export class NetClient {
     }
 
     if (!res.ok || !res.data) {
-      if (res.status === 0 && this._hasSupabaseConfig() && !this._customServerUrl) {
+      if (res.status === 0 && this._hasSupabaseConfig()) {
         await this._activateSupabaseFallback();
         return { lanUrls: [], port: null, rooms: [], backend: 'supabase' };
       }
@@ -1735,12 +1933,33 @@ export class NetClient {
     switch (msg.type) {
       case 'welcome':
         this._inRoom = true;
+        this._localReady = false;
         this._playerId = msg.playerId || null;
         this._team = msg.team || null;
         this._roomCode = msg.room || null;
         this._roomMode = msg.mode || null;
         this._roomSubMode = msg.subMode || 'tdm';
         this._hostId = msg.hostId || null;
+        this._roomMeta = {
+          ...(this._roomMeta || {}),
+          hasPassword: Boolean(msg.hasPassword),
+        };
+        this._roomPeers.clear();
+        if (Array.isArray(msg.players)) {
+          for (const p of msg.players) {
+            if (p && p.id && p.id !== this._playerId) {
+              this._roomPeers.set(p.id, {
+                id: p.id,
+                name: p.name || 'OPERATOR',
+                team: p.team || 'teamA',
+                charId: p.charId || 'ghost',
+                weaponId: p.weaponId || 'ar',
+                camoId: p.camoId || 'default',
+                ready: Boolean(p.ready),
+              });
+            }
+          }
+        }
         this._playerCount =
           typeof msg.playerCount === 'number'
             ? msg.playerCount
@@ -1752,6 +1971,17 @@ export class NetClient {
         break;
 
       case 'player_joined':
+        if (msg.id && msg.id !== this._playerId) {
+          this._roomPeers.set(msg.id, {
+            id: msg.id,
+            name: msg.name || 'OPERATOR',
+            team: msg.team || 'teamA',
+            charId: msg.charId || 'ghost',
+            weaponId: msg.weaponId || 'ar',
+            camoId: msg.camoId || 'default',
+            ready: Boolean(msg.ready),
+          });
+        }
         this._playerCount =
           typeof msg.playerCount === 'number' ? msg.playerCount : this._playerCount + 1;
         this._emitStatus();
@@ -1761,6 +1991,9 @@ export class NetClient {
         break;
 
       case 'player_left':
+        if (msg.id) {
+          this._roomPeers.delete(msg.id);
+        }
         if (msg.hostId !== undefined) {
           this._hostId = msg.hostId;
         }
@@ -1832,9 +2065,34 @@ export class NetClient {
         if (msg.id && msg.id === this._playerId && msg.team) {
           this._team = msg.team;
           this._emitStatus();
+        } else if (msg.id && msg.team) {
+          const peer = this._roomPeers.get(msg.id);
+          if (peer) peer.team = msg.team;
         }
         if (typeof this._handlers.onTeamSwitched === 'function') {
           this._handlers.onTeamSwitched({ id: msg.id, team: msg.team });
+        }
+        break;
+
+      case 'player_ready':
+        if (msg.id === this._playerId) {
+          this._localReady = Boolean(msg.ready);
+        } else if (msg.id) {
+          const peer = this._roomPeers.get(msg.id);
+          if (peer) peer.ready = Boolean(msg.ready);
+        }
+        if (typeof this._handlers.onPlayerReady === 'function') {
+          this._handlers.onPlayerReady({ id: msg.id, ready: Boolean(msg.ready) });
+        }
+        break;
+
+      case 'room_start':
+        this._localReady = false;
+        for (const peer of this._roomPeers.values()) {
+          peer.ready = false;
+        }
+        if (typeof this._handlers.onRoomStart === 'function') {
+          this._handlers.onRoomStart(msg);
         }
         break;
 
@@ -1910,14 +2168,21 @@ export class NetClient {
       camoId: String(camoId || 'default'),
     };
 
+    this._roomMeta = {
+      ...(this._roomMeta || {}),
+      name: joinPayload.name,
+      charId: joinPayload.charId,
+      weaponId: joinPayload.weaponId,
+      camoId: joinPayload.camoId,
+    };
+
     if (this._useSupabase) {
-      if (this._connected) {
-        this._pendingJoin = null;
-        this._joinSupabaseRoom(joinPayload);
-      } else {
-        this._pendingJoin = joinPayload;
+      // Join the room channel directly (independent of lobby presence channel) and ensure lobby reconnects too
+      this._pendingJoin = null;
+      if (!this._connected) {
         this._connectSupabase();
       }
+      this._joinSupabaseRoom(joinPayload);
       return;
     }
 
@@ -1942,6 +2207,7 @@ export class NetClient {
 
       this._teardownSupabaseRoom();
       this._inRoom = false;
+      this._localReady = false;
       this._roomCode = null;
       this._roomMode = null;
       this._roomSubMode = 'tdm';
@@ -1968,6 +2234,8 @@ export class NetClient {
       this._send({ type: 'leave' });
     }
     this._inRoom = false;
+    this._localReady = false;
+    this._roomPeers.clear();
     this._roomCode = null;
     this._roomMode = null;
     this._roomSubMode = 'tdm';
@@ -2024,6 +2292,7 @@ export class NetClient {
             charId: this._roomMeta.charId,
             weaponId: this._roomMeta.weaponId,
             camoId: this._roomMeta.camoId,
+            ready: Boolean(this._localReady),
             joinedAt: this._roomMeta.joinedAt,
           });
         } catch (_) {
@@ -2038,6 +2307,84 @@ export class NetClient {
       return true;
     }
     return this._send({ type: 'switch_team' });
+  }
+
+  setReady(ready) {
+    if (!this._inRoom || !this._connected) return false;
+    const nextReady = Boolean(ready);
+    this._localReady = nextReady;
+
+    if (this._useSupabase) {
+      if (this._roomChannel) {
+        try {
+          this._roomChannel.track({
+            id: this._playerId,
+            name: this._roomMeta.name,
+            team: this._team,
+            mode: this._roomMode,
+            subMode: this._roomSubMode,
+            charId: this._roomMeta.charId,
+            weaponId: this._roomMeta.weaponId,
+            camoId: this._roomMeta.camoId,
+            ready: nextReady,
+            joinedAt: this._roomMeta.joinedAt,
+          });
+        } catch (_) {
+          // ignore
+        }
+      }
+      this._broadcastRoom('player_ready', { id: this._playerId, ready: nextReady });
+      if (typeof this._handlers.onPlayerReady === 'function') {
+        this._handlers.onPlayerReady({ id: this._playerId, ready: nextReady });
+      }
+      return true;
+    }
+
+    return this._send({ type: 'set_ready', ready: nextReady });
+  }
+
+  startRoomMatch() {
+    if (!this._inRoom || !this._connected) {
+      return { ok: false, error: 'NOT IN A ROOM' };
+    }
+    if (!this.isHost) {
+      return { ok: false, error: 'ONLY THE ROOM HOST CAN START THE MATCH' };
+    }
+
+    let unreadyCount = 0;
+    for (const peer of this._roomPeers.values()) {
+      if (peer && peer.id !== this._playerId && !peer.ready) {
+        unreadyCount++;
+      }
+    }
+    if (unreadyCount > 0) {
+      return {
+        ok: false,
+        error: `WAITING FOR ${unreadyCount} ${unreadyCount === 1 ? 'PLAYER' : 'PLAYERS'} TO READY UP`,
+        unreadyCount,
+      };
+    }
+
+    if (this._useSupabase) {
+      this._localReady = false;
+      for (const peer of this._roomPeers.values()) {
+        peer.ready = false;
+      }
+      const payload = {
+        fromId: this._playerId,
+        room: this._roomCode,
+        mode: this._roomMode || 'mp',
+        subMode: this._roomSubMode || 'tdm',
+      };
+      this._broadcastRoom('room_start', payload);
+      if (typeof this._handlers.onRoomStart === 'function') {
+        this._handlers.onRoomStart({ ...payload, type: 'room_start' });
+      }
+      return { ok: true };
+    }
+
+    this._send({ type: 'host_start_match' });
+    return { ok: true };
   }
 
   sendQuickChat(text) {

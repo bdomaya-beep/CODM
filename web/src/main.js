@@ -248,7 +248,7 @@ function applyPlayerSettings(next = {}) {
   }
   hud.applySettingsUI?.({
     ...playerSettings,
-    serverUrl: netClient.getServerBaseUrl ? netClient.getServerBaseUrl() : ''
+    serverUrl: netClient.backendMode === 'supabase' ? '' : (netClient.getServerBaseUrl ? netClient.getServerBaseUrl() : '')
   });
 }
 
@@ -1263,6 +1263,19 @@ function getCombinedMinimapEntities() {
   return list;
 }
 
+function syncRoomLobbyUI() {
+  hud.renderRoomLobby?.({
+    inRoom: netClient.inRoom,
+    roomCode: netClient.roomCode || '',
+    mode: netClient.roomMode || gameMode,
+    subMode: netClient.roomSubMode || mpSubMode,
+    hasPassword: netClient.hasPassword,
+    isHost: netClient.isHost,
+    localReady: netClient.localReady,
+    players: netClient.getRoomRoster ? netClient.getRoomRoster() : []
+  });
+}
+
 function syncNetStatusHUD() {
   hud.updateNetStatus({
     connected: netClient.connected,
@@ -1273,6 +1286,7 @@ function syncNetStatusHUD() {
     mode: netClient.inRoom ? (netClient.roomMode || gameMode) : gameMode,
     team: getPlayerTeam()
   });
+  syncRoomLobbyUI();
   if (hud.isFriendsPanelOpen && hud.isFriendsPanelOpen()) {
     hud.renderFriendsData(cachedFriendsData, {
       inRoom: netClient.inRoom,
@@ -5630,7 +5644,7 @@ function requestDesktopPointerLock() {
   }
 }
 
-function startOrResumeMatch() {
+function startOrResumeMatch({ fromHostBroadcast = false } = {}) {
   soundFX.unlock();
   soundFX.playUiClick();
   if (!netClient.isLoggedIn) {
@@ -5638,12 +5652,36 @@ function startOrResumeMatch() {
     hud.setAuthMessage?.('CREATE AN ACCOUNT OR SIGN IN FIRST TO PLAY & SAVE STATS', true);
     return;
   }
+
+  // In a multi-player custom room, Host starts for everyone & other players must Ready Up first!
+  if (!fromHostBroadcast && gameState === 'lobby' && netClient.inRoom && (netClient.playerCount || 1) > 1) {
+    if (netClient.isHost) {
+      const res = netClient.startRoomMatch();
+      if (!res || !res.ok) {
+        hud.showRoomLobbyPage?.();
+        syncRoomLobbyUI();
+        hud.showLootToast((res && res.error) || 'WAITING FOR ALL PLAYERS TO READY UP', 'epic');
+      }
+      return;
+    }
+    hud.showRoomLobbyPage?.();
+    syncRoomLobbyUI();
+    hud.showLootToast(
+      netClient.localReady
+        ? 'READY! WAITING FOR ROOM HOST TO START MATCH...'
+        : 'TAP "READY UP" — ONLY THE ROOM HOST CAN START!',
+      'rare'
+    );
+    return;
+  }
+
   hud.hideAuthModal?.();
   hud.hideFriendsPanel?.();
   hud.hideRoomInvite?.();
   hud.hideSettingsModal?.();
   hud.hideRanksPanel?.();
   hud.hideCustomRoomPanel?.();
+  hud.hideRoomLobbyPage?.();
   hud.hideRadioMenu?.();
   if (gameState === 'lobby' || gameState === 'ended') {
     resetMatch();
@@ -6279,7 +6317,7 @@ hud.setCallbacks({
     if (mode === 'mp' || mode === 'br') {
       selectGameMode(mode);
     }
-    if (subMode && ['tdm', 'hardpoint', 'duel', 'ffa'].includes(subMode)) {
+    if (subMode && ['tdm', 'hardpoint', 'snd', 'duel', 'ffa'].includes(subMode)) {
       mpSubMode = subMode;
       hud.setMpSubMode?.(mpSubMode);
     }
@@ -6334,7 +6372,7 @@ hud.setCallbacks({
     if (mode === 'mp' || mode === 'br') {
       selectGameMode(mode);
     }
-    if (mode === 'mp' && subMode && ['tdm', 'hardpoint', 'duel', 'ffa'].includes(subMode)) {
+    if (mode === 'mp' && subMode && ['tdm', 'hardpoint', 'snd', 'duel', 'ffa'].includes(subMode)) {
       mpSubMode = subMode;
       hud.setMpSubMode?.(mpSubMode);
     }
@@ -6350,6 +6388,43 @@ hud.setCallbacks({
       camoId: selectedCamoId
     });
     syncNetStatusHUD();
+  },
+  onOpenRoomLobby() {
+    soundFX.unlock();
+    soundFX.playUiClick();
+    if (!netClient.isLoggedIn) {
+      hud.showAuthModal?.('login', { required: true });
+      return;
+    }
+    if (netClient.inRoom) {
+      syncRoomLobbyUI();
+      hud.showRoomLobbyPage?.();
+    } else {
+      hud.showCustomRoomPanel?.('find');
+    }
+  },
+  onToggleReady() {
+    soundFX.unlock();
+    soundFX.playUiClick();
+    if (!netClient.inRoom || netClient.isHost) return;
+    netClient.setReady(!netClient.localReady);
+    syncRoomLobbyUI();
+  },
+  onHostStartMatch() {
+    soundFX.unlock();
+    soundFX.playUiClick();
+    if (!netClient.inRoom) return;
+    const res = netClient.startRoomMatch();
+    if (!res || !res.ok) {
+      hud.showLootToast((res && res.error) || 'WAITING FOR ALL PLAYERS TO READY UP', 'epic');
+      syncRoomLobbyUI();
+    }
+  },
+  onKickRoomPlayer(targetId) {
+    soundFX.unlock();
+    soundFX.playUiClick();
+    if (!netClient.inRoom || !netClient.isHost || !targetId) return;
+    netClient.kickPlayer(targetId);
   },
   async onRegister({ username, password } = {}) {
     soundFX.unlock();
@@ -6834,13 +6909,14 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.() || hud.isRanksPanelOpen?.() || hud.isCustomRoomPanelOpen?.() || hud.isHudEditorOpen?.()) {
+  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.() || hud.isRanksPanelOpen?.() || hud.isCustomRoomPanelOpen?.() || hud.isRoomLobbyOpen?.() || hud.isHudEditorOpen?.()) {
     if (e.code === 'Escape') {
       hud.hideAuthModal?.();
       hud.hideFriendsPanel?.();
       hud.hideSettingsModal?.();
       hud.hideRanksPanel?.();
       hud.hideCustomRoomPanel?.();
+      hud.hideRoomLobbyPage?.();
       hud.hideRadioMenu?.();
       hud.closeHudEditor?.(true);
     }
@@ -7640,6 +7716,9 @@ netClient.setHandlers({
     if (netClient.isLoggedIn) {
       refreshFriendsUI();
     }
+    if (gameState === 'lobby') {
+      hud.showRoomLobbyPage?.();
+    }
     hud.showLootToast(`JOINED ROOM ${netClient.roomCode}`, 'rare');
   },
   onPlayerJoined(msg) {
@@ -7808,7 +7887,7 @@ netClient.setHandlers({
       matchXpEarned += 45;
       awardXP(45, 15);
       const newTotalKills = getTotalLifetimeKills();
-    awardActiveWeaponXp(isHeadshot ? 75 : 50);
+      awardActiveWeaponXp(msg.isHeadshot ? 75 : 50);
       for (let c = 0; c < WEAPON_CAMOS.length; c++) {
         const camo = WEAPON_CAMOS[c];
         if (camo && camo.unlockKills && prevTotalKills < camo.unlockKills && newTotalKills >= camo.unlockKills) {
@@ -7954,6 +8033,26 @@ netClient.setHandlers({
           state: r.state
         });
       }
+      syncRoomLobbyUI();
+    }
+  },
+  onPlayerReady() {
+    soundFX.playUiClick?.();
+    syncRoomLobbyUI();
+  },
+  onRoomStart(msg) {
+    hud.hideRoomLobbyPage?.();
+    if (msg && (msg.mode === 'mp' || msg.mode === 'br') && msg.mode !== gameMode) {
+      selectGameMode(msg.mode);
+    }
+    if (msg && msg.subMode && ['tdm', 'hardpoint', 'snd', 'duel', 'ffa'].includes(msg.subMode)) {
+      mpSubMode = msg.subMode;
+      hud.setMpSubMode?.(mpSubMode);
+    }
+    syncRoomLobbyUI();
+    hud.showLootToast('HOST STARTED THE MATCH — DEPLOYING!', 'legendary');
+    if (gameState !== 'playing') {
+      startOrResumeMatch({ fromHostBroadcast: true });
     }
   },
   onQuickChat(msg) {
@@ -8035,7 +8134,7 @@ applyRenderResolution();
 setTouchMode(isTouchMode);
 hud.applySettingsUI?.({
   ...playerSettings,
-  serverUrl: netClient.getServerBaseUrl ? netClient.getServerBaseUrl() : ''
+  serverUrl: netClient.backendMode === 'supabase' ? '' : (netClient.getServerBaseUrl ? netClient.getServerBaseUrl() : '')
 });
 setActiveArena(mpArena);
 hud.updatePlayerProfile(getProfileSummary());

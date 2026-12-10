@@ -317,6 +317,32 @@ export class HUDController {
     this.btnInviteAccept = document.getElementById('btn-invite-accept');
     this.btnInviteDecline = document.getElementById('btn-invite-decline');
 
+    // Home Screen Room Lobby Button & Dedicated CODM Room Lobby Page
+    this.btnOpenRoomLobby = document.getElementById('btn-open-room-lobby');
+    this.roomLobbyPageEl = document.getElementById('room-lobby-page');
+    this.rlModeBadgeEl = document.getElementById('rl-mode-badge');
+    this.rlLockBadgeEl = document.getElementById('rl-lock-badge');
+    this.rlRoomCodeEl = document.getElementById('rl-room-code');
+    this.btnRlCopyId = document.getElementById('btn-rl-copy-id');
+    this.rlPlayerCountEl = document.getElementById('rl-player-count');
+    this.btnRlLoadout = document.getElementById('btn-rl-loadout');
+    this.btnRlInvite = document.getElementById('btn-rl-invite');
+    this.btnRlHome = document.getElementById('btn-rl-home');
+    this.btnRlLeave = document.getElementById('btn-rl-leave');
+    this.rlTeamsGridEl = document.getElementById('rl-teams-grid');
+    this.rlColAEl = document.getElementById('rl-col-a');
+    this.rlColBEl = document.getElementById('rl-col-b');
+    this.rlColATitleEl = document.getElementById('rl-col-a-title');
+    this.rlColBTitleEl = document.getElementById('rl-col-b-title');
+    this.rlColACountEl = document.getElementById('rl-col-a-count');
+    this.rlColBCountEl = document.getElementById('rl-col-b-count');
+    this.rlListAEl = document.getElementById('rl-list-a');
+    this.rlListBEl = document.getElementById('rl-list-b');
+    this.btnRlSwitchTeam = document.getElementById('btn-rl-switch-team');
+    this.rlReadyStatusEl = document.getElementById('rl-ready-status');
+    this.btnRlReady = document.getElementById('btn-rl-ready');
+    this.btnRlHostStart = document.getElementById('btn-rl-host-start');
+
     // Interactive Death Box Modal
     this.deathBoxPanelEl = document.getElementById('deathbox-panel');
     this.deathBoxTitleEl = document.getElementById('deathbox-title');
@@ -628,6 +654,10 @@ export class HUDController {
       onToggleTacticalMap: null,
       onFindCustomRoom: null,
       onCreateCustomRoom: null,
+      onOpenRoomLobby: null,
+      onToggleReady: null,
+      onHostStartMatch: null,
+      onKickRoomPlayer: null,
       onBuyStationPurchase: null,
       onBuyStationClose: null,
       onPingWorld: null,
@@ -805,6 +835,10 @@ export class HUDController {
       'onSelfReviveHold',
       'onFindCustomRoom',
       'onCreateCustomRoom',
+      'onOpenRoomLobby',
+      'onToggleReady',
+      'onHostStartMatch',
+      'onKickRoomPlayer',
     ];
     for (const key of keys) {
       if (key in callbacks) {
@@ -1163,6 +1197,82 @@ export class HUDController {
             password,
           });
         }
+      });
+    }
+
+    // Home Screen ROOM LOBBY button & Dedicated Room Lobby Page bindings
+    if (this.btnOpenRoomLobby) {
+      this.btnOpenRoomLobby.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onOpenRoomLobby) {
+          this._callbacks.onOpenRoomLobby();
+        } else if (this._inRoom) {
+          this.showRoomLobbyPage();
+        } else {
+          this.showCustomRoomPanel('find');
+        }
+      });
+    }
+    if (this.btnRlCopyId) {
+      this.btnRlCopyId.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const code = this.rlRoomCodeEl ? this.rlRoomCodeEl.textContent.trim() : '';
+        if (!code) return;
+        try {
+          navigator.clipboard?.writeText?.(code);
+          this.btnRlCopyId.textContent = 'COPIED!';
+          setTimeout(() => {
+            if (this.btnRlCopyId) this.btnRlCopyId.textContent = 'COPY ID';
+          }, 1200);
+        } catch (_) {
+          // ignore
+        }
+      });
+    }
+    if (this.btnRlHome) {
+      this.btnRlHome.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hideRoomLobbyPage();
+      });
+    }
+    if (this.btnRlLoadout) {
+      this.btnRlLoadout.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hideRoomLobbyPage();
+        this._toggleLoadoutDrawer(true);
+      });
+    }
+    if (this.btnRlInvite) {
+      this.btnRlInvite.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hideRoomLobbyPage();
+        this.showFriendsPanel();
+        if (this._callbacks.onOpenFriends) this._callbacks.onOpenFriends();
+      });
+    }
+    if (this.btnRlLeave) {
+      this.btnRlLeave.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hideRoomLobbyPage();
+        if (this._callbacks.onLeaveRoom) this._callbacks.onLeaveRoom();
+      });
+    }
+    if (this.btnRlSwitchTeam) {
+      this.btnRlSwitchTeam.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onSwitchTeam) this._callbacks.onSwitchTeam();
+      });
+    }
+    if (this.btnRlReady) {
+      this.btnRlReady.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onToggleReady) this._callbacks.onToggleReady();
+      });
+    }
+    if (this.btnRlHostStart) {
+      this.btnRlHostStart.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onHostStartMatch) this._callbacks.onHostStartMatch();
       });
     }
 
@@ -3900,6 +4010,226 @@ export class HUDController {
 
   isCustomRoomPanelOpen() {
     return Boolean(this.customRoomPanelEl && !this.customRoomPanelEl.classList.contains('hidden'));
+  }
+
+  showRoomLobbyPage() {
+    if (!this.roomLobbyPageEl) return;
+    this._toggleLoadoutDrawer(false);
+    this.hideCustomRoomPanel();
+    this.hideFriendsPanel();
+    this.hideRanksPanel();
+    this.hideSettingsModal();
+    this.roomLobbyPageEl.classList.remove('hidden');
+  }
+
+  hideRoomLobbyPage() {
+    if (this.roomLobbyPageEl) this.roomLobbyPageEl.classList.add('hidden');
+  }
+
+  isRoomLobbyOpen() {
+    return Boolean(this.roomLobbyPageEl && !this.roomLobbyPageEl.classList.contains('hidden'));
+  }
+
+  renderRoomLobby({
+    inRoom = false,
+    roomCode = '',
+    mode = 'mp',
+    subMode = 'tdm',
+    hasPassword = false,
+    isHost = false,
+    localReady = false,
+    players = [],
+  } = {}) {
+    // Update Home Screen ROOM LOBBY button badge
+    if (this.btnOpenRoomLobby) {
+      this.btnOpenRoomLobby.classList.toggle('in-room', Boolean(inRoom));
+      if (inRoom && roomCode) {
+        const cnt = Math.max(1, Array.isArray(players) ? players.length : 1);
+        this.btnOpenRoomLobby.textContent = `ROOM LOBBY [${String(roomCode).toUpperCase()}] (${cnt})`;
+      } else {
+        this.btnOpenRoomLobby.textContent = 'ROOM LOBBY';
+      }
+    }
+
+    if (!inRoom) {
+      this.hideRoomLobbyPage();
+      return;
+    }
+
+    const cleanMode = mode === 'br' ? 'br' : 'mp';
+    const subLabels = {
+      tdm: '5V5 TDM',
+      hardpoint: 'HARDPOINT',
+      snd: 'S&D BOMB',
+      duel: '1V1 DUEL',
+      ffa: 'FREE-FOR-ALL',
+    };
+    const isTeamMode = cleanMode === 'mp' && subMode !== 'ffa';
+
+    if (this.rlRoomCodeEl) this.rlRoomCodeEl.textContent = String(roomCode || 'CODM-1').toUpperCase();
+    if (this.rlModeBadgeEl) {
+      this.rlModeBadgeEl.textContent = cleanMode === 'br'
+        ? 'BR \u2022 8KM ISOLATED'
+        : `MP \u2022 ${subLabels[subMode] || 'TDM'}`;
+    }
+    if (this.rlLockBadgeEl) {
+      this.rlLockBadgeEl.classList.toggle('hidden', !hasPassword);
+    }
+    const list = Array.isArray(players) ? players : [];
+    if (this.rlPlayerCountEl) {
+      this.rlPlayerCountEl.textContent = `${list.length} / 16 OPS`;
+    }
+
+    if (this.rlTeamsGridEl) {
+      this.rlTeamsGridEl.classList.toggle('solo-grid', !isTeamMode);
+    }
+    if (this.rlColBEl) {
+      this.rlColBEl.classList.toggle('hidden', !isTeamMode);
+    }
+    if (this.btnRlSwitchTeam) {
+      this.btnRlSwitchTeam.classList.toggle('hidden', !isTeamMode);
+    }
+
+    const buildCard = (p) => {
+      const card = document.createElement('div');
+      card.className = 'rl-player-card';
+      if (p.isSelf) card.classList.add('is-self');
+      if (p.isHost) card.classList.add('is-host');
+      else if (p.ready) card.classList.add('is-ready');
+
+      const info = document.createElement('div');
+      info.className = 'rl-player-info';
+
+      const nameRow = document.createElement('div');
+      nameRow.className = 'rl-player-name-row';
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'rl-player-name';
+      nameSpan.textContent = String(p.name || 'OPERATOR').toUpperCase();
+      nameRow.appendChild(nameSpan);
+
+      if (p.isHost) {
+        const hostTag = document.createElement('span');
+        hostTag.className = 'rl-tag host';
+        hostTag.textContent = 'HOST';
+        nameRow.appendChild(hostTag);
+      }
+      if (p.isSelf) {
+        const youTag = document.createElement('span');
+        youTag.className = 'rl-tag you';
+        youTag.textContent = 'YOU';
+        nameRow.appendChild(youTag);
+      }
+      info.appendChild(nameRow);
+
+      const sub = document.createElement('div');
+      sub.className = 'rl-player-sub';
+      sub.textContent = `${String(p.charId || 'GHOST').toUpperCase()} \u2022 ${String(p.weaponId || 'AR').toUpperCase()}`;
+      info.appendChild(sub);
+      card.appendChild(info);
+
+      const right = document.createElement('div');
+      right.className = 'rl-player-right';
+
+      const pill = document.createElement('span');
+      if (p.isHost) {
+        pill.className = 'rl-ready-pill ready';
+        pill.textContent = 'HOST READY';
+      } else if (p.ready) {
+        pill.className = 'rl-ready-pill ready';
+        pill.textContent = '\u2713 READY';
+      } else {
+        pill.className = 'rl-ready-pill waiting';
+        pill.textContent = 'NOT READY';
+      }
+      right.appendChild(pill);
+
+      if (isHost && !p.isSelf && p.id) {
+        const kickBtn = document.createElement('button');
+        kickBtn.type = 'button';
+        kickBtn.className = 'px-btn rl-kick-btn';
+        kickBtn.textContent = 'KICK';
+        kickBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (this._callbacks.onKickRoomPlayer) {
+            this._callbacks.onKickRoomPlayer(p.id);
+          }
+        });
+        right.appendChild(kickBtn);
+      }
+
+      card.appendChild(right);
+      return card;
+    };
+
+    if (isTeamMode) {
+      const teamA = list.filter((p) => p.team !== 'teamB');
+      const teamB = list.filter((p) => p.team === 'teamB');
+      if (this.rlColATitleEl) this.rlColATitleEl.textContent = 'BLUE TEAM (TEAM A)';
+      if (this.rlColBTitleEl) this.rlColBTitleEl.textContent = 'RED TEAM (TEAM B)';
+      if (this.rlColACountEl) this.rlColACountEl.textContent = String(teamA.length);
+      if (this.rlColBCountEl) this.rlColBCountEl.textContent = String(teamB.length);
+
+      if (this.rlListAEl) {
+        this.rlListAEl.textContent = '';
+        if (teamA.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'rl-empty-slot';
+          empty.textContent = 'WAITING FOR BLUE TEAM OPERATOR...';
+          this.rlListAEl.appendChild(empty);
+        } else {
+          teamA.forEach((p) => this.rlListAEl.appendChild(buildCard(p)));
+        }
+      }
+      if (this.rlListBEl) {
+        this.rlListBEl.textContent = '';
+        if (teamB.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'rl-empty-slot';
+          empty.textContent = 'SHARE ROOM ID FOR OPPONENT TO JOIN';
+          this.rlListBEl.appendChild(empty);
+        } else {
+          teamB.forEach((p) => this.rlListBEl.appendChild(buildCard(p)));
+        }
+      }
+    } else {
+      if (this.rlColATitleEl) {
+        this.rlColATitleEl.textContent = cleanMode === 'br'
+          ? 'OPERATORS IN BR LOBBY'
+          : 'OPERATORS IN FFA LOBBY';
+      }
+      if (this.rlColACountEl) this.rlColACountEl.textContent = String(list.length);
+      if (this.rlListAEl) {
+        this.rlListAEl.textContent = '';
+        list.forEach((p) => this.rlListAEl.appendChild(buildCard(p)));
+      }
+    }
+
+    const nonHosts = list.filter((p) => !p.isHost);
+    const readyNonHosts = nonHosts.filter((p) => p.ready).length;
+    const allReady = nonHosts.length === 0 || readyNonHosts === nonHosts.length;
+
+    if (this.rlReadyStatusEl) {
+      this.rlReadyStatusEl.classList.toggle('all-ready', allReady);
+      if (nonHosts.length === 0) {
+        this.rlReadyStatusEl.textContent = 'SHARE ROOM ID OR START SOLO MATCH';
+      } else if (allReady) {
+        this.rlReadyStatusEl.textContent = `ALL PLAYERS READY (${list.length}/${list.length}) \u2014 HOST CAN START!`;
+      } else {
+        const waiting = nonHosts.length - readyNonHosts;
+        this.rlReadyStatusEl.textContent = `WAITING FOR ${waiting} ${waiting === 1 ? 'PLAYER' : 'PLAYERS'} TO READY UP (${readyNonHosts}/${nonHosts.length})`;
+      }
+    }
+
+    if (this.btnRlHostStart) {
+      this.btnRlHostStart.classList.toggle('hidden', !isHost);
+      this.btnRlHostStart.classList.toggle('waiting', !allReady);
+      this.btnRlHostStart.textContent = allReady ? 'START MATCH' : `WAITING (${readyNonHosts}/${nonHosts.length})`;
+    }
+    if (this.btnRlReady) {
+      this.btnRlReady.classList.toggle('hidden', Boolean(isHost));
+      this.btnRlReady.classList.toggle('is-ready', Boolean(localReady));
+      this.btnRlReady.textContent = localReady ? 'CANCEL READY' : 'READY UP';
+    }
   }
 
   setCustomRoomFeedback(msg, isError = false) {

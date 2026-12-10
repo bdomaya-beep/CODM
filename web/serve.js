@@ -1260,6 +1260,7 @@ function handleClientMessage(client, rawText) {
         charId: existing.charId,
         weaponId: existing.weaponId,
         camoId: existing.camoId,
+        ready: Boolean(existing.ready),
         state: existing.state,
       });
     }
@@ -1279,6 +1280,7 @@ function handleClientMessage(client, rawText) {
       charId: cleanId(msg.charId, 'ghost'),
       weaponId: VALID_WEAPON_IDS.has(msg.weaponId) ? msg.weaponId : 'ar',
       camoId: cleanId(msg.camoId, 'default'),
+      ready: false,
       state: null,
       posHistory: [],
       lastKilledAt: 0,
@@ -1311,6 +1313,7 @@ function handleClientMessage(client, rawText) {
         charId: playerRecord.charId,
         weaponId: playerRecord.weaponId,
         camoId: playerRecord.camoId,
+        ready: false,
         playerCount: room.players.size,
       },
       playerId
@@ -1368,6 +1371,40 @@ function handleClientMessage(client, rawText) {
       type: 'team_switched',
       id: sender.id,
       team: sender.team,
+    });
+    return;
+  }
+
+  if (msg.type === 'set_ready') {
+    sender.ready = Boolean(msg.ready);
+    broadcastRoom(room, {
+      type: 'player_ready',
+      id: sender.id,
+      ready: sender.ready,
+    });
+    return;
+  }
+
+  if (msg.type === 'host_start_match') {
+    if (room.hostId !== sender.id) return;
+    for (const p of room.players.values()) {
+      if (p.id !== room.hostId && !p.ready) {
+        wsSendJson(client, {
+          type: 'join_error',
+          error: 'WAITING FOR ALL PLAYERS TO READY UP',
+        });
+        return;
+      }
+    }
+    for (const p of room.players.values()) {
+      p.ready = false;
+    }
+    broadcastRoom(room, {
+      type: 'room_start',
+      fromId: sender.id,
+      room: room.code,
+      mode: room.mode,
+      subMode: room.subMode || 'tdm',
     });
     return;
   }
