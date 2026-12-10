@@ -44,6 +44,55 @@ function formatClock(totalSeconds) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function weaponSilhouetteSvg(weaponId) {
+  const id = String(weaponId || 'ar').toLowerCase();
+  if (id === 'sniper') {
+    return `<svg viewBox="0 0 64 24" fill="currentColor" aria-hidden="true">
+      <rect x="20" y="3" width="17" height="3.2" rx="1"/>
+      <rect x="24" y="6" width="2" height="3"/>
+      <rect x="33" y="6" width="2" height="3"/>
+      <path d="M2 12h12l3-3h24v2h19v2.2H41l-2 2.2h-8l-1 5.6h-3.4l.8-5.6h-6.6l-2.6 5.4h-3.4l2-5.4H13l-2.5 3.6H2z"/>
+      <rect x="57" y="10" width="5" height="4.2" rx="0.6"/>
+    </svg>`;
+  }
+  if (id === 'smg') {
+    return `<svg viewBox="0 0 64 24" fill="currentColor" aria-hidden="true">
+      <path d="M10 9h29l3 2h10v3H42l-2 2h-4l-1.5 6h-3.8l1.2-6h-7.4l-2.6 5.5h-3.8l2-5.5H15l-4 3.5H8V11z"/>
+      <rect x="20" y="6.5" width="9" height="2.5" rx="0.8"/>
+    </svg>`;
+  }
+  if (id === 'shotgun') {
+    return `<svg viewBox="0 0 64 24" fill="currentColor" aria-hidden="true">
+      <path d="M4 14l9-4h28v1.2h19v2.4H41v2H32l-1.5 1.8h-12L12 20H4z"/>
+      <rect x="36" y="13.8" width="14" height="3.2" rx="1"/>
+    </svg>`;
+  }
+  if (id === 'lmg') {
+    return `<svg viewBox="0 0 64 24" fill="currentColor" aria-hidden="true">
+      <path d="M3 10h12l2-2.5h24v2h18v2.8H41v2.2H22l-2.5 5.5h-4l2-5.5H13l-3 3.5H3z"/>
+      <rect x="26" y="14" width="11" height="7.5" rx="1.6"/>
+      <path d="M48 14.5l4 6.5h-2.4l-3.4-5.5z"/>
+    </svg>`;
+  }
+  if (id === 'pistol') {
+    return `<svg viewBox="0 0 64 24" fill="currentColor" aria-hidden="true">
+      <path d="M16 6.5h32v5.8H30l-3.4 8.7h-6.6l3-8.7h-7z"/>
+      <rect x="29" y="12.2" width="6.5" height="1.6" rx="0.6"/>
+    </svg>`;
+  }
+  if (id === 'knife') {
+    return `<svg viewBox="0 0 36 24" fill="currentColor" aria-hidden="true">
+      <path d="M4 19l6.5-6.5-1.8-1.8 2-2 1.8 1.8L25 3.5c3-1.2 6.5-1 7.5 0-1.2 4.5-6.5 9.2-13.5 13l-1.8-1.8-2 2-1.8-1.8L7 21.5z"/>
+    </svg>`;
+  }
+  // Default AR (M4-PX carbine silhouette)
+  return `<svg viewBox="0 0 64 24" fill="currentColor" aria-hidden="true">
+    <path d="M3 10h12l2.5-2.5h22l1.5 2h18v2.6H41v2.2h-4l2 6.4h-4l-2.2-6.4h-9.2l-2.4 5.4h-3.8l2-5.4H14l-2.8 3.6H3z"/>
+    <rect x="21" y="5" width="11" height="2.6" rx="0.8"/>
+    <rect x="44" y="6.8" width="2.2" height="3.2"/>
+  </svg>`;
+}
+
 function shortWeaponLabel(cfg) {
   if (!cfg) return '---';
   if (cfg.isMelee || cfg.id === 'knife') return 'KNIFE';
@@ -477,6 +526,7 @@ export class HUDController {
     this.scorestreakBarEl = document.getElementById('scorestreak-bar');
     this.streakBtns = Array.from(document.querySelectorAll('#scorestreak-bar .streak-btn'));
     this.weaponModsStripEl = document.getElementById('weapon-mods-strip');
+    this.weaponHudDockEl = document.getElementById('weapon-hud-dock');
     this.weaponNameEl = document.getElementById('weapon-name');
     this.ammoCurrentEl = document.getElementById('ammo-current');
     this.ammoSepEl = document.getElementById('ammo-sep');
@@ -2162,6 +2212,7 @@ export class HUDController {
       { id: 'btn-touch-ping',  label: '3D PING',       el: this.btnTouchPing },
       { id: 'btn-touch-loot',  label: 'LOOT / INTERACT', el: this.btnTouchLoot },
       { id: 'scorestreak-bar', label: 'SCORESTREAKS',  el: this.scorestreakBarEl },
+      { id: 'weapon-hud-dock', label: 'WEAPON SLOTS',  el: this.weaponHudDockEl },
     ].filter((entry) => Boolean(entry.el));
   }
 
@@ -2296,6 +2347,7 @@ export class HUDController {
     this.touchControlsEl.classList.remove('hidden');
     this.touchControlsEl.classList.add('hud-editing');
     if (this.scorestreakBarEl) this.scorestreakBarEl.classList.add('hud-editing');
+    if (this.weaponHudDockEl) this.weaponHudDockEl.classList.add('hud-editing');
     this.hudEditorBarEl.classList.remove('hidden');
 
     // Temporarily reveal contextual buttons (LOOT, BOARD) so players can place them too!
@@ -2328,6 +2380,9 @@ export class HUDController {
     }
     if (this.scorestreakBarEl) {
       this.scorestreakBarEl.classList.remove('hud-editing');
+    }
+    if (this.weaponHudDockEl) {
+      this.weaponHudDockEl.classList.remove('hud-editing');
     }
     if (this.hudRoot) {
       this.hudRoot.style.zIndex = '';
@@ -5117,11 +5172,20 @@ export class HUDController {
       const btn = this.weaponSlotBtns[i];
       const cfg = slotConfigs[i];
       const nameSpan = btn.querySelector('.slot-name');
-      if (nameSpan && cfg) {
+      const iconSpan = btn.querySelector('.slot-icon');
+      if (cfg) {
         const label = shortWeaponLabel(cfg);
-        if (nameSpan.textContent !== label) {
+        if (nameSpan && nameSpan.textContent !== label) {
           nameSpan.textContent = label;
         }
+        const wid = String(cfg.id || 'ar').toLowerCase();
+        if (iconSpan && btn.dataset.weaponId !== wid) {
+          btn.dataset.weaponId = wid;
+          iconSpan.innerHTML = weaponSilhouetteSvg(wid);
+        }
+        btn.classList.toggle('slot-melee', Boolean(cfg.isMelee || wid === 'knife'));
+        const tip = `${String(cfg.name || label).toUpperCase()} [${i + 1}]`;
+        if (btn.title !== tip) btn.title = tip;
       }
       if (activeIndex !== undefined) {
         btn.classList.toggle('active', i === activeIndex);
@@ -6382,6 +6446,9 @@ export class HUDController {
     }
     if (this.touchControlsEl) {
       this.touchControlsEl.classList.toggle('hidden', !show);
+    }
+    if (this.hudRoot) {
+      this.hudRoot.classList.toggle('touch-active', show);
     }
     if (this.btnTouchMode) {
       this.btnTouchMode.classList.toggle('active', show);

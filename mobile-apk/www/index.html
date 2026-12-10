@@ -417,8 +417,8 @@
       </button>
     </div>
 
-    <!-- Bottom-Right Reload, Weapon & Loadout Slots -->
-    <div class="hud-bottom-right">
+    <!-- Authentic CODM Bottom-Center Weapon Silhouette Dock (Customizable in HUD Editor) -->
+    <div id="weapon-hud-dock" class="hud-bottom-right weapon-hud-dock" aria-label="Weapon Slots">
       <div id="reload-bar-wrap" class="reload-bar-wrap hidden">
         <div class="reload-label">RELOADING</div>
         <div class="reload-bar-track">
@@ -429,28 +429,33 @@
       <!-- Active BR Weapon Mods Strip -->
       <div id="weapon-mods-strip" class="weapon-mods-strip hidden"></div>
 
-      <div id="weapon-card" class="weapon-panel">
-        <div id="weapon-name" class="weapon-name">M4-PX AR</div>
-        <div class="ammo-readout">
-          <span id="ammo-current" class="ammo-current">30</span>
-          <span id="ammo-sep" class="ammo-sep">/</span>
-          <span id="ammo-reserve" class="ammo-reserve">&infin;</span>
+      <div class="weapon-dock-row">
+        <div id="weapon-slots" class="weapon-slots">
+          <button class="px-btn weapon-slot active" data-slot="0" type="button" title="Primary Weapon [1]" aria-label="Primary Weapon">
+            <span class="slot-key">1</span>
+            <span class="slot-icon" aria-hidden="true"></span>
+            <span class="slot-name">M4-PX</span>
+          </button>
+          <button class="px-btn weapon-slot" data-slot="1" type="button" title="Secondary Weapon [2]" aria-label="Secondary Weapon">
+            <span class="slot-key">2</span>
+            <span class="slot-icon" aria-hidden="true"></span>
+            <span class="slot-name">DEAGLE</span>
+          </button>
+          <button class="px-btn weapon-slot slot-melee" data-slot="2" type="button" title="Melee Weapon [3]" aria-label="Melee Weapon">
+            <span class="slot-key">3</span>
+            <span class="slot-icon" aria-hidden="true"></span>
+            <span class="slot-name">KNIFE</span>
+          </button>
         </div>
-      </div>
 
-      <div id="weapon-slots" class="weapon-slots">
-        <button class="px-btn weapon-slot active" data-slot="0" type="button">
-          <span class="slot-key">[1]</span>
-          <span class="slot-name">M4-PX</span>
-        </button>
-        <button class="px-btn weapon-slot" data-slot="1" type="button">
-          <span class="slot-key">[2]</span>
-          <span class="slot-name">DEAGLE</span>
-        </button>
-        <button class="px-btn weapon-slot" data-slot="2" type="button">
-          <span class="slot-key">[3]</span>
-          <span class="slot-name">KNIFE</span>
-        </button>
+        <div id="weapon-card" class="weapon-panel">
+          <div id="weapon-name" class="weapon-name">M4-PX AR</div>
+          <div class="ammo-readout">
+            <span id="ammo-current" class="ammo-current">30</span>
+            <span id="ammo-sep" class="ammo-sep">/</span>
+            <span id="ammo-reserve" class="ammo-reserve">&infin;</span>
+          </div>
+        </div>
       </div>
     </div>
 

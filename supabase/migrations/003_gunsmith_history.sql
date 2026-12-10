@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Mini-CODM // Pixel Ops — Incremental Migration 003:
 -- Persist Gunsmith Attachments, Weapon XP Leveling & Match History in JSONB Profile
--- Safe to run on top of 001 + 002 in Supabase SQL Editor (fully idempotent).
+-- Safe to run on top of 001 + 002 in Supabase SQL Editor (idempotent).
 -- ============================================================================
 
 create or replace function public.codm_public_account(acc public.codm_accounts)
@@ -33,7 +33,17 @@ as $$
       'gunsmith', coalesce(acc.profile->'gunsmith', '{}'::jsonb),
       'matchHistory', coalesce(acc.profile->'matchHistory', '[]'::jsonb)
     ),
-    'missions', public.codm_normalize_missions(acc.missions)
+    'missions', public.codm_normalize_missions(acc.missions),
+    'friendsCount', (
+      select count(*)::integer
+      from public.codm_friendships f
+      where f.uid = acc.uid
+    ),
+    'incomingCount', (
+      select count(*)::integer
+      from public.codm_friend_requests r
+      where r.to_uid = acc.uid
+    )
   );
 $$;
 
@@ -137,6 +147,6 @@ begin
 end;
 $$;
 
-revoke all on function public.codm_public_account(public.codm_accounts) from public, anon, authenticated;
-revoke all on function public.codm_sync_profile(text, jsonb, jsonb) from public;
+revoke execute on function public.codm_public_account(public.codm_accounts) from public;
+revoke execute on function public.codm_sync_profile(text, jsonb, jsonb) from public;
 grant execute on function public.codm_sync_profile(text, jsonb, jsonb) to anon, authenticated;
