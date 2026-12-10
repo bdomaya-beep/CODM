@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createPixelSky } from './pixelArt.js';
-import { buildArena, resolveCircleAABB, raycastColliders, hasLineOfSight } from './arena.js';
+import { buildArena, resolveCircleAABB, raycastColliders, hasLineOfSight, getWalkableSurfaceY } from './arena.js';
 import { buildIsolatedBRMap } from './brMap.js';
 import { SoundFX } from './audio.js';
 import {
@@ -150,6 +150,7 @@ const netClient = new NetClient();
 // --- Mobile HUD & Controls Settings (Auto-Fire, Aim Assist, Claw Layout, Sensitivity) ---
 const DEFAULT_SETTINGS = {
   autoFire: false,
+  autoSprint: true,
   aimAssist: true,
   hudLayout: 'thumbs',
   gfxQuality: 'med',
@@ -166,6 +167,7 @@ function loadSettings() {
     const p = JSON.parse(raw);
     return {
       autoFire: Boolean(p.autoFire),
+      autoSprint: p.autoSprint !== undefined ? Boolean(p.autoSprint) : true,
       aimAssist: p.aimAssist !== undefined ? Boolean(p.aimAssist) : true,
       hudLayout: p.hudLayout === 'claw' ? 'claw' : 'thumbs',
       gfxQuality: ['low', 'med', 'high'].includes(p.gfxQuality) ? p.gfxQuality : 'med',
@@ -191,6 +193,7 @@ function saveSettings() {
 
 function applyPlayerSettings(next = {}) {
   if (typeof next.autoFire === 'boolean') playerSettings.autoFire = next.autoFire;
+  if (typeof next.autoSprint === 'boolean') playerSettings.autoSprint = next.autoSprint;
   if (typeof next.aimAssist === 'boolean') playerSettings.aimAssist = next.aimAssist;
   if (next.hudLayout === 'claw' || next.hudLayout === 'thumbs') playerSettings.hudLayout = next.hudLayout;
   if (['low', 'med', 'high'].includes(next.gfxQuality)) playerSettings.gfxQuality = next.gfxQuality;
@@ -4917,11 +4920,17 @@ function requestDesktopPointerLock() {
 function startOrResumeMatch() {
   soundFX.unlock();
   soundFX.playUiClick();
+  if (!netClient.isLoggedIn) {
+    hud.showAuthModal?.('login', { required: true });
+    hud.setAuthMessage?.('CREATE AN ACCOUNT OR SIGN IN FIRST TO PLAY & SAVE STATS', true);
+    return;
+  }
   hud.hideAuthModal?.();
   hud.hideFriendsPanel?.();
   hud.hideRoomInvite?.();
   hud.hideSettingsModal?.();
   hud.hideRanksPanel?.();
+  hud.hideCustomRoomPanel?.();
   hud.hideRadioMenu?.();
   if (gameState === 'lobby' || gameState === 'ended') {
     resetMatch();
@@ -5581,6 +5590,45 @@ hud.setCallbacks({
     syncNetStatusHUD();
     refreshPublicRooms();
   },
+  async onFindCustomRoom(code) {
+    soundFX.unlock();
+    soundFX.playUiClick();
+    const res = await netClient.findRoom(code);
+    if (res && res.found && res.room) {
+      hud.renderFoundCustomRoom?.(res.room);
+    } else {
+      hud.renderFoundCustomRoom?.(null, (res && res.error) || `ROOM "${code}" NOT FOUND`);
+    }
+  },
+  onCreateCustomRoom({ room, mode, subMode, password } = {}) {
+    soundFX.unlock();
+    soundFX.playUiClick();
+    if (!netClient.isLoggedIn) {
+      hud.showAuthModal?.('login', { required: true });
+      return;
+    }
+    hud.setNetRoomError?.('');
+    hud.setCustomRoomFeedback?.('', false);
+    if (mode === 'mp' || mode === 'br') {
+      selectGameMode(mode);
+    }
+    if (mode === 'mp' && subMode && ['tdm', 'hardpoint', 'duel', 'ffa'].includes(subMode)) {
+      mpSubMode = subMode;
+      hud.setMpSubMode?.(mpSubMode);
+    }
+    const cleanRoom = String(room || 'CM-1000').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 10) || 'CM-1000';
+    netClient.joinRoom({
+      room: cleanRoom,
+      name: playerCallsign,
+      mode: gameMode,
+      subMode: gameMode === 'mp' ? mpSubMode : undefined,
+      password: typeof password === 'string' ? password.trim().slice(0, 16) : '',
+      charId: selectedCharId,
+      weaponId: weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId,
+      camoId: selectedCamoId
+    });
+    syncNetStatusHUD();
+  },
   async onRegister({ username, password } = {}) {
     soundFX.unlock();
     soundFX.playUiClick();
@@ -5631,10 +5679,13 @@ hud.setCallbacks({
       clearAllRemotePlayers();
     }
     hud.updateAccountUI(null);
-    hud.hideAuthModal();
+    if (gameState !== 'lobby') {
+      returnToLobby();
+    }
+    hud.showAuthModal?.('login', { required: true });
+    hud.setAuthMessage?.('SIGNED OUT — SIGN IN OR CREATE AN ACCOUNT TO PLAY', false);
     syncNetStatusHUD();
     refreshFriendsUI();
-    hud.showLootToast('SIGNED OUT (GUEST MODE)', 'common');
   },
   onOpenFriends() {
     soundFX.unlock();
@@ -6016,12 +6067,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.() || hud.isRanksPanelOpen?.() || hud.isHudEditorOpen?.()) {
+  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.() || hud.isRanksPanelOpen?.() || hud.isCustomRoomPanelOpen?.() || hud.isHudEditorOpen?.()) {
     if (e.code === 'Escape') {
       hud.hideAuthModal?.();
       hud.hideFriendsPanel?.();
       hud.hideSettingsModal?.();
       hud.hideRanksPanel?.();
+      hud.hideCustomRoomPanel?.();
       hud.hideRadioMenu?.();
       hud.closeHudEditor?.(true);
     }
@@ -6561,7 +6613,9 @@ function updatePlayer(dt) {
     }
   } else {
     const wantsSprint =
-      (shiftHeld || (isTouchMode && (touchAutoSprint || touchMoveY > 0.82))) &&
+      (shiftHeld ||
+        playerSettings.autoSprint ||
+        (isTouchMode && (touchAutoSprint || touchMoveY > 0.72))) &&
       inputForward > 0.35 &&
       !weaponSystem.isAiming &&
       !weaponSystem.isReloading &&
@@ -6599,12 +6653,20 @@ function updatePlayer(dt) {
     player.pos.y += player.velY * dt;
   }
 
-  const preGroundY = getGroundY(player.pos.x, player.pos.z);
+  const rawTerrainY = getGroundY(player.pos.x, player.pos.z);
+  const preGroundY = getWalkableSurfaceY(
+    player.pos.x,
+    player.pos.z,
+    player.pos.y,
+    activeArena.colliders,
+    rawTerrainY,
+    PLAYER_RADIUS * 0.75
+  );
   if (player.grounded && player.velY <= 0) {
-    // Follow gentle hills/bridge ramps smoothly downhill and uphill
-    if (player.pos.y <= preGroundY + 0.45 && player.pos.y >= preGroundY - 0.8) {
+    // Follow gentle hills/bridge ramps/stairs smoothly downhill and uphill
+    if (player.pos.y <= preGroundY + 0.65 && player.pos.y >= preGroundY - 0.8) {
       player.pos.y = preGroundY;
-    } else if (player.pos.y > preGroundY + 0.45) {
+    } else if (player.pos.y > preGroundY + 0.65) {
       player.grounded = false;
     }
   }
@@ -6617,7 +6679,7 @@ function updatePlayer(dt) {
     !player.isGrappling &&
     !isKnocked &&
     player.velY < -5.5 &&
-    player.pos.y - preGroundY >= 7.0
+    player.pos.y - rawTerrainY >= 7.0
   ) {
     dropPhase = 'wingsuit';
     playerWingsuit.visible = true;
@@ -6734,6 +6796,14 @@ netClient.setHandlers({
   },
   onWelcome(msg) {
     hud.setNetRoomError?.('');
+    hud.setCustomRoomFeedback?.('', false);
+    hud.hideCustomRoomPanel?.();
+    if (msg && msg.room) {
+      hud.showLootToast?.(
+        `JOINED ROOM ${String(msg.room).toUpperCase()}${msg.hasPassword ? ' (PRIVATE)' : ''}`,
+        'rare'
+      );
+    }
     if (msg && (msg.mode === 'mp' || msg.mode === 'br') && gameState === 'lobby' && msg.mode !== gameMode) {
       selectGameMode(msg.mode);
     }
@@ -7088,6 +7158,7 @@ netClient.setHandlers({
   onJoinError(msg) {
     const errText = (msg && msg.error) || 'COULD NOT JOIN ROOM';
     hud.setNetRoomError?.(errText);
+    hud.setCustomRoomFeedback?.(errText, true);
     hud.showLootToast(errText, 'epic');
     syncNetStatusHUD();
   },
@@ -7165,12 +7236,19 @@ netClient.fetchServerInfo().then(() => {
   netClient.connect();
 });
 
+hud.showAuthModal?.('login', { required: true });
+hud.setAuthMessage?.('CHECKING SAVED OPERATOR SESSION...', false);
+
 netClient.restoreSession().then((res) => {
   if (res && res.ok && res.account) {
     hydrateFromServerAccount(res.account);
+    hud.setAuthMessage?.('', false);
+    hud.hideAuthModal?.();
     refreshFriendsUI();
   } else {
     hud.updateAccountUI(null);
+    hud.showAuthModal?.('login', { required: true });
+    hud.setAuthMessage?.('SIGN IN OR CREATE AN ACCOUNT TO PLAY & SAVE STATS', false);
   }
 });
 

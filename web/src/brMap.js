@@ -26,10 +26,12 @@ const POIS = [
   { id: 'nuclear_plant', name: 'NUCLEAR PLANT', x: -32,  z: -336, radius: 50, color: '#a3e635' },
   { id: 'launch_base',   name: 'LAUNCH BASE',   x: 232,  z: -296, radius: 54, color: '#f97316' },
   { id: 'sanitarium',    name: 'SANITARIUM',    x: -328, z: -116, radius: 48, color: '#e2e8f0' },
-  { id: 'black_market',  name: 'BLACK MARKET',  x: 0,    z: -136, radius: 48, color: '#38bdf8' },
+  { id: 'black_market',  name: 'BLACK MARKET',  x: 0,    z: -136, radius: 50, color: '#38bdf8' },
+  { id: 'construction',  name: 'CONSTRUCTION',  x: 146,  z: -136, radius: 48, color: '#fbbf24' },
   { id: 'pipeline',      name: 'PIPELINE',      x: 312,  z: -116, radius: 48, color: '#fb923c' },
   { id: 'farm',          name: 'FARM',          x: -264, z: 56,   radius: 50, color: '#eab308' },
-  { id: 'standoff',      name: 'STANDOFF',      x: 0,    z: 148,  radius: 46, color: '#facc15' },
+  { id: 'downtown',      name: 'DOWNTOWN',      x: -132, z: 58,   radius: 52, color: '#c084fc' },
+  { id: 'standoff',      name: 'STANDOFF',      x: 0,    z: 148,  radius: 50, color: '#facc15' },
   { id: 'firing_range',  name: 'FIRING RANGE',  x: 264,  z: 56,   radius: 50, color: '#ef4444' },
   { id: 'crash_hill',    name: 'CRASH HILL',    x: -256, z: 276,  radius: 52, color: '#22c55e' },
   { id: 'bus_station',   name: 'BUS STATION',   x: 8,    z: 288,  radius: 48, color: '#f59e0b' },
@@ -131,9 +133,11 @@ function sampleTerrainBase(x, z) {
   h = lerp(h, 10.5, plateauFactor(x, z, 232, -296, 34.0, 78.0));  // Launch Base
   h = lerp(h, 6.2,  plateauFactor(x, z, -328, -116, 26.0, 62.0)); // Sanitarium
   h = lerp(h, 2.2,  plateauFactor(x, z, 0, -136, 30.0, 64.0));    // Black Market
+  h = lerp(h, 3.2,  plateauFactor(x, z, 146, -136, 30.0, 62.0));  // Construction Site
   h = lerp(h, 5.4,  plateauFactor(x, z, 312, -116, 26.0, 62.0));  // Pipeline
   h = lerp(h, 1.4,  plateauFactor(x, z, -264, 56, 28.0, 62.0));   // Farm
-  h = lerp(h, 2.4,  plateauFactor(x, z, 0, 148, 28.0, 58.0));     // Standoff
+  h = lerp(h, 2.0,  plateauFactor(x, z, -132, 58, 34.0, 68.0));   // Downtown Skyscrapers
+  h = lerp(h, 2.4,  plateauFactor(x, z, 0, 148, 32.0, 62.0));     // Standoff
   h = lerp(h, 1.4,  plateauFactor(x, z, 264, 56, 28.0, 62.0));    // Firing Range
   h = lerp(h, 1.5,  plateauFactor(x, z, 8, 288, 28.0, 58.0));     // Bus Station
   h = lerp(h, 0.8,  plateauFactor(x, z, 280, 292, 32.0, 66.0));   // Docks
@@ -329,6 +333,7 @@ export function buildIsolatedBRMap(scene) {
     color = 0xffffff,
     tileSize = 2.6,
     isCover = false,
+    isWalkable = false,
     collide = true,
     rimIntensity = 0.2,
     rimColor = 0xdde8f5,
@@ -368,6 +373,7 @@ export function buildIsolatedBRMap(scene) {
         minZ: cz - d * 0.5,
         maxZ: cz + d * 0.5,
         isCover,
+        isWalkable,
       });
     }
 
@@ -611,6 +617,192 @@ export function buildIsolatedBRMap(scene) {
     addBox({ cx, cz, baseY: baseY + h + 0.68, w: w * 0.72, h: 0.9, d: d * 0.72, texture: null, color: st.roofColor, collide: false });
   }
 
+  // Helper: Tall Multi-Story Enterable CODM Building / Skyscraper with Walkable Exterior Stairs & Sniper Rooftop!
+  function addTallBuilding({
+    cx,
+    cz,
+    w = 13.5,
+    d = 11.5,
+    floors = 3,
+    floorH = 4.2,
+    style = 'downtown',
+    poiId = 'downtown',
+    neonColor = null,
+    stairSide = 'east',
+  }) {
+    const baseY = getGroundHeight(cx, cz);
+    if (baseY < 0.05) return;
+    const palette = {
+      downtown:     { wallTex: textures.wall,  wallColor: 0x334155, upperColor: 0x1e293b, glassColor: 0x38bdf8, roofColor: 0x475569 },
+      construction: { wallTex: textures.wall,  wallColor: 0x94a3b8, upperColor: 0x78716c, glassColor: 0xf59e0b, roofColor: 0x64748b },
+      apartment:    { wallTex: textures.wall,  wallColor: 0xd6c5a7, upperColor: 0xc4b08e, glassColor: 0x1e293b, roofColor: 0x78716c },
+      tactical:     { wallTex: textures.wall,  wallColor: 0x4b5563, upperColor: 0x374151, glassColor: 0x60a5fa, roofColor: 0x334155 },
+      alpine:       { wallTex: lodgeTex,       wallColor: 0xffffff, upperColor: 0x8c6244, glassColor: 0xfde68a, roofColor: 0xe2f1fb },
+      hospital:     { wallTex: textures.wall,  wallColor: 0xe2e8f0, upperColor: 0xcbd5e1, glassColor: 0x0ea5e9, roofColor: 0x64748b },
+    };
+    const st = palette[style] || palette.downtown;
+
+    // Ground floor: open walk-through interior with peekable windows + 3 indoor loot anchors
+    addOpenBuilding({
+      cx,
+      cz,
+      baseY,
+      w,
+      h: floorH,
+      d,
+      wallTex: st.wallTex,
+      roofColor: st.roofColor,
+      wallColor: st.wallColor,
+      poiId,
+    });
+
+    // Upper stories (floors 2..N) — tall skyscraper shaft with glowing pixel windows & neon skyline trim
+    const upperCount = Math.max(1, floors - 1);
+    const upperTotalH = upperCount * floorH;
+    const upperBaseY = baseY + floorH + 0.65;
+    addBox({
+      cx,
+      cz,
+      baseY: upperBaseY,
+      w: w - 0.3,
+      h: upperTotalH,
+      d: d - 0.3,
+      texture: st.wallTex,
+      color: st.upperColor,
+      isCover: false,
+      collide: true,
+    });
+
+    // Architectural window bands on every upper floor
+    for (let f = 0; f < upperCount; f++) {
+      const wy = upperBaseY + f * floorH + floorH * 0.48;
+      addBox({
+        cx,
+        cz,
+        baseY: wy,
+        w: w + 0.06,
+        h: 1.25,
+        d: d * 0.72,
+        texture: null,
+        color: st.glassColor,
+        collide: false,
+        rimIntensity: 0.42,
+        rimColor: st.glassColor,
+      });
+      addBox({
+        cx,
+        cz,
+        baseY: wy,
+        w: w * 0.72,
+        h: 1.25,
+        d: d + 0.06,
+        texture: null,
+        color: st.glassColor,
+        collide: false,
+        rimIntensity: 0.42,
+        rimColor: st.glassColor,
+      });
+    }
+
+    // Solid walkable rooftop deck slab (supports standing, sniping, rooftop loot & Wingsuit leaps!)
+    const roofSlabY = upperBaseY + upperTotalH;
+    const roofTopY = roofSlabY + 0.55;
+    addBox({
+      cx,
+      cz,
+      baseY: roofSlabY,
+      w: w + 0.8,
+      h: 0.55,
+      d: d + 0.8,
+      texture: textures.floor,
+      color: st.roofColor,
+      isWalkable: true,
+      collide: true,
+    });
+
+    // Neon skyline crown strip (for New Vision / Downtown vertical visibility from across the map)
+    if (neonColor) {
+      addBox({
+        cx,
+        cz,
+        baseY: roofSlabY + 0.12,
+        w: w + 1.0,
+        h: 0.36,
+        d: d + 1.0,
+        texture: null,
+        color: neonColor,
+        collide: false,
+        rimIntensity: 0.9,
+        rimColor: neonColor,
+      });
+    }
+
+    // Waist-high rooftop sniper parapet walls (leave wide gaps on stair side & front for Wingsuit jump!)
+    const pH = 1.15;
+    const pT = 0.6;
+    const halfW = w * 0.5 + 0.1;
+    const halfD = d * 0.5 + 0.1;
+    addBox({ cx, cz: cz - halfD, baseY: roofTopY, w: w * 0.62, h: pH, d: pT, texture: textures.cover, isCover: true });
+    addBox({ cx, cz: cz + halfD, baseY: roofTopY, w: w * 0.62, h: pH, d: pT, texture: textures.cover, isCover: true });
+    if (stairSide !== 'west') {
+      addBox({ cx: cx - halfW, cz, baseY: roofTopY, w: pT, h: pH, d: d * 0.62, texture: textures.cover, isCover: true });
+    }
+    if (stairSide !== 'east') {
+      addBox({ cx: cx + halfW, cz, baseY: roofTopY, w: pT, h: pH, d: d * 0.62, texture: textures.cover, isCover: true });
+    }
+    // Rooftop AC unit & supply cover crate
+    addBox({ cx: cx - w * 0.22, cz: cz - d * 0.18, baseY: roofTopY, w: 2.0, h: 1.35, d: 1.8, texture: textures.metal, color: 0x94a3b8, isCover: true });
+    addBox({ cx: cx + w * 0.2, cz: cz + d * 0.2, baseY: roofTopY, w: 1.5, h: 1.1, d: 1.5, texture: textures.crate, isCover: true });
+
+    // Walkable Stepped Exterior Steel Staircase climbing smoothly from ground up to rooftop!
+    const totalClimb = roofTopY - baseY;
+    const stepH = 0.45;
+    const stepCount = Math.max(8, Math.ceil(totalClimb / stepH));
+    const stairW = 2.3;
+    const runLen = Math.max(d + 2.0, stepCount * 0.62);
+    const stepD = runLen / stepCount;
+    const dirSign = stairSide === 'west' ? -1 : 1;
+    const stairX = cx + dirSign * (w * 0.5 + stairW * 0.5 + 0.25);
+    const startZ = cz + runLen * 0.5;
+    for (let s = 0; s < stepCount; s++) {
+      const sy = baseY + (s + 1) * (totalClimb / stepCount);
+      const sz = startZ - (s + 0.5) * stepD;
+      addBox({
+        cx: stairX,
+        cz: sz,
+        baseY: sy - 0.42,
+        w: stairW,
+        h: 0.42,
+        d: stepD + 0.18,
+        texture: textures.metal,
+        color: 0x64748b,
+        isWalkable: true,
+        isCover: false,
+        collide: true,
+      });
+    }
+    // Landing bridge connecting top step directly onto the rooftop deck
+    const topStepZ = startZ - runLen + stepD * 0.5;
+    addBox({
+      cx: cx + dirSign * (w * 0.5 + 0.65),
+      cz: topStepZ,
+      baseY: roofTopY - 0.42,
+      w: stairW + 1.2,
+      h: 0.42,
+      d: 2.8,
+      texture: textures.metal,
+      color: 0x94a3b8,
+      isWalkable: true,
+      collide: true,
+    });
+
+    // Register 2 guaranteed high-tier Rooftop Loot Anchors!
+    houseLootAnchors.push(
+      { x: cx + w * 0.16, y: roofTopY, z: cz - d * 0.14, poiId, isIndoor: true },
+      { x: cx - w * 0.14, y: roofTopY, z: cz + d * 0.16, poiId, isIndoor: true }
+    );
+  }
+
   // Helper: Ground Chopper Helipad Decal
   const heliPadGeo = new THREE.PlaneGeometry(12.5, 12.5);
   heliPadGeo.rotateX(-Math.PI / 2);
@@ -769,26 +961,121 @@ export function buildIsolatedBRMap(scene) {
   addBox({ cx: 288, cz: 300, baseY: dkY, w: 3.6, h: 3.4, d: 7.4, texture: textures.metal, color: 0xf97316, isCover: false });
 
   // ---------------------------------------------------------------------------
-  // 14.5. 16 Roadside & Compound Enterable Tactical Loot Houses (Camp / Peek / Loot)
+  // 14.2. NEW POI 13 — DOWNTOWN / NEW VISION SKYSCRAPERS (-132, +58)
+  // ---------------------------------------------------------------------------
+  const dtY = getGroundHeight(-132, 58);
+  addBox({ cx: -132, cz: 58, baseY: dtY - 0.08, w: 62, h: 0.16, d: 58, texture: textures.floor, color: 0x64748b, tileSize: 4.5, collide: false });
+  // Four Iconic Multi-Story Walkable Skyscrapers forming a tight urban firefight grid!
+  addTallBuilding({ cx: -148, cz: 42, w: 14.0, d: 12.0, floors: 4, floorH: 4.1, style: 'downtown', poiId: 'downtown', neonColor: 0x00f0ff, stairSide: 'east' });
+  addTallBuilding({ cx: -116, cz: 42, w: 13.5, d: 12.0, floors: 3, floorH: 4.1, style: 'downtown', poiId: 'downtown', neonColor: 0xe879f9, stairSide: 'west' });
+  addTallBuilding({ cx: -146, cz: 74, w: 13.0, d: 11.5, floors: 3, floorH: 4.1, style: 'downtown', poiId: 'downtown', neonColor: 0xf5c518, stairSide: 'east' });
+  addTallBuilding({ cx: -116, cz: 74, w: 13.0, d: 11.0, floors: 2, floorH: 4.1, style: 'tactical', poiId: 'downtown', neonColor: 0x38bdf8, stairSide: 'west' });
+  // Urban street barriers, metro kiosks & cover cars along Downtown avenue
+  for (const [bx, bz] of [[-132, 48], [-132, 68], [-138, 58], [-126, 58]]) {
+    addBox({ cx: bx, cz: bz, baseY: dtY, w: 4.2, h: 1.45, d: 1.5, texture: textures.cover, isCover: true });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 14.3. NEW POI 14 — CONSTRUCTION SITE (+146, -136)
+  // ---------------------------------------------------------------------------
+  const csY = getGroundHeight(146, -136);
+  addBox({ cx: 146, cz: -136, baseY: csY - 0.08, w: 54, h: 0.16, d: 50, texture: textures.floor, color: 0x948c7e, tileSize: 4.5, collide: false });
+  addTallBuilding({ cx: 138, cz: -142, w: 15.0, d: 12.5, floors: 3, floorH: 4.2, style: 'construction', poiId: 'construction', neonColor: 0xf59e0b, stairSide: 'east' });
+  addLootHouse({ cx: 158, cz: -124, w: 11.0, h: 4.4, d: 9.2, style: 'tactical', poiId: 'construction' });
+  // Towering 26m Yellow Construction Crane (landmark visible across half the island!)
+  addBox({ cx: 158, cz: -146, baseY: csY, w: 3.4, h: 26.0, d: 3.4, texture: textures.metal, color: 0xeab308, isCover: false });
+  addBox({ cx: 144, cz: -146, baseY: csY + 24.5, w: 34.0, h: 1.8, d: 2.2, texture: textures.metal, color: 0xfacc15, collide: false });
+  addBox({ cx: 132, cz: -124, baseY: csY, w: 3.8, h: 3.2, d: 8.4, texture: textures.metal, color: 0xd97706, isCover: false });
+
+  // ---------------------------------------------------------------------------
+  // 14.4. Dense CODM Urban Additions (Tall Towers & Crowded Houses inside Every POI!)
+  // ---------------------------------------------------------------------------
+  // Black Market: 3-story Command Tower + 2 surrounding tactical depot houses
+  addTallBuilding({ cx: -22, cz: -142, w: 12.5, d: 10.5, floors: 3, floorH: 4.1, style: 'tactical', poiId: 'black_market', neonColor: 0x38bdf8, stairSide: 'east' });
+  addLootHouse({ cx: 22, cz: -146, w: 10.5, h: 4.4, d: 8.8, style: 'tactical', poiId: 'black_market' });
+  addLootHouse({ cx: -18, cz: -116, w: 10.0, h: 4.2, d: 8.4, style: 'suburban', poiId: 'black_market' });
+
+  // Standoff: Crowded CODM Border Town (2-story Overwatch + 4 tight townhouses around the Clocktower!)
+  addTallBuilding({ cx: 0, cz: 170, w: 13.0, d: 10.5, floors: 2, floorH: 4.1, style: 'apartment', poiId: 'standoff', stairSide: 'east' });
+  addLootHouse({ cx: -24, cz: 158, w: 10.8, h: 4.4, d: 9.0, style: 'suburban', poiId: 'standoff' });
+  addLootHouse({ cx: 24,  cz: 138, w: 10.8, h: 4.4, d: 9.0, style: 'suburban', poiId: 'standoff' });
+  addLootHouse({ cx: -22, cz: 126, w: 10.2, h: 4.3, d: 8.5, style: 'desert',   poiId: 'standoff' });
+  addLootHouse({ cx: 22,  cz: 168, w: 10.2, h: 4.3, d: 8.5, style: 'suburban', poiId: 'standoff' });
+
+  // Crash Hill: Iconic CODM 3-Story Crash Apartment overlooking the Crashed Helicopter + 2 courtyard shacks!
+  addTallBuilding({ cx: -236, cz: 266, w: 13.5, d: 11.0, floors: 3, floorH: 4.1, style: 'apartment', poiId: 'crash_hill', stairSide: 'west' });
+  addLootHouse({ cx: -272, cz: 292, w: 10.4, h: 4.3, d: 8.8, style: 'desert', poiId: 'crash_hill' });
+  addLootHouse({ cx: -244, cz: 296, w: 10.0, h: 4.2, d: 8.4, style: 'desert', poiId: 'crash_hill' });
+
+  // Farm Village: 2-Story Farmhouse + 3 rural cottages around the Red Barn
+  addTallBuilding({ cx: -242, cz: 44, w: 12.0, d: 10.0, floors: 2, floorH: 4.1, style: 'apartment', poiId: 'farm', stairSide: 'east' });
+  addLootHouse({ cx: -286, cz: 70, w: 10.4, h: 4.3, d: 8.6, style: 'farm', poiId: 'farm' });
+  addLootHouse({ cx: -244, cz: 76, w: 10.2, h: 4.2, d: 8.4, style: 'suburban', poiId: 'farm' });
+
+  // Ski Town: 2-Story Grand Alpine Hotel + 2 extra snow lodges
+  addTallBuilding({ cx: -252, cz: -312, w: 13.0, d: 10.5, floors: 2, floorH: 4.1, style: 'alpine', poiId: 'ski_town', stairSide: 'west' });
+  addLootHouse({ cx: -296, cz: -282, w: 10.4, h: 4.4, d: 8.8, style: 'alpine', poiId: 'ski_town' });
+  addLootHouse({ cx: -248, cz: -274, w: 10.0, h: 4.3, d: 8.4, style: 'alpine', poiId: 'ski_town' });
+
+  // Sanitarium: Tall 3-Story Hospital Wing + Annex House
+  addTallBuilding({ cx: -308, cz: -124, w: 13.5, d: 11.0, floors: 3, floorH: 4.2, style: 'hospital', poiId: 'sanitarium', stairSide: 'east' });
+  addLootHouse({ cx: -346, cz: -128, w: 10.5, h: 4.4, d: 8.8, style: 'tactical', poiId: 'sanitarium' });
+
+  // Launch Base, Nuclear Plant, Pipeline, Firing Range, Bus Station & Docks multi-story towers + extra houses!
+  addTallBuilding({ cx: 254,  cz: -312, w: 12.5, d: 10.5, floors: 2, floorH: 4.2, style: 'tactical',  poiId: 'launch_base',   stairSide: 'west' });
+  addLootHouse({ cx: 214, cz: -278, w: 10.6, h: 4.4, d: 8.8, style: 'tactical', poiId: 'launch_base' });
+  addTallBuilding({ cx: -56,  cz: -322, w: 12.0, d: 10.0, floors: 2, floorH: 4.2, style: 'tactical',  poiId: 'nuclear_plant', stairSide: 'east' });
+  addLootHouse({ cx: -8, cz: -314, w: 10.6, h: 4.4, d: 8.8, style: 'tactical', poiId: 'nuclear_plant' });
+  addTallBuilding({ cx: 294,  cz: -102, w: 12.0, d: 10.0, floors: 2, floorH: 4.1, style: 'construction', poiId: 'pipeline',   stairSide: 'west' });
+  addLootHouse({ cx: 332, cz: -102, w: 10.4, h: 4.3, d: 8.6, style: 'tactical', poiId: 'pipeline' });
+  addTallBuilding({ cx: 242,  cz: 42,   w: 12.5, d: 10.5, floors: 2, floorH: 4.1, style: 'tactical',  poiId: 'firing_range',  stairSide: 'east' });
+  addLootHouse({ cx: 288, cz: 72, w: 10.6, h: 4.4, d: 8.8, style: 'suburban', poiId: 'firing_range' });
+  addLootHouse({ cx: 244, cz: 76, w: 10.4, h: 4.3, d: 8.6, style: 'desert',   poiId: 'firing_range' });
+  addTallBuilding({ cx: -18,  cz: 274,  w: 12.5, d: 10.5, floors: 2, floorH: 4.1, style: 'apartment', poiId: 'bus_station',   stairSide: 'east' });
+  addLootHouse({ cx: 30,  cz: 274, w: 10.4, h: 4.3, d: 8.6, style: 'desert',   poiId: 'bus_station' });
+  addTallBuilding({ cx: 304,  cz: 298,  w: 13.0, d: 10.5, floors: 2, floorH: 4.2, style: 'tactical',  poiId: 'docks',         stairSide: 'west' });
+  addLootHouse({ cx: 256, cz: 304, w: 10.6, h: 4.4, d: 8.8, style: 'tactical', poiId: 'docks' });
+
+  // ---------------------------------------------------------------------------
+  // 14.5. 34 Roadside Mini-Villages & Tactical Cover Houses (Cover / Rest / Loot Everywhere!)
   // ---------------------------------------------------------------------------
   const EXTRA_LOOT_HOUSES = [
-    // Alpine Snow Cabins (North)
+    // Alpine Snow Villages (North)
     { cx: -162, cz: -288, style: 'alpine',   poiId: 'ski_town' },
+    { cx: -146, cz: -274, style: 'alpine',   poiId: 'ski_town' },
     { cx: -292, cz: -214, style: 'alpine',   poiId: 'ski_town' },
+    { cx: -274, cz: -202, style: 'alpine',   poiId: 'ski_town' },
     { cx: 112,  cz: -296, style: 'alpine',   poiId: 'launch_base' },
+    { cx: 128,  cz: -282, style: 'alpine',   poiId: 'launch_base' },
     { cx: -120, cz: -212, style: 'alpine',   poiId: 'nuclear_plant' },
-    // Central Valley & Riverbank Houses (Mid)
+    { cx: 88,   cz: -220, style: 'alpine',   poiId: 'launch_base' },
+    // Central Valley, Bridge Crossings & Riverbank Compounds (Mid)
     { cx: -136, cz: -124, style: 'suburban', poiId: 'black_market' },
-    { cx: 136,  cz: -124, style: 'tactical', poiId: 'pipeline' },
-    { cx: -158, cz: 36,   style: 'farm',     poiId: 'farm' },
+    { cx: -120, cz: -112, style: 'suburban', poiId: 'black_market' },
+    { cx: -206, cz: -72,  style: 'tactical', poiId: 'sanitarium' },
+    { cx: -242, cz: 6,    style: 'farm',     poiId: 'farm' },
+    { cx: 24,   cz: -68,  style: 'tactical', poiId: 'black_market' },
+    { cx: 24,   cz: 8,    style: 'suburban', poiId: 'standoff' },
+    { cx: 196,  cz: -68,  style: 'tactical', poiId: 'construction' },
+    { cx: 234,  cz: 6,    style: 'suburban', poiId: 'firing_range' },
     { cx: 148,  cz: 42,   style: 'suburban', poiId: 'firing_range' },
+    { cx: 164,  cz: 56,   style: 'suburban', poiId: 'firing_range' },
+    { cx: 86,   cz: 56,   style: 'suburban', poiId: 'standoff' },
     { cx: -122, cz: 128,  style: 'suburban', poiId: 'standoff' },
+    { cx: -106, cz: 142,  style: 'suburban', poiId: 'standoff' },
     { cx: 118,  cz: 132,  style: 'suburban', poiId: 'standoff' },
+    { cx: 134,  cz: 146,  style: 'tactical', poiId: 'standoff' },
     { cx: -268, cz: 152,  style: 'farm',     poiId: 'farm' },
+    { cx: -250, cz: 166,  style: 'farm',     poiId: 'farm' },
     { cx: 266,  cz: 158,  style: 'tactical', poiId: 'firing_range' },
-    // Southern Desert Compounds (South)
+    { cx: 248,  cz: 172,  style: 'suburban', poiId: 'firing_range' },
+    // Southern Coastal & Desert Villages (South)
     { cx: -134, cz: 264,  style: 'desert',   poiId: 'crash_hill' },
+    { cx: -116, cz: 278,  style: 'desert',   poiId: 'crash_hill' },
+    { cx: -190, cz: 212,  style: 'desert',   poiId: 'crash_hill' },
     { cx: 144,  cz: 268,  style: 'desert',   poiId: 'docks' },
+    { cx: 162,  cz: 280,  style: 'desert',   poiId: 'docks' },
+    { cx: 184,  cz: 206,  style: 'desert',   poiId: 'docks' },
     { cx: -18,  cz: 222,  style: 'desert',   poiId: 'bus_station' },
     { cx: 22,   cz: 344,  style: 'desert',   poiId: 'bus_station' },
   ];

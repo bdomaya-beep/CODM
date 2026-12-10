@@ -711,12 +711,36 @@ export function buildArena(scene) {
 }
 
 /**
+ * Returns the highest walkable surface (terrain or walkable building floor/stair/rooftop slab)
+ * directly beneath (x, z) that the character can stand on or smoothly step up onto.
+ */
+export function getWalkableSurfaceY(x, z, feetY, colliders, baseGroundY = 0, radius = 0.35) {
+  let bestY = baseGroundY;
+  if (!Array.isArray(colliders)) return bestY;
+  const maxStepUp = feetY + 0.72;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (!c.isWalkable) continue;
+    if (c.maxY <= bestY || c.maxY > maxStepUp) continue;
+    if (
+      x >= c.minX - radius &&
+      x <= c.maxX + radius &&
+      z >= c.minZ - radius &&
+      z <= c.maxZ + radius
+    ) {
+      bestY = c.maxY;
+    }
+  }
+  return bestY;
+}
+
+/**
  * Resolves a vertical cylinder (feet at pos.y) cleanly against all AABB colliders, bounds, and terrain height.
  * Mutates pos in place and returns it.
  * @param {THREE.Vector3 | { x: number, y: number, z: number }} pos
  * @param {number} radius
  * @param {number} height
- * @param {Array<{ minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number }>} colliders
+ * @param {Array<{ minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number, isWalkable?: boolean }>} colliders
  * @param {{ minX: number, maxX: number, minZ: number, maxZ: number } | null} [bounds=null]
  * @param {((x: number, z: number) => number) | null} [getGroundHeight=null]
  */
@@ -746,6 +770,12 @@ export function resolveCircleAABB(pos, radius, height, colliders, bounds = null,
       const distSq = dx * dx + dz * dz;
 
       if (distSq >= rSq) {
+        continue;
+      }
+
+      // Smooth stair / floor slab step-up for walkable multi-story structures
+      if (c.isWalkable && c.maxY > pos.y && c.maxY - pos.y <= 0.68) {
+        pos.y = c.maxY;
         continue;
       }
 

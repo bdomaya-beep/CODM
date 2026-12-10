@@ -1886,6 +1886,43 @@ async function handleApiRequest(req, res, pathname) {
     return true;
   }
 
+  if (pathname === '/api/rooms/find' && (method === 'GET' || isHead)) {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    const rawCode = reqUrl.searchParams.get('code') || '';
+    const cleanCode = String(rawCode).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 10);
+    if (!cleanCode) {
+      sendJson(req, res, 400, { ok: false, found: false, error: 'ENTER A VALID ROOM ID' }, isHead);
+      return true;
+    }
+    const foundRoom = rooms.get(cleanCode);
+    if (!foundRoom || foundRoom.players.size === 0) {
+      sendJson(req, res, 200, { ok: true, found: false, error: `ROOM "${cleanCode}" NOT FOUND` }, isHead);
+      return true;
+    }
+    const hostPlayer = foundRoom.hostId ? foundRoom.players.get(foundRoom.hostId) : null;
+    sendJson(
+      req,
+      res,
+      200,
+      {
+        ok: true,
+        found: true,
+        room: {
+          code: foundRoom.code,
+          mode: foundRoom.mode,
+          subMode: foundRoom.subMode || 'tdm',
+          hasPassword: Boolean(foundRoom.password),
+          hostName: hostPlayer ? hostPlayer.name : 'HOST',
+          playerCount: foundRoom.players.size,
+          players: foundRoom.players.size,
+          maxPlayers: MAX_PLAYERS_PER_ROOM,
+        },
+      },
+      isHead
+    );
+    return true;
+  }
+
   if (pathname === '/api/leaderboard' && (method === 'GET' || isHead)) {
     const allAccounts = Object.values(accountsStore.byUid).filter(
       (a) => a && typeof a.username === 'string' && a.profile

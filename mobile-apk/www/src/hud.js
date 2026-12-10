@@ -181,6 +181,39 @@ export class HUDController {
     this.authStatWinsEl = document.getElementById('auth-stat-wins');
     this.btnAuthLogout = document.getElementById('btn-auth-logout');
 
+    // Custom Match Room Finder & Private Room Creator Modal
+    this.btnOpenCustom = document.getElementById('btn-open-custom');
+    this.btnOpenCustomInline = document.getElementById('btn-open-custom-inline');
+    this.customRoomPanelEl = document.getElementById('custom-room-panel');
+    this.btnCustomClose = document.getElementById('btn-custom-close');
+    this.customTabFindBtn = document.getElementById('custom-tab-find');
+    this.customTabCreateBtn = document.getElementById('custom-tab-create');
+    this.customFindViewEl = document.getElementById('custom-find-view');
+    this.customCreateViewEl = document.getElementById('custom-create-view');
+    this.customFindCodeEl = document.getElementById('custom-find-code');
+    this.btnCustomFind = document.getElementById('btn-custom-find');
+    this.customFoundCardEl = document.getElementById('custom-found-card');
+    this.customFoundCodeEl = document.getElementById('custom-found-code');
+    this.customFoundLockEl = document.getElementById('custom-found-lock');
+    this.customFoundMetaEl = document.getElementById('custom-found-meta');
+    this.customJoinPwWrapEl = document.getElementById('custom-join-pw-wrap');
+    this.customJoinPasswordEl = document.getElementById('custom-join-password');
+    this.btnCustomJoinFound = document.getElementById('btn-custom-join-found');
+    this.customModeMpBtn = document.getElementById('custom-mode-mp');
+    this.customModeBrBtn = document.getElementById('custom-mode-br');
+    this.customMpSubmodeWrapEl = document.getElementById('custom-mp-submode-wrap');
+    this.customSubmodeBtns = Array.from(document.querySelectorAll('[data-custom-submode]'));
+    this.customCreateCodeEl = document.getElementById('custom-create-code');
+    this.btnCustomRandId = document.getElementById('btn-custom-rand-id');
+    this.btnCustomCopyId = document.getElementById('btn-custom-copy-id');
+    this.customCreatePasswordEl = document.getElementById('custom-create-password');
+    this.btnCustomCreate = document.getElementById('btn-custom-create');
+    this.customRoomFeedbackEl = document.getElementById('custom-room-feedback');
+    this._customCreateMode = 'mp';
+    this._customCreateSubMode = 'tdm';
+    this._foundCustomRoom = null;
+    this._authRequired = true;
+
     // Global Leaderboard & Daily Missions Drawer
     this.ranksPanelEl = document.getElementById('ranks-panel');
     this.btnRanksClose = document.getElementById('btn-ranks-close');
@@ -193,6 +226,7 @@ export class HUDController {
     this.settingsModalEl = document.getElementById('settings-modal');
     this.btnSettingsClose = document.getElementById('btn-settings-close');
     this.setAutoFireBtn = document.getElementById('set-auto-fire');
+    this.setAutoSprintBtn = document.getElementById('set-auto-sprint');
     this.setAimAssistBtn = document.getElementById('set-aim-assist');
     this.setHudLayoutBtn = document.getElementById('set-hud-layout');
     this.btnCustomizeHud = document.getElementById('btn-customize-hud');
@@ -506,6 +540,8 @@ export class HUDController {
       onArsenalSelect: null,
       onArsenalClose: null,
       onToggleTacticalMap: null,
+      onFindCustomRoom: null,
+      onCreateCustomRoom: null,
     };
 
     // Runtime UI caches & timers
@@ -545,6 +581,7 @@ export class HUDController {
     this._radioTimers = new Set();
     this._settings = {
       autoFire: false,
+      autoSprint: true,
       aimAssist: true,
       hudLayout: 'thumbs',
       touchSens: 1.0,
@@ -672,6 +709,8 @@ export class HUDController {
       'onVehicleHorn',
       'onExitVehicle',
       'onSelfReviveHold',
+      'onFindCustomRoom',
+      'onCreateCustomRoom',
     ];
     for (const key of keys) {
       if (key in callbacks) {
@@ -887,6 +926,151 @@ export class HUDController {
     stopInputKeys(this.authPasswordInputEl);
     stopInputKeys(this.friendQueryInputEl);
     stopInputKeys(this.setServerUrlEl);
+    stopInputKeys(this.customFindCodeEl);
+    stopInputKeys(this.customJoinPasswordEl);
+    stopInputKeys(this.customCreateCodeEl);
+    stopInputKeys(this.customCreatePasswordEl);
+
+    // Custom Match Room Finder & Creator bindings
+    const generateRoomId = () => `CM-${Math.floor(1000 + Math.random() * 9000)}`;
+    if (this.customCreateCodeEl && !this.customCreateCodeEl.value) {
+      this.customCreateCodeEl.value = generateRoomId();
+    }
+    const openCustomPanel = (tab = 'find') => (e) => {
+      e.stopPropagation();
+      this.showCustomRoomPanel(tab);
+    };
+    if (this.btnOpenCustom) this.btnOpenCustom.addEventListener('click', openCustomPanel('find'));
+    if (this.btnOpenCustomInline) this.btnOpenCustomInline.addEventListener('click', openCustomPanel('find'));
+    if (this.btnCustomClose) {
+      this.btnCustomClose.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hideCustomRoomPanel();
+      });
+    }
+    if (this.customTabFindBtn) {
+      this.customTabFindBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._setCustomRoomTab('find');
+      });
+    }
+    if (this.customTabCreateBtn) {
+      this.customTabCreateBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._setCustomRoomTab('create');
+      });
+    }
+    const triggerFindRoom = (e) => {
+      if (e) e.stopPropagation();
+      const raw = this.customFindCodeEl ? this.customFindCodeEl.value : '';
+      const code = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 10);
+      if (this.customFindCodeEl) this.customFindCodeEl.value = code;
+      if (!code) {
+        this.setCustomRoomFeedback('ENTER A ROOM ID TO SEARCH', true);
+        return;
+      }
+      this.setCustomRoomFeedback('SEARCHING ROOM ID...', false);
+      if (this._callbacks.onFindCustomRoom) this._callbacks.onFindCustomRoom(code);
+    };
+    if (this.btnCustomFind) this.btnCustomFind.addEventListener('click', triggerFindRoom);
+    if (this.customFindCodeEl) {
+      this.customFindCodeEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') triggerFindRoom(e);
+      });
+    }
+    const triggerJoinFound = (e) => {
+      if (e) e.stopPropagation();
+      const found = this._foundCustomRoom;
+      if (!found || !found.code) {
+        this.setCustomRoomFeedback('SEARCH FOR A ROOM ID FIRST', true);
+        return;
+      }
+      const password = this.customJoinPasswordEl ? this.customJoinPasswordEl.value.trim().slice(0, 16) : '';
+      if (found.hasPassword && !password) {
+        this.setCustomRoomFeedback('ENTER THE ROOM PASSWORD TO JOIN', true);
+        if (this.customJoinPasswordEl) this.customJoinPasswordEl.focus();
+        return;
+      }
+      this.setCustomRoomFeedback('JOINING CUSTOM ROOM...', false);
+      if (this._callbacks.onJoinRoom) {
+        this._callbacks.onJoinRoom({
+          room: found.code,
+          mode: found.mode || 'mp',
+          subMode: found.subMode || 'tdm',
+          password,
+        });
+      }
+    };
+    if (this.btnCustomJoinFound) this.btnCustomJoinFound.addEventListener('click', triggerJoinFound);
+    if (this.customJoinPasswordEl) {
+      this.customJoinPasswordEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') triggerJoinFound(e);
+      });
+    }
+    const syncCreateMode = (mode) => {
+      this._customCreateMode = mode === 'br' ? 'br' : 'mp';
+      if (this.customModeMpBtn) this.customModeMpBtn.classList.toggle('active', this._customCreateMode === 'mp');
+      if (this.customModeBrBtn) this.customModeBrBtn.classList.toggle('active', this._customCreateMode === 'br');
+      if (this.customMpSubmodeWrapEl) {
+        this.customMpSubmodeWrapEl.classList.toggle('hidden', this._customCreateMode === 'br');
+      }
+    };
+    if (this.customModeMpBtn) this.customModeMpBtn.addEventListener('click', (e) => { e.stopPropagation(); syncCreateMode('mp'); });
+    if (this.customModeBrBtn) this.customModeBrBtn.addEventListener('click', (e) => { e.stopPropagation(); syncCreateMode('br'); });
+    for (const btn of this.customSubmodeBtns) {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const sm = btn.dataset.customSubmode || 'tdm';
+        this._customCreateSubMode = sm;
+        for (const b of this.customSubmodeBtns) {
+          b.classList.toggle('active', b.dataset.customSubmode === sm);
+        }
+      });
+    }
+    if (this.btnCustomRandId) {
+      this.btnCustomRandId.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this.customCreateCodeEl) this.customCreateCodeEl.value = generateRoomId();
+      });
+    }
+    if (this.btnCustomCopyId) {
+      this.btnCustomCopyId.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const code = this.customCreateCodeEl ? this.customCreateCodeEl.value.trim().toUpperCase() : '';
+        if (!code) return;
+        try {
+          navigator.clipboard?.writeText?.(code);
+          this.setCustomRoomFeedback(`COPIED ROOM ID: ${code}`, false);
+        } catch (_) {
+          this.setCustomRoomFeedback(`ROOM ID: ${code}`, false);
+        }
+      });
+    }
+    if (this.btnCustomCreate) {
+      this.btnCustomCreate.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const rawCode = this.customCreateCodeEl ? this.customCreateCodeEl.value : '';
+        const room = String(rawCode || generateRoomId()).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 10) || generateRoomId();
+        const password = this.customCreatePasswordEl ? this.customCreatePasswordEl.value.trim().slice(0, 16) : '';
+        if (this.customCreateCodeEl) this.customCreateCodeEl.value = room;
+        this.setCustomRoomFeedback(`CREATING ${this._customCreateMode.toUpperCase()} ROOM ${room}...`, false);
+        if (this._callbacks.onCreateCustomRoom) {
+          this._callbacks.onCreateCustomRoom({
+            room,
+            mode: this._customCreateMode,
+            subMode: this._customCreateSubMode,
+            password,
+          });
+        } else if (this._callbacks.onJoinRoom) {
+          this._callbacks.onJoinRoom({
+            room,
+            mode: this._customCreateMode,
+            subMode: this._customCreateSubMode,
+            password,
+          });
+        }
+      });
+    }
 
     if (this.playerNameInputEl) {
       this.playerNameInputEl.addEventListener('input', () => {
@@ -955,13 +1139,18 @@ export class HUDController {
     if (this.btnAuthClose) {
       this.btnAuthClose.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (this._authRequired && !(this._currentAccount && this._currentAccount.uid)) {
+          this.setAuthMessage('SIGN IN OR CREATE AN ACCOUNT FIRST', true);
+          return;
+        }
         this.hideAuthModal();
       });
     }
     if (this.btnAuthGuest) {
+      this.btnAuthGuest.classList.add('hidden');
       this.btnAuthGuest.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.hideAuthModal();
+        this.setAuthMessage('GUEST MODE IS DISABLED — CREATE AN ACCOUNT TO PLAY', true);
       });
     }
     if (this.authTabLoginBtn) {
@@ -1406,6 +1595,13 @@ export class HUDController {
         emitSettings();
       });
     }
+    if (this.setAutoSprintBtn) {
+      this.setAutoSprintBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._settings.autoSprint = !this._settings.autoSprint;
+        emitSettings();
+      });
+    }
     if (this.setAimAssistBtn) {
       this.setAimAssistBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1593,32 +1789,43 @@ export class HUDController {
         const cy = originY !== null ? originY : (rect.top + rect.height * 0.5);
         const maxRadius = Math.max(22, rect.width * 0.38);
 
-        let dx = e.clientX - cx;
-        let dy = e.clientY - cy;
-        const dist = Math.hypot(dx, dy);
-        if (dist > maxRadius) {
-          const scale = maxRadius / dist;
-          dx *= scale;
-          dy *= scale;
+        const rawDx = e.clientX - cx;
+        const rawDy = e.clientY - cy;
+        const rawDist = Math.hypot(rawDx, rawDy);
+
+        // Clamp visual thumb knob only; keep rawDx/rawDy unclamped so over-dragging
+        // past the outer joystick ring NEVER shrinks movement or cancels sprint!
+        let thumbDx = rawDx;
+        let thumbDy = rawDy;
+        const visualMax = rawDy < -maxRadius * 0.65 ? maxRadius * 1.12 : maxRadius;
+        if (rawDist > visualMax) {
+          const scale = visualMax / rawDist;
+          thumbDx *= scale;
+          thumbDy *= scale;
         }
 
         if (this.touchJoystickThumbEl) {
           this.touchJoystickThumbEl.style.transform =
-            `translate(calc(-50% + ${Math.round(dx)}px), calc(-50% + ${Math.round(dy)}px))`;
+            `translate(calc(-50% + ${Math.round(thumbDx)}px), calc(-50% + ${Math.round(thumbDy)}px))`;
         }
 
         // Smooth 12% deadzone so thumb rest never drifts player
-        const rawNorm = dist / maxRadius;
-        if (rawNorm < 0.12) {
+        const clampedNorm = Math.min(1, rawDist / maxRadius);
+        if (clampedNorm < 0.12) {
+          if (this.touchJoystickEl) this.touchJoystickEl.classList.remove('auto-sprint');
+          if (this.joystickSprintBadgeEl) this.joystickSprintBadgeEl.classList.add('hidden');
           if (this._callbacks.onMove) this._callbacks.onMove({ x: 0, y: 0, sprint: false });
           return;
         }
-        const adj = clamp((rawNorm - 0.12) / 0.88, 0, 1);
-        const dirX = dist > 0.001 ? dx / dist : 0;
-        const dirY = dist > 0.001 ? -dy / dist : 0;
+        const adj = clamp((clampedNorm - 0.12) / 0.88, 0, 1);
+        const dirX = rawDist > 0.001 ? rawDx / rawDist : 0;
+        const dirY = rawDist > 0.001 ? -rawDy / rawDist : 0;
         const normX = clamp(dirX * adj, -1, 1);
         const normY = clamp(dirY * adj, -1, 1);
-        const autoSprint = normY > 0.78;
+        const overDraggedForward = rawDist >= maxRadius * 0.85 && dirY > 0.45;
+        const autoSprint = this._settings.autoSprint
+          ? normY > 0.42
+          : (normY > 0.72 || overDraggedForward);
         if (this.touchJoystickEl) {
           this.touchJoystickEl.classList.toggle('auto-sprint', autoSprint);
         }
@@ -2305,6 +2512,7 @@ export class HUDController {
     this.hideAuthModal();
     this.hideFriendsPanel();
     this.hideRanksPanel();
+    this.hideCustomRoomPanel();
     this.settingsModalEl.classList.remove('hidden');
   }
 
@@ -2319,6 +2527,7 @@ export class HUDController {
   applySettingsUI(settings = {}) {
     if (!settings || typeof settings !== 'object') return;
     if (typeof settings.autoFire === 'boolean') this._settings.autoFire = settings.autoFire;
+    if (typeof settings.autoSprint === 'boolean') this._settings.autoSprint = settings.autoSprint;
     if (typeof settings.aimAssist === 'boolean') this._settings.aimAssist = settings.aimAssist;
     if (settings.hudLayout === 'claw' || settings.hudLayout === 'thumbs') {
       this._settings.hudLayout = settings.hudLayout;
@@ -2339,6 +2548,10 @@ export class HUDController {
     if (this.setAutoFireBtn) {
       this.setAutoFireBtn.textContent = this._settings.autoFire ? 'SIMPLE (AUTO-FIRE)' : 'ADVANCED (MANUAL)';
       this.setAutoFireBtn.classList.toggle('active', this._settings.autoFire);
+    }
+    if (this.setAutoSprintBtn) {
+      this.setAutoSprintBtn.textContent = this._settings.autoSprint ? 'ON' : 'OFF';
+      this.setAutoSprintBtn.classList.toggle('active', this._settings.autoSprint);
     }
     if (this.setAimAssistBtn) {
       this.setAimAssistBtn.textContent = this._settings.aimAssist ? 'ON' : 'OFF';
@@ -2536,6 +2749,7 @@ export class HUDController {
     this.hideAuthModal();
     this.hideFriendsPanel();
     this.hideSettingsModal();
+    this.hideCustomRoomPanel();
     this._setRanksTab(tab);
     this.ranksPanelEl.classList.remove('hidden');
   }
@@ -3185,6 +3399,7 @@ export class HUDController {
       if (this.playerNameInputEl && document.activeElement !== this.playerNameInputEl) {
         this.playerNameInputEl.value = nameUpper;
       }
+      if (this.playerNameInputEl) this.playerNameInputEl.readOnly = true;
       if (this.authSavedUsernameEl) this.authSavedUsernameEl.textContent = nameUpper;
       if (this.authSavedUidEl) this.authSavedUidEl.textContent = `UID #${account.uid}`;
       const prof = account.profile || {};
@@ -3192,10 +3407,15 @@ export class HUDController {
       if (this.authStatLevelEl) this.authStatLevelEl.textContent = String(prof.level ?? 1);
       if (this.authStatKillsEl) this.authStatKillsEl.textContent = String(prof.kills ?? 0);
       if (this.authStatWinsEl) this.authStatWinsEl.textContent = String(prof.wins ?? 0);
+    } else if (this.playerNameInputEl) {
+      this.playerNameInputEl.readOnly = false;
     }
 
     if (this.authFormViewEl) this.authFormViewEl.classList.toggle('hidden', isSaved);
     if (this.authLoggedInViewEl) this.authLoggedInViewEl.classList.toggle('hidden', !isSaved);
+    if (this.authModalEl) this.authModalEl.classList.toggle('auth-required', !isSaved);
+    if (this.btnAuthClose) this.btnAuthClose.classList.toggle('hidden', !isSaved);
+    if (this.btnAuthGuest) this.btnAuthGuest.classList.add('hidden');
 
     if (!isSaved) {
       this._lastRecoveryCode = '';
@@ -3204,13 +3424,18 @@ export class HUDController {
     }
   }
 
-  showAuthModal(tab = 'login') {
+  showAuthModal(tab = 'login', { required = false } = {}) {
     if (!this.authModalEl) return;
     this._toggleLoadoutDrawer(false);
     this.hideFriendsPanel();
     this.hideRanksPanel();
     this.hideSettingsModal();
+    this.hideCustomRoomPanel();
     const isSaved = Boolean(this._currentAccount && this._currentAccount.uid);
+    const lockGate = !isSaved && (required || this._authRequired);
+    this.authModalEl.classList.toggle('auth-required', lockGate);
+    if (this.btnAuthClose) this.btnAuthClose.classList.toggle('hidden', lockGate);
+    if (this.btnAuthGuest) this.btnAuthGuest.classList.add('hidden');
     if (this.authFormViewEl) this.authFormViewEl.classList.toggle('hidden', isSaved);
     if (this.authLoggedInViewEl) this.authLoggedInViewEl.classList.toggle('hidden', !isSaved);
     if (!isSaved) {
@@ -3220,8 +3445,86 @@ export class HUDController {
     this.authModalEl.classList.remove('hidden');
   }
 
-  hideAuthModal() {
+  hideAuthModal({ force = false } = {}) {
+    if (!force && this._authRequired && !(this._currentAccount && this._currentAccount.uid)) {
+      return;
+    }
     if (this.authModalEl) this.authModalEl.classList.add('hidden');
+  }
+
+  _setCustomRoomTab(tab = 'find') {
+    const isCreate = tab === 'create';
+    if (this.customTabFindBtn) this.customTabFindBtn.classList.toggle('active', !isCreate);
+    if (this.customTabCreateBtn) this.customTabCreateBtn.classList.toggle('active', isCreate);
+    if (this.customFindViewEl) this.customFindViewEl.classList.toggle('hidden', isCreate);
+    if (this.customCreateViewEl) this.customCreateViewEl.classList.toggle('hidden', !isCreate);
+    this.setCustomRoomFeedback('', false);
+  }
+
+  showCustomRoomPanel(tab = 'find', prefillCode = '') {
+    if (!this.customRoomPanelEl) return;
+    if (this._authRequired && !(this._currentAccount && this._currentAccount.uid)) {
+      this.showAuthModal('login', { required: true });
+      return;
+    }
+    this._toggleLoadoutDrawer(false);
+    this.hideAuthModal();
+    this.hideFriendsPanel();
+    this.hideRanksPanel();
+    this.hideSettingsModal();
+    this._setCustomRoomTab(tab);
+    if (prefillCode && this.customFindCodeEl) {
+      this.customFindCodeEl.value = String(prefillCode).trim().toUpperCase().slice(0, 10);
+    }
+    if (this.customJoinPasswordEl) this.customJoinPasswordEl.value = '';
+    this.customRoomPanelEl.classList.remove('hidden');
+  }
+
+  hideCustomRoomPanel() {
+    if (this.customRoomPanelEl) this.customRoomPanelEl.classList.add('hidden');
+  }
+
+  isCustomRoomPanelOpen() {
+    return Boolean(this.customRoomPanelEl && !this.customRoomPanelEl.classList.contains('hidden'));
+  }
+
+  setCustomRoomFeedback(msg, isError = false) {
+    if (!this.customRoomFeedbackEl) return;
+    const text = String(msg || '').trim();
+    this.customRoomFeedbackEl.classList.toggle('hidden', !text);
+    this.customRoomFeedbackEl.classList.toggle('error', Boolean(isError));
+    this.customRoomFeedbackEl.textContent = text.toUpperCase();
+  }
+
+  renderFoundCustomRoom(room, errorMsg = '') {
+    this._foundCustomRoom = room || null;
+    if (!this.customFoundCardEl) return;
+    if (!room) {
+      this.customFoundCardEl.classList.add('hidden');
+      this.setCustomRoomFeedback(errorMsg || 'ROOM ID NOT FOUND', true);
+      return;
+    }
+    this.setCustomRoomFeedback('', false);
+    const modeLabel = String(room.mode || 'mp').toUpperCase();
+    const subLabel = modeLabel === 'BR' ? 'ISOLATED' : String(room.subMode || 'tdm').toUpperCase();
+    const count = room.playerCount ?? room.players ?? 1;
+    const maxP = room.maxPlayers ?? 16;
+    if (this.customFoundCodeEl) this.customFoundCodeEl.textContent = String(room.code || '').toUpperCase();
+    if (this.customFoundLockEl) {
+      this.customFoundLockEl.textContent = room.hasPassword ? '\uD83D\uDD12 PASSWORD' : '\uD83D\uDD13 OPEN';
+      this.customFoundLockEl.classList.toggle('open', !room.hasPassword);
+    }
+    if (this.customFoundMetaEl) {
+      this.customFoundMetaEl.textContent =
+        `${modeLabel} \u2022 ${subLabel} \u2022 HOST: ${String(room.hostName || 'HOST').toUpperCase()} \u2022 ${count}/${maxP} OPS`;
+    }
+    if (this.customJoinPwWrapEl) {
+      this.customJoinPwWrapEl.classList.toggle('hidden', !room.hasPassword);
+    }
+    if (this.customJoinPasswordEl) {
+      this.customJoinPasswordEl.value = '';
+    }
+    this.customFoundCardEl.classList.remove('hidden');
   }
 
   setAuthMessage(msg, isError = false) {
@@ -3242,6 +3545,7 @@ export class HUDController {
     this.hideAuthModal();
     this.hideRanksPanel();
     this.hideSettingsModal();
+    this.hideCustomRoomPanel();
     this.friendsPanelEl.classList.remove('hidden');
   }
 
@@ -3493,15 +3797,21 @@ export class HUDController {
       codeStrong.textContent = String(r.code).toUpperCase();
       const count = r.playerCount ?? r.players ?? 1;
       const modeStr = String(r.mode || 'mp').toUpperCase();
+      const lockIcon = r.hasPassword ? ' \uD83D\uDD12' : '';
       meta.appendChild(codeStrong);
-      meta.appendChild(document.createTextNode(` \u2022 ${modeStr} \u2022 ${count} OPS`));
+      meta.appendChild(document.createTextNode(`${lockIcon} \u2022 ${modeStr} \u2022 ${count} OPS`));
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'px-btn net-room-join-btn';
-      btn.textContent = 'JOIN';
+      btn.textContent = r.hasPassword ? 'ENTER PW' : 'JOIN';
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (r.hasPassword) {
+          this.showCustomRoomPanel('find', String(r.code).toUpperCase());
+          this.renderFoundCustomRoom(r);
+          return;
+        }
         if (this._callbacks.onJoinFriendRoom) {
           this._callbacks.onJoinFriendRoom(String(r.code).toUpperCase(), r.mode || 'mp');
         }

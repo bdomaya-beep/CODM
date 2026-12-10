@@ -726,15 +726,16 @@ export class BRModeManager {
   _spawnInitialLoot() {
     const is8km = this.halfSpan >= 200;
     const isIsolated = this.halfSpan >= 80;
-    const targetCount = is8km ? 140 : (isIsolated ? 64 : (this.halfSpan > 45 ? 32 : 16));
+    const targetCount = is8km ? 195 : (isIsolated ? 64 : (this.halfSpan > 45 ? 32 : 16));
     const lootDefs = this._buildLootSchedule(targetCount);
 
     let indoorAnchors = [];
     let outdoorAnchors = [];
     if (Array.isArray(this.arena?.lootAnchors) && this.arena.lootAnchors.length > 0) {
       for (const a of this.arena.lootAnchors) {
-        if (a.isIndoor) indoorAnchors.push({ x: a.x, z: a.z });
-        else outdoorAnchors.push({ x: a.x, z: a.z });
+        const pt = Number.isFinite(a.y) ? { x: a.x, z: a.z, y: a.y } : { x: a.x, z: a.z };
+        if (a.isIndoor) indoorAnchors.push(pt);
+        else outdoorAnchors.push(pt);
       }
     } else if (this.halfSpan > 45) {
       const pois = this.arena?.pois || [];
@@ -762,18 +763,19 @@ export class BRModeManager {
     const chosen = [];
     const minSpaceSq = (isIsolated ? 2.8 : 2.4) ** 2;
     for (let i = 0; i < anchors.length && chosen.length < targetCount; i++) {
-      const { x, z } = anchors[i];
-      if (!this._isPositionClear(x, z, 0.85)) continue;
+      const { x, z, y } = anchors[i];
+      if (!Number.isFinite(y) && !this._isPositionClear(x, z, 0.85)) continue;
       let tooClose = false;
       for (let k = 0; k < chosen.length; k++) {
         const dx = chosen[k].x - x;
         const dz = chosen[k].z - z;
-        if (dx * dx + dz * dz < minSpaceSq) {
+        const dy = Number.isFinite(y) && Number.isFinite(chosen[k].y) ? Math.abs(chosen[k].y - y) : 0;
+        if (dy < 2.5 && dx * dx + dz * dz < minSpaceSq) {
           tooClose = true;
           break;
         }
       }
-      if (!tooClose) chosen.push({ x, z });
+      if (!tooClose) chosen.push(Number.isFinite(y) ? { x, z, y } : { x, z });
     }
 
     const bounds = this._getBounds();
@@ -787,7 +789,7 @@ export class BRModeManager {
     }
 
     for (let i = 0; i < chosen.length && i < lootDefs.length; i++) {
-      this._createGroundLootMesh(lootDefs[i], chosen[i].x, chosen[i].z);
+      this._createGroundLootMesh(lootDefs[i], chosen[i].x, chosen[i].z, chosen[i].y);
     }
   }
 
@@ -1038,9 +1040,9 @@ export class BRModeManager {
     return sprite;
   }
 
-  _createGroundLootMesh(def, x, z) {
+  _createGroundLootMesh(def, x, z, customY = undefined) {
     const colorHex = RARITY_COLORS[def.rarity] || RARITY_COLORS.common;
-    const groundY = this._getGroundY(x, z);
+    const groundY = Number.isFinite(customY) ? customY : this._getGroundY(x, z);
 
     const group = new THREE.Group();
     group.position.set(x, groundY, z);
@@ -1708,7 +1710,8 @@ export class BRModeManager {
 
       const dx = item.x - playerPos.x;
       const dz = item.z - playerPos.z;
-      if (dx * dx + dz * dz <= autoRadSq) {
+      const dy = Math.abs((item.groundY ?? 0) - playerPos.y);
+      if (dy <= 2.3 && dx * dx + dz * dz <= autoRadSq) {
         item.picked = true;
         item.group.visible = false;
         collected.push({
@@ -1875,14 +1878,15 @@ export class BRModeManager {
       if (playerPos && !item.falling) {
         const dx = item.x - playerPos.x;
         const dz = item.z - playerPos.z;
+        const dy = Math.abs((item.y ?? item.groundY ?? 0) - playerPos.y);
         const dSq = dx * dx + dz * dz;
 
         if (item.labelSprite) {
-          item.labelSprite.visible = !item.claimedByLocal && dSq <= labelDistSq;
+          item.labelSprite.visible = !item.claimedByLocal && dy <= 4.5 && dSq <= labelDistSq;
         }
 
         const maxInteractSq = item.isAirdrop ? (3.6 * 3.6) : (2.8 * 2.8);
-        if (!item.autoLoot && !item.claimedByLocal && dSq <= maxInteractSq && dSq < bestDistSq) {
+        if (!item.autoLoot && !item.claimedByLocal && dy <= 2.4 && dSq <= maxInteractSq && dSq < bestDistSq) {
           let contentsCount = 1;
           let displayLabel = item.label;
           if (item.isDeathBox && Array.isArray(item.contents)) {

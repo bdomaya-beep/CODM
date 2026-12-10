@@ -643,7 +643,10 @@
           <div id="net-rooms-wrap" class="net-rooms-wrap">
             <div class="net-rooms-header">
               <span>LIVE ROOMS</span>
-              <button id="btn-refresh-rooms" class="px-btn net-refresh-btn" type="button" title="Refresh Live Rooms">&#8635;</button>
+              <div class="net-rooms-header-actions">
+                <button id="btn-open-custom-inline" class="px-btn net-custom-inline-btn" type="button" title="Find Room ID or Create Passworded Custom Match">CUSTOM</button>
+                <button id="btn-refresh-rooms" class="px-btn net-refresh-btn" type="button" title="Refresh Live Rooms">&#8635;</button>
+              </div>
             </div>
             <div id="net-rooms-list" class="net-rooms-list">
               <div class="net-rooms-empty">NO LIVE ROOMS YET</div>
@@ -676,7 +679,7 @@
           <span class="mode-badge">BR &bull; TPP &bull; ISOLATED</span>
         </div>
         <div class="mode-card-title">BATTLE ROYALE</div>
-        <div class="mode-card-desc">8KM ISOLATED &bull; 12 POIs &bull; CHOPPER &bull; SNOWBOARD &bull; ARSENAL</div>
+        <div class="mode-card-desc">8KM ISOLATED &bull; 14 POIs &bull; TALL TOWERS &bull; CHOPPER &bull; SNOWBOARD</div>
       </button>
     </div>
 
@@ -689,6 +692,7 @@
           <span id="friends-notif-badge" class="friends-notif-badge hidden">0</span>
         </button>
         <button id="btn-open-ranks" class="px-btn lobby-ranks-btn" type="button">RANKS</button>
+        <button id="btn-open-custom" class="px-btn lobby-custom-btn" type="button">CUSTOM MATCH</button>
         <span id="lobby-operator-badge" class="lobby-operator-badge">OPERATOR: GHOST</span>
         <button id="lobby-view-btn" class="px-btn toolbar-btn active" type="button" title="Switch Third-Person / First-Person Camera (V)">VIEW: TPP</button>
         <button id="btn-lobby-pixel" class="px-btn toolbar-btn active" type="button">PIXEL: ON</button>
@@ -752,18 +756,22 @@
     </div>
   </div>
 
-  <!-- Persistent Account Sign In / Create Account Modal -->
-  <div id="auth-modal" class="auth-modal hidden" role="dialog" aria-label="Operator Account">
+  <!-- Persistent Account Sign In / Create Account Gate (Mandatory Login) -->
+  <div id="auth-modal" class="auth-modal auth-required" role="dialog" aria-label="Operator Account">
     <div class="auth-card">
+      <div class="auth-gate-brand">
+        <div class="auth-gate-logo">MINI-CODM <span>// PIXEL OPS</span></div>
+        <div id="auth-gate-subtitle" class="auth-gate-subtitle">CREATE AN ACCOUNT OR SIGN IN TO SAVE YOUR STATS, LOADOUTS &amp; FRIENDS</div>
+      </div>
       <div class="drawer-header">
         <span class="drawer-title">OPERATOR ACCOUNT</span>
-        <button id="btn-auth-close" class="px-btn drawer-close-btn" type="button">CLOSE [X]</button>
+        <button id="btn-auth-close" class="px-btn drawer-close-btn hidden" type="button">CLOSE [X]</button>
       </div>
 
       <div id="auth-form-view" class="auth-form-view">
         <div class="auth-tabs">
           <button id="auth-tab-login" class="px-btn auth-tab active" type="button">SIGN IN</button>
-          <button id="auth-tab-register" class="px-btn auth-tab" type="button">CREATE</button>
+          <button id="auth-tab-register" class="px-btn auth-tab" type="button">CREATE ACCOUNT</button>
           <button id="auth-tab-recover" class="px-btn auth-tab" type="button">RESET PW</button>
         </div>
 
@@ -784,8 +792,9 @@
 
         <div class="auth-actions">
           <button id="btn-auth-submit" class="px-btn primary-btn" type="button">SIGN IN</button>
-          <button id="btn-auth-guest" class="px-btn neutral-btn" type="button">PLAY AS GUEST</button>
+          <button id="btn-auth-guest" class="px-btn neutral-btn hidden" type="button">PLAY AS GUEST</button>
         </div>
+        <p class="auth-required-note">GUEST MODE IS DISABLED &mdash; ACCOUNTS SAVE YOUR KILLS, RANK, CAMOS &amp; FRIENDS PERMANENTLY.</p>
       </div>
 
       <div id="auth-logged-in-view" class="auth-logged-in-view hidden">
@@ -876,6 +885,14 @@
 
         <div class="setting-row">
           <div class="setting-info">
+            <span class="setting-name">ALWAYS SPRINT (AUTO-SPRINT)</span>
+            <span class="setting-desc">AUTO-SPRINT WHEN PUSHING JOYSTICK OR W FORWARD (FIXES OVER-DRAG)</span>
+          </div>
+          <button id="set-auto-sprint" class="px-btn setting-toggle-btn active" type="button">ON</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
             <span class="setting-name">MOBILE AIM ASSIST</span>
             <span class="setting-desc">SUBTLE TARGET MAGNETISM FOR TOUCH PLAY</span>
           </div>
@@ -950,6 +967,74 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- CODM Custom Match Room Finder & Private Room Creator Modal -->
+  <div id="custom-room-panel" class="custom-room-panel hidden" role="dialog" aria-label="Custom Match Rooms">
+    <div class="drawer-header">
+      <span class="drawer-title">CUSTOM MATCH ROOMS (MP &amp; BR)</span>
+      <button id="btn-custom-close" class="px-btn drawer-close-btn" type="button">CLOSE [X]</button>
+    </div>
+
+    <div class="auth-tabs">
+      <button id="custom-tab-find" class="px-btn auth-tab active" type="button">FIND ROOM ID</button>
+      <button id="custom-tab-create" class="px-btn auth-tab" type="button">CREATE CUSTOM ROOM</button>
+    </div>
+
+    <!-- Find & Join by Room ID -->
+    <div id="custom-find-view" class="custom-room-view">
+      <label class="auth-field-label" for="custom-find-code">ENTER CUSTOM ROOM ID</label>
+      <div class="custom-input-row">
+        <input id="custom-find-code" class="net-input auth-input" type="text" maxlength="10" placeholder="E.G. CM-4829" autocomplete="off" spellcheck="false">
+        <button id="btn-custom-find" class="px-btn primary-btn" type="button">FIND</button>
+      </div>
+
+      <div id="custom-found-card" class="custom-found-card hidden">
+        <div class="custom-found-head">
+          <span id="custom-found-code" class="custom-found-code">CM-4829</span>
+          <span id="custom-found-lock" class="custom-found-lock">LOCKED</span>
+        </div>
+        <div id="custom-found-meta" class="custom-found-meta">BR &bull; ISOLATED &bull; HOST: GHOST &bull; 1 / 16 OPS</div>
+        <div id="custom-join-pw-wrap" class="custom-pw-wrap hidden">
+          <label class="auth-field-label" for="custom-join-password">ROOM PASSWORD REQUIRED</label>
+          <input id="custom-join-password" class="net-input auth-input" type="password" maxlength="16" placeholder="ENTER ROOM PASSWORD" autocomplete="off">
+        </div>
+        <button id="btn-custom-join-found" class="px-btn primary-btn" type="button">JOIN CUSTOM ROOM</button>
+      </div>
+    </div>
+
+    <!-- Create Custom Room for MP or BR with Password -->
+    <div id="custom-create-view" class="custom-room-view hidden">
+      <label class="auth-field-label">SELECT CUSTOM MODE</label>
+      <div class="custom-mode-row">
+        <button id="custom-mode-mp" class="px-btn auth-tab active" type="button">MULTIPLAYER (MP)</button>
+        <button id="custom-mode-br" class="px-btn auth-tab" type="button">BATTLE ROYALE (BR)</button>
+      </div>
+
+      <div id="custom-mp-submode-wrap" class="custom-submode-wrap">
+        <label class="auth-field-label">MP RULESET</label>
+        <div id="custom-mp-submode-bar" class="mp-submode-bar">
+          <button class="px-btn submode-pill active" data-custom-submode="tdm" type="button">TDM</button>
+          <button class="px-btn submode-pill" data-custom-submode="hardpoint" type="button">HARDPOINT</button>
+          <button class="px-btn submode-pill" data-custom-submode="duel" type="button">1V1 DUEL</button>
+          <button class="px-btn submode-pill" data-custom-submode="ffa" type="button">FFA</button>
+        </div>
+      </div>
+
+      <label class="auth-field-label" for="custom-create-code">CUSTOM ROOM ID</label>
+      <div class="custom-input-row">
+        <input id="custom-create-code" class="net-input auth-input" type="text" maxlength="10" value="CM-1042" autocomplete="off" spellcheck="false">
+        <button id="btn-custom-rand-id" class="px-btn neutral-btn" type="button">RANDOM</button>
+        <button id="btn-custom-copy-id" class="px-btn neutral-btn" type="button">COPY</button>
+      </div>
+
+      <label class="auth-field-label" for="custom-create-password">ROOM PASSWORD (SET PASSWORD FOR PRIVATE MATCH)</label>
+      <input id="custom-create-password" class="net-input auth-input" type="password" maxlength="16" placeholder="ENTER PASSWORD (OR BLANK FOR OPEN)" autocomplete="off">
+
+      <button id="btn-custom-create" class="px-btn primary-btn" type="button">CREATE &amp; ENTER CUSTOM ROOM</button>
+    </div>
+
+    <div id="custom-room-feedback" class="auth-message hidden"></div>
   </div>
 
   <!-- Live Squad Room Invite Toast -->

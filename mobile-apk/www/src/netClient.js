@@ -1506,6 +1506,49 @@ export class NetClient {
     };
   }
 
+  async findRoom(code) {
+    const cleanCode = String(code || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '')
+      .slice(0, 10);
+    if (!cleanCode) {
+      return { ok: false, found: false, error: 'ENTER A VALID ROOM ID' };
+    }
+
+    if (this._useSupabase) {
+      const res = await this._sbRpc('codm_find_room', { p_code: cleanCode });
+      if (res.ok && res.data && typeof res.data.found === 'boolean') {
+        return res.data;
+      }
+      // Graceful fallback to listing active rooms if 002 migration hasn't been applied yet
+      const listRes = await this.fetchRooms();
+      const match = (listRes.rooms || []).find((r) => String(r.code || '').toUpperCase() === cleanCode);
+      if (match) {
+        return {
+          ok: true,
+          found: true,
+          room: {
+            code: String(match.code).toUpperCase(),
+            mode: match.mode || 'mp',
+            subMode: match.subMode || 'tdm',
+            hasPassword: Boolean(match.hasPassword),
+            hostName: match.hostName || 'HOST',
+            playerCount: match.playerCount ?? match.players ?? 1,
+            maxPlayers: 16,
+          },
+        };
+      }
+      return { ok: true, found: false, error: `ROOM "${cleanCode}" NOT FOUND` };
+    }
+
+    const res = await this._apiRequest(`/api/rooms/find?code=${encodeURIComponent(cleanCode)}`);
+    if (!res.ok || !res.data) {
+      return { ok: false, found: false, error: res.error || 'SERVER OFFLINE' };
+    }
+    return res.data;
+  }
+
   inviteFriend(targetUid, room, mode) {
     if (!targetUid) return false;
     const roomCode = room || this._roomCode || 'CODM-1';

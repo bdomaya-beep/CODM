@@ -5807,3 +5807,163 @@ body {
   color: #0b111c;
   border-color: #fef08a;
 }
+
+/* ============================================================================
+   Mandatory Full-Screen Login Gate & Custom Match Room Finder/Creator
+   ============================================================================ */
+.auth-modal.auth-required {
+  background: radial-gradient(circle at 50% 35%, rgba(12, 22, 36, 0.90), rgba(5, 9, 16, 0.98));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 80;
+}
+
+.auth-gate-brand {
+  text-align: center;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #24384e;
+  margin-bottom: 4px;
+}
+
+.auth-gate-logo {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--codm-gold);
+  text-shadow: 2px 2px 0 #000;
+}
+
+.auth-gate-logo span {
+  color: #38bdf8;
+}
+
+.auth-gate-subtitle {
+  margin-top: 4px;
+  font-size: 9px;
+  color: #cbd5e1;
+  letter-spacing: 0.05em;
+  line-height: 1.35;
+}
+
+.auth-required-note {
+  margin: 4px 0 0;
+  font-size: 9px;
+  color: #fbbf24;
+  text-align: center;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+}
+
+.net-rooms-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.net-custom-inline-btn {
+  padding: 2px 7px;
+  font-size: 9px;
+  background: rgba(245, 197, 24, 0.16);
+  border-color: var(--codm-gold);
+  color: var(--codm-gold);
+}
+
+.lobby-custom-btn {
+  border-color: var(--codm-gold);
+  color: var(--codm-gold);
+  background: rgba(245, 197, 24, 0.14);
+}
+
+.custom-room-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, 94vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  z-index: 58;
+  background: rgba(9, 15, 24, 0.97);
+  border: 3px solid var(--codm-gold);
+  box-shadow: 0 0 28px rgba(245, 197, 24, 0.22), 6px 6px 0 #000000;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.custom-room-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.custom-input-row,
+.custom-mode-row {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.custom-input-row .auth-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.custom-mode-row .auth-tab {
+  flex: 1 1 50%;
+}
+
+.custom-submode-wrap,
+.custom-pw-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.custom-found-card {
+  margin-top: 4px;
+  padding: 10px 12px;
+  background: rgba(16, 28, 42, 0.94);
+  border: 2px solid #38bdf8;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.custom-found-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.custom-found-code {
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--codm-gold);
+  letter-spacing: 0.08em;
+}
+
+.custom-found-lock {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border: 1px solid #f59e0b;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.custom-found-lock.open {
+  border-color: #4ade80;
+  color: #bbf7d0;
+  background: rgba(34, 197, 94, 0.16);
+}
+
+.custom-found-meta {
+  font-size: 10px;
+  color: #cbd5e1;
+  letter-spacing: 0.04em;
+}
+
