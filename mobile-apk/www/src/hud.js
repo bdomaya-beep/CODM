@@ -1822,6 +1822,7 @@ export class HUDController {
     for (const streakBtn of this.streakBtns) {
       const idx = Number.parseInt(streakBtn.dataset.streak, 10);
       streakBtn.addEventListener('pointerdown', (e) => {
+        if (this._hudEditing) return;
         e.stopPropagation();
         e.preventDefault();
         streakBtn.blur();
@@ -2158,6 +2159,7 @@ export class HUDController {
       { id: 'btn-touch-chat',  label: 'RADIO CHAT',    el: this.btnTouchChat },
       { id: 'btn-touch-ping',  label: '3D PING',       el: this.btnTouchPing },
       { id: 'btn-touch-loot',  label: 'LOOT / INTERACT', el: this.btnTouchLoot },
+      { id: 'scorestreak-bar', label: 'SCORESTREAKS',  el: this.scorestreakBarEl },
     ].filter((entry) => Boolean(entry.el));
   }
 
@@ -2291,6 +2293,7 @@ export class HUDController {
     this._hudEdWasTouchVisible = !this.touchControlsEl.classList.contains('hidden');
     this.touchControlsEl.classList.remove('hidden');
     this.touchControlsEl.classList.add('hud-editing');
+    if (this.scorestreakBarEl) this.scorestreakBarEl.classList.add('hud-editing');
     this.hudEditorBarEl.classList.remove('hidden');
 
     // Temporarily reveal contextual buttons (LOOT, BOARD) so players can place them too!
@@ -2320,6 +2323,9 @@ export class HUDController {
       if (!this._hudEdWasTouchVisible) {
         this.touchControlsEl.classList.add('hidden');
       }
+    }
+    if (this.scorestreakBarEl) {
+      this.scorestreakBarEl.classList.remove('hud-editing');
     }
     if (this.hudRoot) {
       this.hudRoot.style.zIndex = '';
@@ -5000,25 +5006,11 @@ export class HUDController {
       btn.classList.toggle('used', used && !ready && !active);
 
       const fill = btn.querySelector('.streak-fill');
-      if (fill) fill.style.width = `${pct.toFixed(1)}%`;
+      if (fill) fill.style.height = `${pct.toFixed(1)}%`;
 
-      const keyEl = btn.querySelector('.streak-key');
-      if (keyEl) {
-        const keyTxt = `[${s.key ?? (5 + i)}]`;
-        if (keyEl.textContent !== keyTxt) keyEl.textContent = keyTxt;
-      }
-
-      const nameEl = btn.querySelector('.streak-name');
-      if (nameEl && s.name) {
-        const shortName = String(s.name).toUpperCase();
-        if (nameEl.textContent !== shortName) nameEl.textContent = shortName;
-      }
-
-      const costEl = btn.querySelector('.streak-cost');
-      if (costEl) {
-        const costTxt = active ? 'ACTIVE' : (ready ? 'READY' : (used ? 'USED' : String(cost)));
-        if (costEl.textContent !== costTxt) costEl.textContent = costTxt;
-      }
+      const statusTxt = active ? 'ACTIVE' : (ready ? 'READY' : (used ? 'USED' : `${Math.round(pct)}%`));
+      const streakLabel = `${String(s.name || 'SCORESTREAK').toUpperCase()} [${s.key ?? (5 + i)}] — ${statusTxt}`;
+      if (btn.title !== streakLabel) btn.title = streakLabel;
     }
   }
 

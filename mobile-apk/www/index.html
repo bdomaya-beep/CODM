@@ -387,30 +387,38 @@
       </button>
     </div>
 
-    <!-- Bottom-Right Scorestreaks (MP), Reload, Weapon & Loadout Slots -->
-    <div class="hud-bottom-right">
-      <!-- MP Scorestreak Bar -->
-      <div id="scorestreak-bar" class="scorestreak-bar">
-        <button class="px-btn streak-btn" data-streak="0" type="button" title="UAV Recon (5)">
-          <div class="streak-fill" style="width: 0%"></div>
-          <span class="streak-key">[5]</span>
-          <span class="streak-name">UAV</span>
-          <span class="streak-cost">300</span>
-        </button>
-        <button class="px-btn streak-btn" data-streak="1" type="button" title="Hunter Killer Drone (6)">
-          <div class="streak-fill" style="width: 0%"></div>
-          <span class="streak-key">[6]</span>
-          <span class="streak-name">DRONE</span>
-          <span class="streak-cost">500</span>
-        </button>
-        <button class="px-btn streak-btn" data-streak="2" type="button" title="Predator Missile (7)">
-          <div class="streak-fill" style="width: 0%"></div>
-          <span class="streak-key">[7]</span>
-          <span class="streak-name">MISSILE</span>
-          <span class="streak-cost">700</span>
-        </button>
-      </div>
+    <!-- CODM Icon-Only MP Scorestreak Bar (Customizable in HUD Editor) -->
+    <div id="scorestreak-bar" class="scorestreak-bar" aria-label="Scorestreaks">
+      <button class="px-btn streak-btn" data-streak="0" type="button" title="UAV Recon [5]" aria-label="UAV Recon">
+        <div class="streak-fill" style="height: 0%"></div>
+        <svg class="streak-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v14"/>
+          <path d="M3 12l9-3 9 3-9 1.5z" fill="currentColor" stroke="none"/>
+          <path d="M8.5 17.5l3.5-1.5 3.5 1.5"/>
+          <path d="M6.5 6.5a7.5 7.5 0 0 1 11 0" opacity="0.75"/>
+          <path d="M9 8.8a4.2 4.2 0 0 1 6 0" opacity="0.9"/>
+        </svg>
+      </button>
+      <button class="px-btn streak-btn" data-streak="1" type="button" title="Hunter Killer Drone [6]" aria-label="Hunter Killer Drone">
+        <div class="streak-fill" style="height: 0%"></div>
+        <svg class="streak-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20.5 3.5L13.5 20.5l-2.8-6.2L4.5 11.5z" fill="currentColor" stroke="none"/>
+          <path d="M10.7 14.3L18 7"/>
+          <path d="M4.5 19.5l3-3"/>
+        </svg>
+      </button>
+      <button class="px-btn streak-btn" data-streak="2" type="button" title="Predator Missile [7]" aria-label="Predator Missile">
+        <div class="streak-fill" style="height: 0%"></div>
+        <svg class="streak-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2.5c2 2.2 3 5.2 3 8.5v4.5l2.5 2.5v2l-3.5-1.2h-4L6.5 20v-2L9 15.5V11c0-3.3 1-6.3 3-8.5z" fill="currentColor" stroke="none"/>
+          <circle cx="12" cy="11" r="1.4" fill="#071019" stroke="none"/>
+          <path d="M10.5 20.5l1.5 2 1.5-2"/>
+        </svg>
+      </button>
+    </div>
 
+    <!-- Bottom-Right Reload, Weapon & Loadout Slots -->
+    <div class="hud-bottom-right">
       <div id="reload-bar-wrap" class="reload-bar-wrap hidden">
         <div class="reload-label">RELOADING</div>
         <div class="reload-bar-track">

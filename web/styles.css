@@ -2387,84 +2387,112 @@ body {
 }
 
 .scorestreak-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%) scale(var(--btn-custom-scale, 1));
+  transform-origin: center center;
+  opacity: var(--btn-custom-opacity, var(--touch-opacity, 0.92));
+  z-index: 26;
   display: flex;
-  gap: 5px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 3px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.scorestreak-bar.hud-custom-placed {
+  transform: scale(var(--btn-custom-scale, 1)) !important;
+}
+
+.scorestreak-bar.hud-editing {
+  z-index: 68 !important;
+  cursor: move;
+  outline: 2px dashed rgba(255, 255, 255, 0.65);
+  outline-offset: 3px;
+  background: rgba(8, 16, 28, 0.55);
+}
+
+.scorestreak-bar.hud-editing .streak-btn {
+  pointer-events: none;
+}
+
+.scorestreak-bar.hud-ed-active {
+  outline: 3px solid var(--codm-gold) !important;
+  box-shadow: 0 0 18px rgba(245, 197, 24, 0.85) !important;
+  z-index: 72 !important;
 }
 
 .streak-btn {
   position: relative;
   overflow: hidden;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 2px;
-  min-width: 74px;
-  padding: 5px 6px;
-  font-size: 9px;
-  background: rgba(11, 18, 26, 0.88);
-  border: 2px solid #354c61;
-  color: var(--text-dim);
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  background: rgba(9, 15, 24, 0.78);
+  border: 2px solid rgba(148, 163, 184, 0.45);
+  border-radius: 6px;
+  color: rgba(226, 232, 240, 0.52);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: border-color 0.12s linear, color 0.12s linear, transform 0.08s ease;
+}
+
+.streak-btn:active {
+  transform: scale(0.93);
 }
 
 .streak-btn .streak-fill {
   position: absolute;
   left: 0;
+  right: 0;
   bottom: 0;
-  top: 0;
-  background: rgba(41, 227, 255, 0.18);
+  height: 0%;
+  background: linear-gradient(0deg, rgba(245, 197, 24, 0.36), rgba(41, 227, 255, 0.22));
   pointer-events: none;
   z-index: 0;
-  transition: width 0.12s linear;
+  transition: height 0.14s linear;
 }
 
-.streak-btn > span {
+.streak-btn .streak-icon {
   position: relative;
   z-index: 1;
-  text-shadow: 1px 1px 0 #000;
-}
-
-.streak-key {
-  color: var(--codm-gold);
-  font-size: 9px;
-}
-
-.streak-name {
-  color: #ffffff;
-  font-size: 10px;
-}
-
-.streak-cost {
-  color: var(--text-dim);
-  font-size: 8px;
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.9));
 }
 
 .streak-btn.ready {
   border-color: var(--codm-gold);
-  background: rgba(54, 42, 8, 0.94);
-  box-shadow: 0 0 12px rgba(245, 197, 24, 0.6), var(--shadow-hard);
-  animation: streakReadyPulse 0.85s steps(2) infinite;
+  background: rgba(54, 40, 6, 0.92);
+  color: var(--codm-gold);
+  box-shadow: 0 0 14px rgba(245, 197, 24, 0.65), inset 0 0 8px rgba(245, 197, 24, 0.28);
+  animation: streakReadyPulse 0.85s ease-in-out infinite alternate;
 }
 
 .streak-btn.ready .streak-fill {
-  background: rgba(245, 197, 24, 0.28);
-}
-
-.streak-btn.ready .streak-cost {
-  color: var(--codm-gold);
+  background: linear-gradient(0deg, rgba(245, 197, 24, 0.45), rgba(253, 224, 71, 0.18));
 }
 
 .streak-btn.active {
   border-color: var(--team-a);
-  background: rgba(10, 44, 56, 0.94);
+  background: rgba(8, 42, 56, 0.94);
+  color: var(--team-a);
+  box-shadow: 0 0 14px rgba(41, 227, 255, 0.6);
 }
 
 .streak-btn.used {
-  opacity: 0.45;
+  opacity: 0.35;
 }
 
 @keyframes streakReadyPulse {
-  0%, 100% { filter: brightness(1); }
-  50% { filter: brightness(1.25); }
+  0% { filter: brightness(1); }
+  100% { filter: brightness(1.24); }
 }
 
 .reload-bar-wrap {
@@ -5198,9 +5226,21 @@ body {
     right: 8px;
   }
 
+  .scorestreak-bar {
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    gap: 5px;
+  }
+
   .streak-btn {
-    min-width: 56px;
-    padding: 4px;
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    padding: 0;
+  }
+
+  .streak-btn .streak-icon {
+    width: 21px;
+    height: 21px;
   }
 
   .reload-bar-wrap,
