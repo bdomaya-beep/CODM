@@ -15,20 +15,35 @@
         "wins": 2,
         "matches": 2,
         "charId": "spectre",
-        "classId": "rusher",
-        "primaryId": "smg",
-        "secondaryId": "shotgun",
-        "camoId": "crimson",
-        "opticId": "holo"
+        "classId": "pyro",
+        "primaryId": "locus",
+        "secondaryId": "fennec",
+        "camoId": "darkmatter",
+        "opticId": "reddot",
+        "weaponXp": {
+          "ar": 0,
+          "ak47": 0,
+          "m13": 0,
+          "smg": 0,
+          "fennec": 0,
+          "cbr4": 0,
+          "sniper": 0,
+          "locus": 0,
+          "shotgun": 0,
+          "lmg": 0,
+          "pistol": 0
+        },
+        "gunsmith": {},
+        "matchHistory": []
       },
       "friends": [],
       "incomingRequests": [],
       "outgoingRequests": [],
       "missions": {
-        "dateKey": "2026-12-09",
-        "kills": 4,
-        "headshots": 1,
-        "wins": 1,
+        "dateKey": "2026-12-12",
+        "kills": 0,
+        "headshots": 0,
+        "wins": 0,
         "claimed": []
       }
     },
@@ -50,7 +65,22 @@
         "primaryId": "ar",
         "secondaryId": "pistol",
         "camoId": "default",
-        "opticId": "reddot"
+        "opticId": "reddot",
+        "weaponXp": {
+          "ar": 0,
+          "ak47": 0,
+          "m13": 0,
+          "smg": 0,
+          "fennec": 0,
+          "cbr4": 0,
+          "sniper": 0,
+          "locus": 0,
+          "shotgun": 0,
+          "lmg": 0,
+          "pistol": 0
+        },
+        "gunsmith": {},
+        "matchHistory": []
       },
       "friends": [],
       "incomingRequests": [],

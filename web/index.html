@@ -74,7 +74,7 @@
         <button id="hud-settings-btn" class="px-btn toolbar-btn" type="button" title="Controls & Mobile HUD Settings">&#9881;</button>
         <button id="hud-fullscreen-btn" class="px-btn toolbar-btn" type="button" title="Toggle Fullscreen">FS</button>
       </div>
-      <div id="controls-hint" class="controls-hint">WASD &bull; LMB &bull; RMB ADS &bull; V TPP/FPP &bull; C SLIDE &bull; G PLATE &bull; Q FRAG &bull; X SMOKE &bull; E SKILL &bull; T CHAT &bull; 5-7 STREAKS &bull; F LOOT &bull; R &bull; P</div>
+      <div id="controls-hint" class="controls-hint">WASD &bull; LMB &bull; RMB ADS &bull; V TPP/FPP &bull; C SLIDE &bull; G PLATE &bull; Q FRAG &bull; X SMOKE &bull; E SKILL &bull; I INSPECT &bull; T CHAT &bull; 5-7 STREAKS &bull; F LOOT &bull; R &bull; P</div>
 
       <!-- Quick Tactical Radio Chat Bar & Incoming Feed -->
       <div id="radio-chat-bar" class="radio-chat-bar hidden">
@@ -212,6 +212,7 @@
       <span class="ch-tick ch-bottom"></span>
       <span class="ch-tick ch-left"></span>
       <span class="ch-tick ch-right"></span>
+      <span class="ch-ring"></span>
       <span class="ch-dot"></span>
     </div>
 
@@ -514,6 +515,14 @@
             <circle cx="12" cy="12" r="2.8"/>
           </svg>
           <span class="touch-btn-label">TPP</span>
+        </button>
+        <button id="btn-touch-inspect" class="px-btn touch-btn touch-circle-btn touch-btn-inspect" type="button" aria-label="Inspect Weapon">
+          <svg class="touch-btn-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5"/>
+            <path d="M16 16l5 5"/>
+            <path d="M8.5 11h5M11 8.5v5"/>
+          </svg>
+          <span class="touch-btn-label">INSP</span>
         </button>
         <button id="btn-touch-board" class="px-btn touch-btn touch-circle-btn touch-btn-board hidden" type="button" aria-label="Snowboard">
           <svg class="touch-btn-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1172,9 +1181,72 @@
   <!-- Slide-Up CODM Loadout & Gunsmith Camo Drawer -->
   <div id="loadout-drawer" class="loadout-drawer hidden">
     <div class="drawer-header">
-      <span class="drawer-title">OPERATORS // LOADOUT &amp; GUNSMITH</span>
+      <span class="drawer-title">OPERATORS // LOADOUT STUDIO &amp; GUNSMITH</span>
       <button id="btn-close-loadout" class="px-btn drawer-close-btn" type="button">DONE [X]</button>
     </div>
+
+    <!-- CODM Loadout Studio Row: 360° Interactive 3D Gun Turntable + 5 Animated Stat Bars -->
+    <div class="loadout-studio-row">
+      <div id="loadout-turntable-wrap" class="loadout-turntable-wrap">
+        <canvas id="loadout-turntable-canvas" class="loadout-turntable-canvas" width="440" height="220"></canvas>
+        <div class="turntable-info-overlay">
+          <div id="studio-weapon-name" class="studio-weapon-name">M4-PX AR</div>
+          <div class="studio-skin-meta">
+            <span id="studio-skin-name" class="studio-skin-name">TACTICAL</span>
+            <span id="studio-rarity-badge" class="studio-rarity-badge rarity-common">COMMON</span>
+          </div>
+        </div>
+        <span class="turntable-drag-hint">DRAG 360&deg;</span>
+        <div class="turntable-actions">
+          <button id="btn-turntable-inspect" class="px-btn turntable-act-btn" type="button">TEST INSPECT</button>
+          <button id="btn-turntable-tier" class="px-btn turntable-act-btn tier" type="button">TIER 0</button>
+        </div>
+      </div>
+
+      <div id="loadout-stats-panel" class="loadout-stats-panel">
+        <div class="selector-section-title">WEAPON BALLISTICS</div>
+        <div class="studio-stat-list">
+          <div class="studio-stat-row">
+            <div class="studio-stat-head">
+              <span class="studio-stat-label">DAMAGE</span>
+              <span id="stat-val-damage" class="studio-stat-val">60</span>
+            </div>
+            <div class="studio-stat-track"><div id="stat-bar-damage" class="studio-stat-fill" style="width: 60%"></div></div>
+          </div>
+          <div class="studio-stat-row">
+            <div class="studio-stat-head">
+              <span class="studio-stat-label">FIRE RATE</span>
+              <span id="stat-val-firerate" class="studio-stat-val">62</span>
+            </div>
+            <div class="studio-stat-track"><div id="stat-bar-firerate" class="studio-stat-fill" style="width: 62%"></div></div>
+          </div>
+          <div class="studio-stat-row">
+            <div class="studio-stat-head">
+              <span class="studio-stat-label">ACCURACY</span>
+              <span id="stat-val-accuracy" class="studio-stat-val">74</span>
+            </div>
+            <div class="studio-stat-track"><div id="stat-bar-accuracy" class="studio-stat-fill" style="width: 74%"></div></div>
+          </div>
+          <div class="studio-stat-row">
+            <div class="studio-stat-head">
+              <span class="studio-stat-label">MOBILITY</span>
+              <span id="stat-val-mobility" class="studio-stat-val">72</span>
+            </div>
+            <div class="studio-stat-track"><div id="stat-bar-mobility" class="studio-stat-fill" style="width: 72%"></div></div>
+          </div>
+          <div class="studio-stat-row">
+            <div class="studio-stat-head">
+              <span class="studio-stat-label">CONTROL</span>
+              <span id="stat-val-control" class="studio-stat-val">68</span>
+            </div>
+            <div class="studio-stat-track"><div id="stat-bar-control" class="studio-stat-fill" style="width: 68%"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5 Selectable CODM Loadout Preset Slots (LOADOUT 1-5) -->
+    <div id="loadout-presets-bar" class="loadout-presets-bar" role="tablist" aria-label="Loadout Presets"></div>
 
     <div class="character-section">
       <div class="selector-section-title">OPERATORS (6 CHARACTERS)</div>

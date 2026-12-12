@@ -8,6 +8,8 @@ const FLAME_POOL_SIZE = 96;
 const SMOKE_CLOUD_POOL = 4;
 const SMOKE_PUFFS_PER_CLOUD = 14;
 const UAV_PULSE_POOL = 3;
+const MYTHIC_BURST_POOL = 4;
+const RELOAD_CELL_POOL = 4;
 
 const UP_VEC = new THREE.Vector3(0, 1, 0);
 const FLAME_COL_CORE = new THREE.Color(0xfff3a3);
@@ -120,6 +122,9 @@ export class VFXSystem {
 
     // 6. Skill Visuals (Kinetic Shield, Stim Aura, UAV Pulses, Supply Beacon, Grapple Line)
     this._initSkillVisuals();
+
+    // 7. Pooled Mythic Kill Bursts & Reload Energy Cells (zero runtime allocations)
+    this._initMythicVisuals();
   }
 
   setArena(newArena) {
@@ -477,6 +482,105 @@ export class VFXSystem {
     );
     this._grappleAnchor.visible = false;
     this.rootGroup.add(this._grappleAnchor);
+  }
+
+  _initMythicVisuals() {
+    // Pooled Mythic Target Elimination Bursts (shockwave ring + energy pillar + core flash)
+    this._killBursts = [];
+    this._killBurstCursor = 0;
+
+    const ringGeo = new THREE.RingGeometry(0.68, 1.0, 28);
+    ringGeo.rotateX(-Math.PI / 2);
+    const pillarGeo = new THREE.CylinderGeometry(0.18, 0.55, 6.2, 10, 1, true);
+    pillarGeo.translate(0, 3.1, 0);
+    const coreGeo = new THREE.OctahedronGeometry(0.55, 0);
+
+    for (let i = 0; i < MYTHIC_BURST_POOL; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x38f2ff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.y = 0.14;
+      group.add(ring);
+
+      const pillarMat = new THREE.MeshBasicMaterial({
+        color: 0x38f2ff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+      pillar.position.y = 0;
+      group.add(pillar);
+
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const core = new THREE.Mesh(coreGeo, coreMat);
+      core.position.y = 1.0;
+      group.add(core);
+
+      this.rootGroup.add(group);
+
+      this._killBursts.push({
+        active: false,
+        group,
+        ring,
+        ringMat,
+        pillar,
+        pillarMat,
+        core,
+        coreMat,
+        age: 0,
+        duration: 0.72,
+      });
+    }
+
+    // Pooled Mythic Reload Energy Cells
+    this._energyCells = [];
+    this._energyCellCursor = 0;
+
+    const cellGeo = new THREE.BoxGeometry(0.075, 0.21, 0.075);
+    for (let i = 0; i < RELOAD_CELL_POOL; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x38f2ff,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(cellGeo, mat);
+      mesh.visible = false;
+      this.rootGroup.add(mesh);
+
+      this._energyCells.push({
+        active: false,
+        mesh,
+        mat,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        rotVel: new THREE.Vector3(),
+        colorHex: 0x38f2ff,
+        age: 0,
+        life: 0.85,
+        bounced: false,
+        trailTimer: 0,
+      });
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -896,6 +1000,127 @@ export class VFXSystem {
   }
 
   /**
+   * Spawns a pooled Mythic/Legendary pixel target elimination burst (shockwave ring + energy pillar + rising shards).
+   */
+  spawnMythicKillBurst(pos, effectId = 'default', colorHex = 0x38f2ff) {
+    if (!pos) return;
+
+    let primaryHex = 0x38f2ff;
+    if (typeof colorHex === 'number') {
+      primaryHex = colorHex;
+    } else if (typeof colorHex === 'string' && colorHex) {
+      primaryHex = this._color.set(colorHex).getHex();
+    }
+    const secondaryHex =
+      effectId === 'solar' || effectId === 'solaris' ? 0xfacc15 :
+      effectId === 'void' || effectId === 'astral' ? 0xc084fc :
+      effectId === 'venom' ? 0x4ade80 :
+      0xffffff;
+
+    const burst = this._killBursts[this._killBurstCursor];
+    this._killBurstCursor = (this._killBurstCursor + 1) % MYTHIC_BURST_POOL;
+
+    const groundY = this._getGroundY(pos.x, pos.z);
+    burst.active = true;
+    burst.age = 0;
+    burst.duration = 0.74;
+    burst.group.position.set(pos.x, groundY, pos.z);
+    burst.group.visible = true;
+
+    burst.ringMat.color.setHex(primaryHex);
+    burst.ringMat.opacity = 0.95;
+    burst.ring.scale.setScalar(0.35);
+
+    burst.pillarMat.color.setHex(primaryHex);
+    burst.pillarMat.opacity = 0.72;
+    burst.pillar.scale.set(0.65, 0.5, 0.65);
+
+    burst.coreMat.color.setHex(secondaryHex);
+    burst.coreMat.opacity = 0.95;
+    burst.core.position.y = Math.max(0.55, pos.y - groundY);
+    burst.core.scale.setScalar(0.5);
+
+    // Emit 14 rising glowing energy shards into the shared InstancedMesh spark pool
+    for (let k = 0; k < 14; k++) {
+      const idx = this._sparkCursor;
+      this._sparkCursor = (this._sparkCursor + 1) % SPARK_POOL_SIZE;
+      const s = this._sparks[idx];
+
+      s.active = true;
+      s.pos.set(
+        pos.x + (Math.random() - 0.5) * 0.45,
+        Math.max(groundY + 0.25, pos.y + (Math.random() - 0.5) * 0.5),
+        pos.z + (Math.random() - 0.5) * 0.45
+      );
+      s.age = 0;
+      s.life = 0.48 + Math.random() * 0.28;
+      s.gravity = 2.6; // Buoyant upward energy rise
+      s.size = 0.11 + Math.random() * 0.12;
+
+      const ang = (k / 14) * Math.PI * 2 + Math.random() * 0.35;
+      const horizSpd = 2.2 + Math.random() * 4.4;
+      s.vel.set(
+        Math.cos(ang) * horizSpd,
+        2.8 + Math.random() * 4.6,
+        Math.sin(ang) * horizSpd
+      );
+      s.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+
+      this._color.setHex(k % 3 === 0 ? secondaryHex : primaryHex);
+      this._sparkMesh.setColorAt(idx, this._color);
+    }
+
+    this._sparkColorDirty = true;
+    this._sparkDirty = true;
+    this.flashMuzzleLight(pos, primaryHex, 4.6, 0.22);
+  }
+
+  /**
+   * Ejects a glowing pooled voxel energy-cell shard with trailing mini-sparks on Mythic/Legendary reload.
+   */
+  spawnReloadEnergyCell(pos, rightDir, colorHex = 0x38f2ff) {
+    if (!pos) return;
+
+    let hex = 0x38f2ff;
+    if (typeof colorHex === 'number') {
+      hex = colorHex;
+    } else if (typeof colorHex === 'string' && colorHex) {
+      hex = this._color.set(colorHex).getHex();
+    }
+    const cell = this._energyCells[this._energyCellCursor];
+    this._energyCellCursor = (this._energyCellCursor + 1) % RELOAD_CELL_POOL;
+
+    const rx = rightDir ? rightDir.x : 1;
+    const ry = rightDir ? rightDir.y : 0;
+    const rz = rightDir ? rightDir.z : 0;
+
+    cell.active = true;
+    cell.age = 0;
+    cell.life = 0.85;
+    cell.bounced = false;
+    cell.trailTimer = 0;
+    cell.colorHex = hex;
+
+    cell.pos.set(pos.x, pos.y, pos.z);
+    cell.vel.set(
+      rx * (2.4 + Math.random() * 1.1) + (Math.random() - 0.5) * 0.6,
+      ry * 2.4 + 2.3 + Math.random() * 0.9,
+      rz * (2.4 + Math.random() * 1.1) + (Math.random() - 0.5) * 0.6
+    );
+    cell.rotVel.set(
+      (Math.random() - 0.5) * 20,
+      (Math.random() - 0.5) * 20,
+      (Math.random() - 0.5) * 20
+    );
+
+    cell.mat.color.setHex(hex);
+    cell.mat.opacity = 0.95;
+    cell.mesh.position.copy(cell.pos);
+    cell.mesh.scale.setScalar(1.0);
+    cell.mesh.visible = true;
+  }
+
+  /**
    * Immediately hides and resets all active VFX pools, smoke clouds, skill auras, pulses, and tether lines.
    */
   clearAll() {
@@ -948,6 +1173,15 @@ export class VFXSystem {
     this._grappleTimer = 0;
     this._grappleBeam.visible = false;
     this._grappleAnchor.visible = false;
+
+    for (let i = 0; i < this._killBursts.length; i++) {
+      this._killBursts[i].active = false;
+      this._killBursts[i].group.visible = false;
+    }
+    for (let i = 0; i < this._energyCells.length; i++) {
+      this._energyCells[i].active = false;
+      this._energyCells[i].mesh.visible = false;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1239,6 +1473,89 @@ export class VFXSystem {
         this._grappleMat.opacity = Math.min(0.95, t * 2.5);
         this._grappleAnchor.rotation.y += dt * 10;
       }
+    }
+
+    // 11. Mythic Target Elimination Bursts
+    for (let i = 0; i < this._killBursts.length; i++) {
+      const b = this._killBursts[i];
+      if (!b.active) continue;
+      b.age += dt;
+      const t = b.age / b.duration;
+      if (t >= 1) {
+        b.active = false;
+        b.group.visible = false;
+        continue;
+      }
+      const easeOut = 1 - (1 - t) * (1 - t);
+      b.ring.scale.setScalar(0.35 + easeOut * 3.4);
+      b.ringMat.opacity = (1 - t) * 0.92;
+
+      b.pillar.scale.set(0.65 + easeOut * 1.1, 0.5 + easeOut * 1.15, 0.65 + easeOut * 1.1);
+      b.pillarMat.opacity = (1 - t) * 0.68;
+
+      const coreT = Math.min(1, t * 2.4);
+      b.core.scale.setScalar(0.5 + coreT * 1.35);
+      b.core.rotation.y += dt * 11;
+      b.core.rotation.x += dt * 7;
+      b.coreMat.opacity = Math.max(0, 1 - coreT) * 0.95;
+    }
+
+    // 12. Mythic Reload Energy Cells + Trailing Mini-Sparks
+    for (let i = 0; i < this._energyCells.length; i++) {
+      const c = this._energyCells[i];
+      if (!c.active) continue;
+      c.age += dt;
+      if (c.age >= c.life) {
+        c.active = false;
+        c.mesh.visible = false;
+        continue;
+      }
+      c.vel.y -= 14.0 * dt;
+      c.pos.addScaledVector(c.vel, dt);
+
+      const floorY = this._getGroundY(c.pos.x, c.pos.z) + 0.05;
+      if (c.pos.y <= floorY) {
+        c.pos.y = floorY;
+        if (!c.bounced && c.vel.y < -0.5) {
+          c.vel.y = Math.abs(c.vel.y) * 0.42;
+          c.vel.x *= 0.55;
+          c.vel.z *= 0.55;
+          c.bounced = true;
+        } else {
+          c.vel.set(0, 0, 0);
+          c.rotVel.multiplyScalar(0.2);
+        }
+      }
+
+      c.mesh.position.copy(c.pos);
+      c.mesh.rotation.x += c.rotVel.x * dt;
+      c.mesh.rotation.y += c.rotVel.y * dt;
+      c.mesh.rotation.z += c.rotVel.z * dt;
+
+      // Emit tiny trailing spark cubes while flying
+      c.trailTimer -= dt;
+      if (!c.bounced && c.trailTimer <= 0) {
+        c.trailTimer = 0.045;
+        const idx = this._sparkCursor;
+        this._sparkCursor = (this._sparkCursor + 1) % SPARK_POOL_SIZE;
+        const s = this._sparks[idx];
+        s.active = true;
+        s.pos.copy(c.pos);
+        s.vel.set((Math.random() - 0.5) * 0.9, 0.5 + Math.random() * 0.7, (Math.random() - 0.5) * 0.9);
+        s.rot.set(0, 0, 0);
+        s.gravity = 0.5;
+        s.size = 0.065;
+        s.age = 0;
+        s.life = 0.22;
+        this._color.setHex(c.colorHex);
+        this._sparkMesh.setColorAt(idx, this._color);
+        this._sparkColorDirty = true;
+        this._sparkDirty = true;
+      }
+
+      const t = c.age / c.life;
+      c.mat.opacity = t > 0.65 ? Math.max(0, (1 - t) / 0.35) * 0.95 : 0.95;
+      c.mesh.scale.setScalar(Math.max(0.05, 1 - t * 0.35));
     }
   }
 }

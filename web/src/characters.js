@@ -166,7 +166,11 @@ export class CharacterRig {
     this._wasDead = false;
     this._currentWeaponId = 'ar';
     this._currentCamoId = 'default';
+    this._currentReactiveStage = 0;
     this._weaponVisualGroup = null;
+    this._weaponEnergyCores = [];
+    this._weaponReactiveMats = [];
+    this._weaponCamoTex = null;
 
     // Build articulated voxel rig first (always available & provides fallback)
     this.voxelBodyGroup = new THREE.Group();
@@ -522,22 +526,34 @@ export class CharacterRig {
   }
 
   /**
-   * Builds/swaps a compact third-person 3D voxel weapon inside weaponMount and applies camo tinting.
+   * Builds/swaps a compact third-person 3D voxel weapon inside weaponMount and applies
+   * procedural camo textures, metallic/emissive glow, and Mythic reactive kill-stage scaling.
    */
-  setWeaponVisual(weaponId = 'ar', camoId = 'default') {
+  setWeaponVisual(weaponId = 'ar', camoId = 'default', reactiveStage = 0) {
     this._currentWeaponId = weaponId;
     this._currentCamoId = camoId;
+    this._currentReactiveStage = Math.max(0, Math.min(3, Math.floor(Number(reactiveStage) || 0)));
+    this._weaponEnergyCores = [];
+    this._weaponReactiveMats = [];
+    this._weaponCamoTex = null;
 
-    // Dispose old weapon visual meshes cleanly
+    // Dispose old weapon visual meshes & materials cleanly (preserves shared camo textures)
     if (this._weaponVisualGroup) {
+      const disposedGeos = new Set();
+      const disposedMats = new Set();
       this._weaponVisualGroup.traverse((obj) => {
         if (obj.isMesh) {
-          if (obj.geometry) obj.geometry.dispose();
+          if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+            disposedGeos.add(obj.geometry);
+            obj.geometry.dispose();
+          }
           if (obj.material) {
-            if (Array.isArray(obj.material)) {
-              obj.material.forEach((m) => m.dispose());
-            } else {
-              obj.material.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (let i = 0; i < mats.length; i++) {
+              if (mats[i] && !disposedMats.has(mats[i])) {
+                disposedMats.add(mats[i]);
+                mats[i].dispose();
+              }
             }
           }
         }
@@ -549,26 +565,38 @@ export class CharacterRig {
     const camo = WEAPON_CAMOS.find((c) => c.id === camoId) || WEAPON_CAMOS[0];
     const hasCamo = camo.id !== 'default' && camo.primary != null;
     const camoTex = hasCamo ? getWeaponCamoTexture(camo) : null;
+    const isReactive = camo.rarity === 'mythic' || camo.rarity === 'legendary';
+    const stage = isReactive ? this._currentReactiveStage : 0;
+    const stageBoost = isReactive ? stage * 0.16 : 0;
+    this._weaponCamoTex = camoTex;
 
     const makeWepMat = (defaultHex, camoSlot = null, emissiveBoost = 0.04) => {
       let col = defaultHex;
       let boost = emissiveBoost;
       let tex = null;
+      let trackReactive = false;
       if (hasCamo && camoSlot === 'primary') {
         col = camoTex ? 0xffffff : camo.primary;
         tex = camoTex;
-        boost = camo.rarity === 'mythic' ? 0.18 : 0.1;
+        boost = (camo.rarity === 'mythic' ? 0.22 : (camo.rarity === 'legendary' ? 0.16 : 0.10)) + stageBoost;
+        trackReactive = isReactive;
       } else if (hasCamo && camoSlot === 'accent' && camo.accent != null) {
         col = camo.accent;
-        boost = camo.rarity === 'mythic' ? 0.34 : 0.22;
+        boost = (camo.rarity === 'mythic' ? 0.40 : (camo.rarity === 'legendary' ? 0.30 : 0.22)) + stageBoost;
+        trackReactive = isReactive;
       }
-      return new THREE.MeshLambertMaterial({
+      const mat = new THREE.MeshLambertMaterial({
         color: col,
         map: tex,
         emissive: hasCamo && camoSlot === 'primary' ? camo.primary : col,
         emissiveIntensity: boost,
         flatShading: true,
       });
+      if (trackReactive) {
+        mat.userData._baseEmissiveIntensity = boost;
+        this._weaponReactiveMats.push(mat);
+      }
+      return mat;
     };
 
     const g = new THREE.Group();
@@ -681,12 +709,42 @@ export class CharacterRig {
       muzzleZ = -0.62;
     }
 
-    // Add glowing 3D Mythic/Legendary wing fins & floating core in Third-Person & Lobby View!
-    if (camo && camo.blueprint3D && weaponId !== 'knife') {
-      const mythGlow = new THREE.MeshBasicMaterial({ color: camo.accent || 0xfde047 });
-      addBox(g, 0.016, 0.05, 0.24, -0.058, 0.085, -0.16, mythGlow, 0.1, -0.15, 0.45);
-      addBox(g, 0.016, 0.05, 0.24, 0.058, 0.085, -0.16, mythGlow, 0.1, 0.15, -0.45);
-      addBox(g, 0.032, 0.032, 0.032, 0, 0.175, -0.18, mythGlow, 0.7, 0.7, 0);
+    // Add glowing 3D Mythic/Legendary wing fins & animated orbiting EnergyCore shards in TPP & Lobby View!
+    if (camo && isReactive && weaponId !== 'knife') {
+      const coreHex = camo.tracerColor || camo.accent || 0xfde047;
+      if (camo.blueprint3D) {
+        const mythGlow = new THREE.MeshBasicMaterial({ color: coreHex });
+        addBox(g, 0.016, 0.05, 0.24, -0.058, 0.085, -0.16, mythGlow, 0.1, -0.15, 0.45);
+        addBox(g, 0.016, 0.05, 0.24, 0.058, 0.085, -0.16, mythGlow, 0.1, 0.15, -0.45);
+      }
+
+      const shardGeo = new THREE.OctahedronGeometry(0.018, 0);
+      const shardCount = 3;
+      for (let i = 0; i < shardCount; i++) {
+        const shardMat = new THREE.MeshBasicMaterial({
+          color: coreHex,
+          transparent: true,
+          opacity: Math.min(1.0, 0.72 + stage * 0.09),
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const shard = new THREE.Mesh(shardGeo, shardMat);
+        const angle = (i / shardCount) * Math.PI * 2;
+        const rad = 0.068 + stage * 0.008;
+        shard.position.set(Math.cos(angle) * rad, 0.145, -0.18 + Math.sin(angle) * (rad * 0.7));
+        shard.scale.setScalar(0.85 + stage * 0.16);
+        g.add(shard);
+        this._weaponEnergyCores.push({ mesh: shard, mat: shardMat, baseAngle: angle });
+      }
+    }
+
+    // Tint TPP muzzle flash to match skin tracer energy
+    if (this.muzzleFlash && this.muzzleFlash.children && this.muzzleFlash.children.length >= 2) {
+      const flashHex = (camo && camo.tracerColor != null) ? camo.tracerColor : 0xffe066;
+      const barMat = this.muzzleFlash.children[0].material;
+      if (barMat && barMat.color) {
+        barMat.color.setHex(flashHex);
+      }
     }
 
     this._weaponVisualGroup = g;
@@ -849,6 +907,36 @@ export class CharacterRig {
       if (this._muzzleFlashTimer <= 0) {
         this._muzzleFlashTimer = 0;
         this.muzzleFlash.visible = false;
+      }
+    }
+
+    // Animate Mythic/Legendary reactive TPP/Lobby weapon cores & emissive pulse
+    if (this._weaponVisualGroup && this._weaponVisualGroup.visible) {
+      const stage = this._currentReactiveStage || 0;
+      if (this._weaponEnergyCores && this._weaponEnergyCores.length > 0) {
+        const orbitSpeed = 1.6 + stage * 0.9;
+        const rad = 0.068 + stage * 0.008;
+        const baseScale = 0.85 + stage * 0.16;
+        const tCore = this._animTime * orbitSpeed;
+        for (let i = 0; i < this._weaponEnergyCores.length; i++) {
+          const entry = this._weaponEnergyCores[i];
+          const a = entry.baseAngle + tCore;
+          entry.mesh.position.set(
+            Math.cos(a) * rad,
+            0.145 + Math.sin(a * 1.5 + i) * (0.018 + stage * 0.004),
+            -0.18 + Math.sin(a) * (rad * 0.72)
+          );
+          entry.mesh.rotation.set(tCore * 1.1 + i, tCore * 1.6, a * 0.5);
+          const pulse = 1 + Math.sin(this._animTime * (3.6 + stage * 1.2) + i * 1.7) * 0.14;
+          entry.mesh.scale.setScalar(baseScale * pulse);
+        }
+      }
+      if (this._weaponReactiveMats && this._weaponReactiveMats.length > 0) {
+        const glowWave = Math.sin(this._animTime * (3.2 + stage * 1.1)) * (0.05 + stage * 0.03);
+        for (let i = 0; i < this._weaponReactiveMats.length; i++) {
+          const m = this._weaponReactiveMats[i];
+          m.emissiveIntensity = Math.max(0.05, (m.userData._baseEmissiveIntensity || 0.2) + glowWave);
+        }
       }
     }
 
@@ -1335,5 +1423,8 @@ export class CharacterRig {
     this._glbMats = [];
     this._glbActions = {};
     this._weaponVisualGroup = null;
+    this._weaponEnergyCores = [];
+    this._weaponReactiveMats = [];
+    this._weaponCamoTex = null;
   }
 }

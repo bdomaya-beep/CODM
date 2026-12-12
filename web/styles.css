@@ -375,6 +375,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  --scope-sway-x: 0px;
+  --scope-sway-y: 0px;
 }
 
 .scope-mask {
@@ -397,6 +399,8 @@ body {
   box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.85), inset 0 0 22px rgba(0, 0, 0, 0.45);
   border-radius: 50%;
   overflow: hidden;
+  transform: translate(var(--scope-sway-x, 0px), var(--scope-sway-y, 0px));
+  will-change: transform;
 }
 
 .scope-line {
@@ -489,7 +493,7 @@ body {
 
 /* ==========================================================================
    CODM Precision Crosshair Scopes (Red Dot, Holo, 2X, 4X ACOG)
-   Clean, ultra-thin 1px crosshairs & wide clear glass for effortless aiming!
+   Exact viewport (50vw, 50vh) reticle alignment across all optics.
    ========================================================================== */
 .optic-overlay {
   position: fixed;
@@ -499,6 +503,10 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  margin: 0;
+  padding: 0;
+  --scope-sway-x: 0px;
+  --scope-sway-y: 0px;
 }
 
 .optic-vignette {
@@ -508,10 +516,12 @@ body {
 }
 
 .optic-frame {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(calc(-50% + var(--scope-sway-x, 0px)), calc(-50% + var(--scope-sway-y, 0px)));
+  box-sizing: border-box;
+  will-change: transform;
 }
 
 .optic-line,
@@ -532,19 +542,22 @@ body {
   border-radius: 50%;
   transform: translate(-50%, -50%);
   background: #ff384b;
-  box-shadow: 0 0 3px rgba(255, 56, 75, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 0 4px rgba(255, 56, 75, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.88);
 }
 
 .optic-tag {
   position: absolute;
+  left: 50%;
   bottom: 10px;
+  transform: translateX(-50%);
   font-size: 8.5px;
   color: rgba(186, 230, 253, 0.72);
   text-shadow: 1px 1px 0 #000000;
   letter-spacing: 0.1em;
+  white-space: nowrap;
 }
 
-/* 1. Red Dot -> Precision Reflex Crosshair (wide clear open glass + crisp 1px crosshair) */
+/* 1. Red Dot -> Precision Reflex Crosshair (wide clear open glass + centered glowing dot) */
 .optic-overlay.optic-reddot .optic-frame {
   width: 224px;
   height: 174px;
@@ -556,6 +569,9 @@ body {
 
 .optic-overlay.optic-reddot .optic-line {
   display: block;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
   background: rgba(255, 72, 88, 0.82);
   box-shadow: 0 0 1px rgba(0, 0, 0, 0.9);
 }
@@ -595,26 +611,33 @@ body {
   color: rgba(255, 130, 140, 0.82);
 }
 
-/* 2. Holographic -> Crisp Tactical Crosshair + Subtle Outer Ring */
+/* 2. Holographic -> Crisp Tactical Ring + Exact Center Dot */
 .optic-overlay.optic-holo .optic-frame {
   width: 240px;
   height: 184px;
   border-radius: 10px;
-  border: 2.5px solid rgba(30, 44, 58, 0.82);
+  border: 2px solid rgba(30, 44, 58, 0.82);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.72);
   background: transparent;
 }
 
 .optic-overlay.optic-holo .optic-ring {
   display: block;
+  left: 50%;
+  top: 50%;
   width: 52px;
   height: 52px;
+  transform: translate(-50%, -50%);
   border-radius: 50%;
-  border: 1px solid rgba(56, 224, 255, 0.55);
+  border: 1.5px solid rgba(56, 224, 255, 0.68);
+  box-shadow: 0 0 4px rgba(56, 224, 255, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.65);
 }
 
 .optic-overlay.optic-holo .optic-line {
   display: block;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
 }
 
 .optic-overlay.optic-holo .optic-line-h {
@@ -647,7 +670,7 @@ body {
 
 .optic-overlay.optic-holo .optic-dot {
   background: #38e0ff;
-  box-shadow: 0 0 3px rgba(56, 224, 255, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 0 4px rgba(56, 224, 255, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.88);
 }
 
 .optic-overlay.optic-holo .optic-tag {
@@ -655,7 +678,7 @@ body {
   color: rgba(125, 211, 252, 0.85);
 }
 
-/* 3. 2X Tactical Scope -> Wide Clear Circular Lens + Fine 1px Precision Crosshair */
+/* 3. 2X Tactical Scope -> Wide Clear Circular Lens + Fine 1px Crosshair Intersecting at Exact 50%, 50% */
 .optic-overlay.optic-x2 .optic-vignette {
   opacity: 1;
   background: radial-gradient(
@@ -678,27 +701,34 @@ body {
 
 .optic-overlay.optic-x2 .optic-line {
   display: block;
-  background: rgba(236, 248, 255, 0.78);
-  box-shadow: 0 0 1px rgba(0, 0, 0, 0.9);
+  background: rgba(236, 248, 255, 0.8);
+  box-shadow: 0 0 1px rgba(0, 0, 0, 0.92);
 }
 
 .optic-overlay.optic-x2 .optic-line-h {
   left: 0;
   right: 0;
+  top: 50%;
   height: 1px;
+  transform: translateY(-50%);
 }
 
 .optic-overlay.optic-x2 .optic-line-v {
   top: 0;
   bottom: 0;
+  left: 50%;
   width: 1px;
+  transform: translateX(-50%);
 }
 
 .optic-overlay.optic-x2 .optic-ticks-h {
   display: flex;
   justify-content: space-between;
+  left: 50%;
+  top: 50%;
   width: 56%;
   height: 7px;
+  transform: translate(-50%, -50%);
 }
 
 .optic-overlay.optic-x2 .optic-ticks-h span {
@@ -713,7 +743,111 @@ body {
   font-size: 9.5px;
 }
 
-/* 4. 4X ACOG Scope -> Wide Clear Lens + Full Crisp Illuminated Crosshair (no bulky chevron!) */
+/* 3.5. 3X Pixel Mil-Dot Scope -> Crisp Native-Res Mil-Dot Crosshair + Illuminated Pip */
+.optic-overlay.optic-x3 .optic-vignette,
+.optic-overlay[data-optic="x3"] .optic-vignette {
+  opacity: 1;
+  background: radial-gradient(
+    circle at center,
+    transparent 0%,
+    transparent 31vmin,
+    rgba(3, 7, 12, 0.8) 31.6vmin,
+    rgba(2, 4, 8, 0.93) 100%
+  );
+}
+
+.optic-overlay.optic-x3 .optic-frame,
+.optic-overlay[data-optic="x3"] .optic-frame {
+  width: 63vmin;
+  height: 63vmin;
+  border-radius: 50%;
+  border: 3px solid #1b3042;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.85), inset 0 0 20px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+}
+
+.optic-overlay.optic-x3 .optic-line,
+.optic-overlay[data-optic="x3"] .optic-line {
+  display: block;
+  background: rgba(226, 246, 255, 0.85);
+  box-shadow: 0 0 1px rgba(0, 0, 0, 0.95);
+}
+
+.optic-overlay.optic-x3 .optic-line-h,
+.optic-overlay[data-optic="x3"] .optic-line-h {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.optic-overlay.optic-x3 .optic-line-v,
+.optic-overlay[data-optic="x3"] .optic-line-v {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.optic-overlay.optic-x3 .optic-dot,
+.optic-overlay[data-optic="x3"] .optic-dot {
+  display: block;
+  width: 3px;
+  height: 3px;
+  background: #38f2ff;
+  box-shadow: 0 0 4px rgba(56, 242, 255, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.9);
+}
+
+.optic-overlay.optic-x3 .optic-ticks-h,
+.optic-overlay[data-optic="x3"] .optic-ticks-h {
+  display: flex;
+  justify-content: space-between;
+  left: 50%;
+  top: 50%;
+  width: 62%;
+  height: 8px;
+  transform: translate(-50%, -50%);
+}
+
+.optic-overlay.optic-x3 .optic-ticks-h span,
+.optic-overlay[data-optic="x3"] .optic-ticks-h span {
+  width: 1px;
+  height: 8px;
+  background: rgba(56, 242, 255, 0.92);
+  box-shadow: 0 0 1px #000000;
+}
+
+.optic-overlay.optic-x3 .optic-ticks-v,
+.optic-overlay[data-optic="x3"] .optic-ticks-v {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  left: 50%;
+  top: 50%;
+  height: 62%;
+  width: 8px;
+  transform: translate(-50%, -50%);
+  align-items: center;
+}
+
+.optic-overlay.optic-x3 .optic-ticks-v span,
+.optic-overlay[data-optic="x3"] .optic-ticks-v span {
+  width: 8px;
+  height: 1px;
+  background: rgba(56, 242, 255, 0.92);
+  box-shadow: 0 0 1px #000000;
+}
+
+.optic-overlay.optic-x3 .optic-tag,
+.optic-overlay[data-optic="x3"] .optic-tag {
+  bottom: 12%;
+  font-size: 9.5px;
+  color: rgba(125, 249, 255, 0.88);
+}
+
+/* 4. 4X ACOG Scope -> Illuminated Chevron Reticle with Apex Tip at Exact (50%, 50%) */
 .optic-overlay.optic-x4 .optic-vignette {
   opacity: 1;
   background: radial-gradient(
@@ -736,41 +870,63 @@ body {
 
 .optic-overlay.optic-x4 .optic-line {
   display: block;
-  background: rgba(230, 255, 240, 0.82);
+  background: rgba(230, 255, 240, 0.78);
   box-shadow: 0 0 1px rgba(0, 0, 0, 0.95);
 }
 
 .optic-overlay.optic-x4 .optic-line-h {
   left: 0;
   right: 0;
+  top: 50%;
   height: 1px;
+  transform: translateY(-50%);
+  background: linear-gradient(
+    90deg,
+    rgba(230, 255, 240, 0.82) 0%,
+    rgba(230, 255, 240, 0.82) 44%,
+    transparent 44%,
+    transparent 56%,
+    rgba(230, 255, 240, 0.82) 56%,
+    rgba(230, 255, 240, 0.82) 100%
+  );
+  box-shadow: none;
 }
 
 .optic-overlay.optic-x4 .optic-line-v {
-  top: 0;
+  top: calc(50% + 9px);
   bottom: 0;
+  left: 50%;
   width: 1px;
+  transform: translateX(-50%);
 }
 
 .optic-overlay.optic-x4 .optic-dot {
-  display: block;
-  width: 3px;
-  height: 3px;
-  background: #42f58d;
-  box-shadow: 0 0 4px #42f58d, 0 0 0 1px rgba(0, 0, 0, 0.9);
+  display: none;
 }
 
+/* Apex corner (0, 0) anchored at exact (50%, 50%); rotated 45deg around (0,0) forms symmetric ^ chevron */
 .optic-overlay.optic-x4 .optic-chevron {
-  display: none;
+  display: block;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-top: 2px solid #42f58d;
+  border-left: 2px solid #42f58d;
+  transform-origin: 0 0;
+  transform: rotate(45deg);
+  filter: drop-shadow(0 0 3px rgba(66, 245, 141, 0.95)) drop-shadow(0 0 1px #000000);
 }
 
 .optic-overlay.optic-x4 .optic-ticks-v {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  top: 55%;
-  height: 28%;
+  left: 50%;
+  top: calc(50% + 16px);
+  height: 26%;
   width: 14px;
+  transform: translateX(-50%);
   align-items: center;
 }
 
@@ -1433,6 +1589,7 @@ body {
 
 /* ==========================================================================
    Center Crosshair, Hitmarker, Loot Prompt & Respawn Banner
+   Anchored mathematically to exact viewport center (50vw, 50vh).
    ========================================================================== */
 .crosshair {
   position: fixed;
@@ -1440,6 +1597,9 @@ body {
   top: 50%;
   width: 0;
   height: 0;
+  margin: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
   z-index: 15;
   pointer-events: none;
   --ch-gap: 10px;
@@ -1449,77 +1609,143 @@ body {
   background: #9ef6ff;
 }
 
+.crosshair.aiming .ch-dot {
+  background: #9ef6ff;
+}
+
+.crosshair.aiming .ch-ring {
+  border-color: rgba(158, 246, 255, 0.94);
+}
+
 .ch-tick {
   position: absolute;
   background: #ffffff;
-  box-shadow: 0 0 0 1px #000000;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.88), 0 0 3px rgba(0, 0, 0, 0.55);
 }
 
 .ch-top {
   width: 2px;
-  height: 8px;
-  left: -1px;
+  height: 9px;
+  left: 0;
   bottom: var(--ch-gap);
+  transform: translateX(-50%);
 }
 
 .ch-bottom {
   width: 2px;
-  height: 8px;
-  left: -1px;
+  height: 9px;
+  left: 0;
   top: var(--ch-gap);
+  transform: translateX(-50%);
 }
 
 .ch-left {
   height: 2px;
-  width: 8px;
-  top: -1px;
+  width: 9px;
+  top: 0;
   right: var(--ch-gap);
+  transform: translateY(-50%);
 }
 
 .ch-right {
   height: 2px;
-  width: 8px;
-  top: -1px;
+  width: 9px;
+  top: 0;
   left: var(--ch-gap);
+  transform: translateY(-50%);
+}
+
+.ch-ring {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--ch-gap) * 2.2);
+  height: calc(var(--ch-gap) * 2.2);
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.88), inset 0 0 0 1px rgba(0, 0, 0, 0.82);
+  transform: translate(-50%, -50%);
 }
 
 .ch-dot {
   position: absolute;
   width: 2px;
   height: 2px;
-  left: -1px;
-  top: -1px;
-  background: rgba(255, 255, 255, 0.85);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.85);
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9), 0 0 3px rgba(0, 0, 0, 0.65);
 }
 
-/* CODM X Hitmarker */
+/* Weapon-Specific Crosshair Reticle Modes */
+.crosshair.crosshair-shotgun .ch-tick {
+  display: none;
+}
+
+.crosshair.crosshair-shotgun .ch-ring {
+  display: block;
+}
+
+.crosshair.crosshair-shotgun .ch-dot {
+  width: 3px;
+  height: 3px;
+}
+
+.crosshair.crosshair-melee .ch-tick,
+.crosshair.crosshair-melee .ch-ring {
+  display: none;
+}
+
+.crosshair.crosshair-melee .ch-dot {
+  width: 4px;
+  height: 4px;
+  background: #ffffff;
+}
+
+.crosshair.crosshair-sniper .ch-top,
+.crosshair.crosshair-sniper .ch-bottom {
+  height: 11px;
+}
+
+.crosshair.crosshair-sniper .ch-left,
+.crosshair.crosshair-sniper .ch-right {
+  width: 11px;
+}
+
+/* CODM X Hitmarker (Mathematically Centered Around 50vw, 50vh) */
 .hitmarker {
   position: fixed;
   left: 50%;
   top: 50%;
   width: 0;
   height: 0;
+  margin: 0;
+  padding: 0;
   z-index: 16;
   pointer-events: none;
   opacity: 0;
-  transform: scale(1.25);
+  transform: translate(-50%, -50%) scale(1.25);
   transition: opacity 0.12s linear, transform 0.08s ease-out;
 }
 
 .hitmarker.active {
   opacity: 1;
-  transform: scale(1);
+  transform: translate(-50%, -50%) scale(1);
   transition: opacity 0.02s linear, transform 0.05s ease-out;
 }
 
 .hm-tick {
   position: absolute;
+  left: 0;
+  top: 0;
   width: 11px;
   height: 3px;
   background: #ffffff;
   border: 1px solid #000000;
-  transform-origin: center;
+  transform-origin: center center;
 }
 
 .hitmarker.armor .hm-tick {
@@ -1543,27 +1769,19 @@ body {
 }
 
 .hm-tl {
-  left: -13px;
-  top: -9px;
-  transform: rotate(45deg);
+  transform: translate(-50%, -50%) rotate(45deg) translateX(-10px);
 }
 
 .hm-tr {
-  left: 2px;
-  top: -9px;
-  transform: rotate(-45deg);
+  transform: translate(-50%, -50%) rotate(-45deg) translateX(10px);
 }
 
 .hm-bl {
-  left: -13px;
-  top: 6px;
-  transform: rotate(-45deg);
+  transform: translate(-50%, -50%) rotate(-45deg) translateX(-10px);
 }
 
 .hm-br {
-  left: 2px;
-  top: 6px;
-  transform: rotate(45deg);
+  transform: translate(-50%, -50%) rotate(45deg) translateX(10px);
 }
 
 .hitmarker-badge {
@@ -3065,6 +3283,14 @@ body {
   border-color: var(--codm-gold);
   color: var(--codm-gold);
   box-shadow: 0 0 12px rgba(245, 197, 24, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.18);
+}
+
+.touch-btn-inspect {
+  width: 44px;
+  height: 44px;
+  border-color: rgba(250, 204, 21, 0.72);
+  color: #fef08a;
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.24), inset 0 1px 1px rgba(255, 255, 255, 0.16);
 }
 
 .touch-btn-board {
@@ -4751,10 +4977,10 @@ body {
 .loadout-drawer {
   position: fixed;
   left: 50%;
-  bottom: 16px;
+  bottom: 14px;
   transform: translateX(-50%);
-  width: min(780px, 96vw);
-  max-height: 82vh;
+  width: min(860px, 96vw);
+  max-height: 86vh;
   overflow-y: auto;
   z-index: 48;
   background: rgba(11, 18, 26, 0.97);
@@ -4762,6 +4988,268 @@ body {
   box-shadow: 0 0 24px rgba(0, 0, 0, 0.8), 6px 6px 0 #000000;
   padding: 14px 16px;
   pointer-events: auto;
+}
+
+/* CODM Loadout Studio Top Row: 360° Interactive Turntable + 5 Animated Stat Bars */
+.loadout-studio-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(220px, 1fr);
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.loadout-turntable-wrap {
+  position: relative;
+  min-height: 214px;
+  background: radial-gradient(ellipse at 50% 58%, rgba(28, 52, 76, 0.72) 0%, rgba(10, 16, 26, 0.96) 72%);
+  border: 2px solid #2b455d;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.65), var(--shadow-hard);
+  overflow: hidden;
+}
+
+.loadout-turntable-canvas {
+  display: block;
+  width: 100%;
+  height: 214px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.loadout-turntable-canvas:active {
+  cursor: grabbing;
+}
+
+.turntable-info-overlay {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  pointer-events: none;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.studio-weapon-name {
+  font-size: 14px;
+  color: #ffffff;
+  text-shadow: 2px 2px 0 #000000;
+  letter-spacing: 0.08em;
+}
+
+.studio-skin-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-skin-name {
+  font-size: 10px;
+  color: var(--codm-gold);
+  text-shadow: 1px 1px 0 #000000;
+}
+
+.studio-rarity-badge {
+  font-size: 8px;
+  padding: 2px 5px;
+  border: 1px solid #64748b;
+  background: rgba(8, 12, 20, 0.86);
+  color: #cbd5e1;
+  letter-spacing: 0.08em;
+}
+
+.studio-rarity-badge.rarity-rare { border-color: #38bdf8; color: #7dd3fc; }
+.studio-rarity-badge.rarity-epic { border-color: #c084fc; color: #e9d5ff; }
+.studio-rarity-badge.rarity-legendary { border-color: #f5c518; color: #fde047; }
+.studio-rarity-badge.rarity-mythic { border-color: #ff3b5c; color: #fda4af; box-shadow: 0 0 8px rgba(255, 59, 92, 0.45); }
+
+.turntable-drag-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-size: 8px;
+  color: rgba(148, 163, 184, 0.72);
+  border: 1px dashed rgba(148, 163, 184, 0.32);
+  padding: 2px 5px;
+  pointer-events: none;
+}
+
+.turntable-actions {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 6px;
+}
+
+.turntable-act-btn {
+  padding: 4px 8px;
+  font-size: 9px;
+  background: rgba(14, 24, 36, 0.9);
+  border-color: var(--team-a);
+  color: var(--team-a);
+}
+
+.turntable-act-btn:hover {
+  background: rgba(24, 52, 74, 0.95);
+  color: #ffffff;
+}
+
+.turntable-act-btn.tier {
+  border-color: var(--codm-gold);
+  color: var(--codm-gold);
+}
+
+.loadout-stats-panel {
+  background: rgba(12, 20, 30, 0.92);
+  border: 2px solid #24394d;
+  box-shadow: var(--shadow-hard);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+}
+
+.studio-stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.studio-stat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.studio-stat-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 9px;
+}
+
+.studio-stat-label {
+  color: var(--text-dim);
+  letter-spacing: 0.08em;
+}
+
+.studio-stat-val {
+  color: #ffffff;
+  font-size: 10px;
+  text-shadow: 1px 1px 0 #000000;
+}
+
+.studio-stat-track {
+  width: 100%;
+  height: 7px;
+  background: #070d14;
+  border: 1px solid #000000;
+  overflow: hidden;
+}
+
+.studio-stat-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #29b6ff, #38f2ff 65%, #f5c518 100%);
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 5 Selectable CODM Loadout Preset Slots */
+.loadout-presets-bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #223547;
+}
+
+.loadout-preset-card {
+  pointer-events: auto;
+  font-family: var(--font-pixel);
+  font-weight: 700;
+  text-transform: uppercase;
+  background: #0e1824;
+  border: 2px solid #2a4054;
+  box-shadow: var(--shadow-hard);
+  color: var(--text-main);
+  padding: 5px 6px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transition: border-color 0.1s ease-out, background-color 0.1s ease-out, transform 0.08s ease-out;
+}
+
+.loadout-preset-card:hover {
+  border-color: var(--border-bright);
+  background: #152536;
+}
+
+.loadout-preset-card.selected {
+  border-color: var(--codm-gold);
+  background: linear-gradient(180deg, rgba(58, 44, 10, 0.9), rgba(18, 16, 12, 0.96));
+  box-shadow: 0 0 12px rgba(245, 197, 24, 0.36), var(--shadow-hard);
+  transform: translateY(-1px);
+}
+
+.preset-thumb-wrap {
+  width: 100%;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 11, 18, 0.65);
+  border: 1px solid rgba(56, 86, 112, 0.45);
+  overflow: hidden;
+}
+
+.preset-gun-thumb {
+  max-width: 92%;
+  max-height: 32px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.preset-card-title {
+  font-size: 8.5px;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.loadout-preset-card.selected .preset-card-title {
+  color: var(--codm-gold);
+}
+
+.preset-gear-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 7px;
+  color: var(--team-a);
+}
+
+.armory-gun-thumb {
+  width: 48px;
+  height: 28px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+  background: rgba(6, 11, 18, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 1px 2px;
+  pointer-events: none;
+}
+
+.armory-gun-thumb.camo-gun-thumb {
+  width: 52px;
+  height: 30px;
 }
 
 .drawer-header {
@@ -4993,6 +5481,8 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  position: relative;
+  transition: border-color 0.1s ease-out, box-shadow 0.12s ease-out, transform 0.08s ease-out;
 }
 
 .weapon-pill:hover,
@@ -5001,18 +5491,208 @@ body {
   color: #ffffff;
 }
 
-.weapon-pill.selected,
-.camo-swatch-btn.selected {
+.weapon-pill.selected {
   background: rgba(245, 197, 24, 0.2);
   border-color: var(--codm-gold);
   color: var(--codm-gold);
 }
 
+/* Enhanced Gunsmith Skin Swatch Cards (Rarity Borders, Mini Pattern Swatches & Reactive Pills) */
+.camo-swatch-btn {
+  padding: 5px 8px 5px 6px;
+  gap: 7px;
+  background: linear-gradient(180deg, rgba(20, 31, 45, 0.96), rgba(11, 18, 28, 0.98));
+  color: #e2e8f0;
+  overflow: hidden;
+}
+
+.camo-swatch-btn.rarity-common {
+  border-color: #475569;
+}
+
+.camo-swatch-btn.rarity-rare {
+  border-color: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.2), 1px 1px 0 #000;
+}
+
+.camo-swatch-btn.rarity-epic {
+  border-color: #c084fc;
+  box-shadow: 0 0 10px rgba(192, 132, 252, 0.28), 1px 1px 0 #000;
+}
+
+.camo-swatch-btn.rarity-legendary {
+  border-color: #f5c518;
+  background: linear-gradient(135deg, rgba(58, 42, 10, 0.94), rgba(18, 16, 12, 0.98));
+  box-shadow: 0 0 12px rgba(245, 197, 24, 0.38), 1px 1px 0 #000;
+}
+
+.camo-swatch-btn.rarity-mythic {
+  border-color: #ff3b5c;
+  background: linear-gradient(135deg, rgba(64, 12, 32, 0.95), rgba(20, 12, 36, 0.98));
+  box-shadow: 0 0 14px rgba(255, 59, 92, 0.5), inset 0 0 10px rgba(244, 114, 182, 0.22), 1px 1px 0 #000;
+  animation: mythicSwatchShimmer 2.4s linear infinite;
+}
+
+@keyframes mythicSwatchShimmer {
+  0% {
+    border-color: #ff3b5c;
+    box-shadow: 0 0 12px rgba(255, 59, 92, 0.55), inset 0 0 8px rgba(255, 59, 92, 0.2), 1px 1px 0 #000;
+  }
+  33% {
+    border-color: #f59e0b;
+    box-shadow: 0 0 14px rgba(245, 158, 11, 0.6), inset 0 0 8px rgba(245, 158, 11, 0.24), 1px 1px 0 #000;
+  }
+  66% {
+    border-color: #c084fc;
+    box-shadow: 0 0 14px rgba(192, 132, 252, 0.6), inset 0 0 8px rgba(56, 224, 255, 0.22), 1px 1px 0 #000;
+  }
+  100% {
+    border-color: #ff3b5c;
+    box-shadow: 0 0 12px rgba(255, 59, 92, 0.55), inset 0 0 8px rgba(255, 59, 92, 0.2), 1px 1px 0 #000;
+  }
+}
+
+.camo-swatch-btn.selected {
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+  color: #fff8cc;
+  transform: translateY(-1px);
+}
+
+.camo-swatch-btn.locked {
+  opacity: 0.64;
+  filter: saturate(0.55);
+  cursor: not-allowed;
+}
+
 .camo-chip {
-  width: 12px;
-  height: 12px;
-  border: 1px solid #000000;
+  position: relative;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 1px solid rgba(0, 0, 0, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
   display: inline-block;
+  background: var(--camo-bg, #4a5568);
+  overflow: hidden;
+}
+
+.camo-chip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.camo-chip.camo-pat-carbon::after {
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.18) 0 2px, transparent 2px 5px);
+}
+
+.camo-chip.camo-pat-circuit::after {
+  background-image:
+    linear-gradient(90deg, transparent 42%, rgba(56, 242, 255, 0.55) 42% 52%, transparent 52%),
+    linear-gradient(0deg, transparent 42%, rgba(56, 242, 255, 0.45) 42% 52%, transparent 52%);
+}
+
+.camo-chip.camo-pat-hazard::after {
+  background-image: repeating-linear-gradient(-45deg, rgba(190, 242, 100, 0.45) 0 3px, transparent 3px 7px);
+}
+
+.camo-chip.camo-pat-molten::after,
+.camo-chip.camo-pat-lotus::after {
+  background-image: radial-gradient(circle at 30% 30%, rgba(254, 240, 138, 0.72), transparent 55%),
+    radial-gradient(circle at 75% 75%, rgba(255, 59, 92, 0.55), transparent 52%);
+}
+
+.camo-chip.camo-pat-nebula::after {
+  background-image: radial-gradient(circle at 25% 35%, #f5d0fe 0 1.5px, transparent 2px),
+    radial-gradient(circle at 72% 68%, #38f2ff 0 1.5px, transparent 2px),
+    radial-gradient(circle at 60% 25%, #ffffff 0 1px, transparent 2px);
+}
+
+.camo-chip.camo-pat-diamond::after {
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.48) 0 2px, transparent 2px 6px),
+    repeating-linear-gradient(-45deg, rgba(56, 189, 248, 0.42) 0 2px, transparent 2px 6px);
+}
+
+.camo-chip.camo-pat-damascus::after {
+  background-image: repeating-radial-gradient(circle at 0 100%, rgba(244, 63, 94, 0.48) 0 2px, transparent 2px 5px);
+}
+
+.camo-chip.camo-pat-dragon::after,
+.camo-chip.camo-pat-scales::after,
+.camo-chip.camo-pat-glacier::after,
+.camo-chip.camo-pat-digital::after {
+  background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.24) 0 3px, transparent 3px 6px);
+}
+
+.camo-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  line-height: 1.05;
+}
+
+.camo-name-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.camo-name {
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.camo-sub-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.camo-rarity-badge {
+  font-size: 7px;
+  padding: 1px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(6, 10, 16, 0.72);
+  letter-spacing: 0.06em;
+}
+
+.camo-swatch-btn.rarity-common .camo-rarity-badge { color: #cbd5e1; border-color: #64748b; }
+.camo-swatch-btn.rarity-rare .camo-rarity-badge { color: #7dd3fc; border-color: #38bdf8; }
+.camo-swatch-btn.rarity-epic .camo-rarity-badge { color: #e9d5ff; border-color: #c084fc; }
+.camo-swatch-btn.rarity-legendary .camo-rarity-badge { color: #fde047; border-color: #f5c518; }
+.camo-swatch-btn.rarity-mythic .camo-rarity-badge { color: #fda4af; border-color: #ff3b5c; }
+
+.camo-reactive-pill {
+  font-size: 6.5px;
+  padding: 1px 4px;
+  background: linear-gradient(90deg, #f59e0b, #ff3b5c);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.85);
+}
+
+.camo-lock-tag {
+  font-size: 7px;
+  color: #fbbf24;
+  letter-spacing: 0.04em;
+}
+
+.camo-lock-track {
+  width: 68px;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.camo-lock-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #fde047);
 }
 
 /* ==========================================================================
@@ -5450,10 +6130,28 @@ body {
   .touch-btn-smoke,
   .touch-btn-chat,
   .touch-btn-view,
+  .touch-btn-inspect,
   .touch-btn-board,
   .touch-btn-loot {
     width: 38px;
     height: 38px;
+  }
+
+  .loadout-studio-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .loadout-turntable-wrap,
+  .loadout-turntable-canvas {
+    min-height: 158px;
+    height: 158px;
+  }
+
+  .loadout-presets-bar {
+    grid-template-columns: repeat(5, minmax(96px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 8px;
   }
 
   .touch-joystick {

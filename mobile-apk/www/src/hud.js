@@ -125,6 +125,7 @@ const OPTIC_SHORT_LABELS = {
   reddot: 'RED DOT',
   holo: 'HOLO',
   x2: '2X',
+  x3: '3X',
   x4: '4X',
 };
 
@@ -161,6 +162,23 @@ export class HUDController {
     this.lobbyEl = document.getElementById('codm-lobby');
     this.loadoutDrawerEl = document.getElementById('loadout-drawer');
     this.btnCloseLoadout = document.getElementById('btn-close-loadout');
+    this.loadoutTurntableCanvas = document.getElementById('loadout-turntable-canvas');
+    this.studioWeaponNameEl = document.getElementById('studio-weapon-name');
+    this.studioSkinNameEl = document.getElementById('studio-skin-name');
+    this.studioRarityBadgeEl = document.getElementById('studio-rarity-badge');
+    this.btnTurntableInspect = document.getElementById('btn-turntable-inspect');
+    this.btnTurntableTier = document.getElementById('btn-turntable-tier');
+    this.loadoutPresetsBarEl = document.getElementById('loadout-presets-bar');
+    this.statBarDamageEl = document.getElementById('stat-bar-damage');
+    this.statValDamageEl = document.getElementById('stat-val-damage');
+    this.statBarFireRateEl = document.getElementById('stat-bar-firerate');
+    this.statValFireRateEl = document.getElementById('stat-val-firerate');
+    this.statBarAccuracyEl = document.getElementById('stat-bar-accuracy');
+    this.statValAccuracyEl = document.getElementById('stat-val-accuracy');
+    this.statBarMobilityEl = document.getElementById('stat-bar-mobility');
+    this.statValMobilityEl = document.getElementById('stat-val-mobility');
+    this.statBarControlEl = document.getElementById('stat-bar-control');
+    this.statValControlEl = document.getElementById('stat-val-control');
 
     // Lobby profile, account, multiplayer panel & mode cards
     this.profileCallsignEl = document.getElementById('profile-callsign');
@@ -598,6 +616,7 @@ export class HUDController {
     this.btnTouchSmoke = document.getElementById('btn-smoke');
     this.btnTouchSkill = document.getElementById('btn-touch-skill');
     this.btnTouchView = document.getElementById('btn-view');
+    this.btnTouchInspect = document.getElementById('btn-touch-inspect');
     this.btnTouchBoard = document.getElementById('btn-touch-board');
     this.btnTouchChat = document.getElementById('btn-touch-chat');
     this.btnTouchPing = document.getElementById('btn-touch-ping');
@@ -683,6 +702,11 @@ export class HUDController {
       onBombActionHold: null,
       onSelectGunsmithAttachment: null,
       onGyroLook: null,
+      onInspectWeapon: null,
+      onSelectLoadoutPreset: null,
+      onTurntableInspect: null,
+      onTurntableCycleTier: null,
+      onLoadoutDrawerToggled: null,
     };
 
     // Runtime UI caches & timers
@@ -858,6 +882,17 @@ export class HUDController {
       'onToggleReady',
       'onHostStartMatch',
       'onKickRoomPlayer',
+      'onBuyStationPurchase',
+      'onBuyStationClose',
+      'onPingWorld',
+      'onBombActionHold',
+      'onSelectGunsmithAttachment',
+      'onGyroLook',
+      'onInspectWeapon',
+      'onSelectLoadoutPreset',
+      'onTurntableInspect',
+      'onTurntableCycleTier',
+      'onLoadoutDrawerToggled',
     ];
     for (const key of keys) {
       if (key in callbacks) {
@@ -895,13 +930,21 @@ export class HUDController {
     });
   }
 
+  getTurntableCanvas() {
+    return this.loadoutTurntableCanvas || null;
+  }
+
   _toggleLoadoutDrawer(forceState) {
     if (!this.loadoutDrawerEl) return;
     const currentlyHidden = this.loadoutDrawerEl.classList.contains('hidden');
     const shouldShow = typeof forceState === 'boolean' ? forceState : currentlyHidden;
+    const changed = shouldShow !== !currentlyHidden;
     this.loadoutDrawerEl.classList.toggle('hidden', !shouldShow);
     if (this.btnLobbyLoadout) {
       this.btnLobbyLoadout.classList.toggle('active', shouldShow);
+    }
+    if (changed && this._callbacks.onLoadoutDrawerToggled) {
+      this._callbacks.onLoadoutDrawerToggled(shouldShow);
     }
   }
 
@@ -971,6 +1014,27 @@ export class HUDController {
       this.btnCloseLoadout.addEventListener('click', (e) => {
         e.stopPropagation();
         this._toggleLoadoutDrawer(false);
+      });
+    }
+
+    if (this.btnTurntableInspect) {
+      this.btnTurntableInspect.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.btnTurntableInspect.blur();
+        if (this._callbacks.onTurntableInspect) this._callbacks.onTurntableInspect();
+      });
+    }
+
+    if (this.btnTurntableTier) {
+      this.btnTurntableTier.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.btnTurntableTier.blur();
+        if (this._callbacks.onTurntableCycleTier) {
+          const nextStage = this._callbacks.onTurntableCycleTier();
+          if (Number.isFinite(Number(nextStage))) {
+            this.btnTurntableTier.textContent = `TIER ${Math.max(0, Math.min(3, Math.floor(Number(nextStage))))}`;
+          }
+        }
       });
     }
 
@@ -2280,6 +2344,7 @@ export class HUDController {
     bindTapButton(this.btnTouchSmoke, 'onThrowSmoke');
     bindTapButton(this.btnTouchSkill, 'onUseSkill');
     bindTapButton(this.btnTouchView, 'onToggleViewMode');
+    bindTapButton(this.btnTouchInspect, 'onInspectWeapon');
     if (this.btnTouchChat) {
       this.btnTouchChat.addEventListener('pointerdown', (e) => {
         if (this._hudEditing) return;
@@ -2336,6 +2401,7 @@ export class HUDController {
       { id: 'btn-smoke',       label: 'SMOKE GRENADE', el: this.btnTouchSmoke },
       { id: 'btn-touch-skill', label: 'CLASS SKILL',   el: this.btnTouchSkill },
       { id: 'btn-view',        label: 'TPP / FPP',     el: this.btnTouchView },
+      { id: 'btn-touch-inspect', label: 'INSPECT',     el: this.btnTouchInspect },
       { id: 'btn-touch-board', label: 'SNOWBOARD',     el: this.btnTouchBoard },
       { id: 'btn-touch-chat',  label: 'RADIO CHAT',    el: this.btnTouchChat },
       { id: 'btn-touch-ping',  label: '3D PING',       el: this.btnTouchPing },
@@ -4745,7 +4811,91 @@ export class HUDController {
     }
   }
 
-  renderClassSelector(classes, weaponCatalog, selectedClassId, selectedPrimaryId, selectedSecondaryId) {
+  updateWeaponStatBars({ damage, fireRate, accuracy, mobility, control, weaponName, skinName, rarity, tierStage } = {}) {
+    const setBar = (barEl, valEl, raw) => {
+      const val = Math.round(clamp(Number(raw) || 0, 0, 100));
+      if (barEl) barEl.style.width = `${val}%`;
+      if (valEl) valEl.textContent = String(val);
+    };
+
+    if (damage !== undefined) setBar(this.statBarDamageEl, this.statValDamageEl, damage);
+    if (fireRate !== undefined) setBar(this.statBarFireRateEl, this.statValFireRateEl, fireRate);
+    if (accuracy !== undefined) setBar(this.statBarAccuracyEl, this.statValAccuracyEl, accuracy);
+    if (mobility !== undefined) setBar(this.statBarMobilityEl, this.statValMobilityEl, mobility);
+    if (control !== undefined) setBar(this.statBarControlEl, this.statValControlEl, control);
+
+    if (weaponName && this.studioWeaponNameEl) {
+      this.studioWeaponNameEl.textContent = String(weaponName).toUpperCase();
+    }
+    if (skinName !== undefined && this.studioSkinNameEl) {
+      this.studioSkinNameEl.textContent = String(skinName || 'TACTICAL').toUpperCase();
+    }
+    if (rarity !== undefined && this.studioRarityBadgeEl) {
+      const r = String(rarity || 'common').toLowerCase();
+      this.studioRarityBadgeEl.className = `studio-rarity-badge rarity-${r}`;
+      this.studioRarityBadgeEl.textContent = r.toUpperCase();
+    }
+    if (tierStage !== undefined && this.btnTurntableTier) {
+      this.btnTurntableTier.textContent = `TIER ${Math.max(0, Math.min(3, Math.floor(Number(tierStage) || 0)))}`;
+    }
+  }
+
+  renderLoadoutPresets(presets, activePresetIndex = 0, iconResolver = null) {
+    if (!this.loadoutPresetsBarEl) return;
+    const list = Array.isArray(presets) ? presets : [];
+    const resolveIcon = typeof iconResolver === 'function' ? iconResolver : null;
+    this.loadoutPresetsBarEl.textContent = '';
+
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p) continue;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'loadout-preset-card';
+      card.setAttribute('role', 'tab');
+      const isSelected = i === activePresetIndex;
+      if (isSelected) card.classList.add('selected');
+      card.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'preset-thumb-wrap';
+      const iconUrl = resolveIcon ? resolveIcon(p.primaryId || 'ar', p.camoId || 'default', p.opticId || 'iron') : '';
+      if (iconUrl) {
+        const img = document.createElement('img');
+        img.className = 'preset-gun-thumb';
+        img.src = iconUrl;
+        img.alt = '';
+        img.decoding = 'async';
+        thumbWrap.appendChild(img);
+      } else {
+        thumbWrap.innerHTML = weaponSilhouetteSvg(p.primaryId || 'ar');
+      }
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'preset-card-title';
+      titleEl.textContent = String(p.name || `LOADOUT ${i + 1}`).toUpperCase();
+
+      const gearRow = document.createElement('div');
+      gearRow.className = 'preset-gear-row';
+      gearRow.textContent = String(p.gearName || 'FRAG / SMOKE / BOARD').toUpperCase();
+
+      card.appendChild(thumbWrap);
+      card.appendChild(titleEl);
+      card.appendChild(gearRow);
+
+      const capturedIndex = i;
+      card.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._callbacks.onSelectLoadoutPreset) {
+          this._callbacks.onSelectLoadoutPreset(capturedIndex);
+        }
+      });
+
+      this.loadoutPresetsBarEl.appendChild(card);
+    }
+  }
+
+  renderClassSelector(classes, weaponCatalog, selectedClassId, selectedPrimaryId, selectedSecondaryId, iconResolver = null) {
     if (!this.overlayClassSelector || !this.classCardsGrid) return;
 
     const classList = Array.isArray(classes) ? classes : [];
@@ -4753,8 +4903,9 @@ export class HUDController {
       ? weaponCatalog
       : (weaponCatalog && typeof weaponCatalog === 'object' ? Object.values(weaponCatalog) : []);
     const firearms = catalogList.filter((w) => w && !w.isMelee);
+    const resolveIcon = typeof iconResolver === 'function' ? iconResolver : null;
 
-    // 1. Render 4 Operator Class Cards
+    // 1. Render Operator Class Cards
     this.classCardsGrid.textContent = '';
     for (const cls of classList) {
       if (!cls) continue;
@@ -4804,7 +4955,7 @@ export class HUDController {
       this.classCardsGrid.appendChild(card);
     }
 
-    // 2. Render Primary & Secondary Weapon Customizer Pills
+    // 2. Render Primary & Secondary Weapon Customizer Cards (with Auto-Baked 3D Gun Icons)
     const populatePills = (container, slotIndex, selectedId) => {
       if (!container) return;
       container.textContent = '';
@@ -4813,8 +4964,22 @@ export class HUDController {
         pill.type = 'button';
         pill.className = 'weapon-pill';
         if (w.id === selectedId) pill.classList.add('selected');
-        pill.textContent = shortWeaponLabel(w);
         pill.title = `${w.name || w.id} (${w.damage || 0} DMG)`;
+
+        const thumbUrl = resolveIcon ? resolveIcon(w.id) : '';
+        if (thumbUrl) {
+          const img = document.createElement('img');
+          img.className = 'armory-gun-thumb';
+          img.src = thumbUrl;
+          img.alt = '';
+          img.decoding = 'async';
+          pill.appendChild(img);
+        }
+
+        const txt = document.createElement('span');
+        txt.textContent = shortWeaponLabel(w);
+        pill.appendChild(txt);
+
         pill.addEventListener('click', (e) => {
           e.stopPropagation();
           if (this._callbacks.onCustomizeWeapon) {
@@ -4855,34 +5020,101 @@ export class HUDController {
     }
   }
 
-  renderCamoSelector(camos, selectedCamoId, playerKills = Infinity) {
+  renderCamoSelector(camos, selectedCamoId, playerKills = Infinity, iconResolver = null, activeWeaponId = 'ar') {
     if (!this.camoSwatchesRow) return;
     const camoList = Array.isArray(camos) ? camos : [];
-    const killsCount = Number.isFinite(playerKills) ? playerKills : Infinity;
+    const finiteKills = Number.isFinite(playerKills) ? Math.max(0, Math.floor(playerKills)) : null;
+    const killsCount = finiteKills !== null ? finiteKills : Infinity;
+    const resolveIcon = typeof iconResolver === 'function' ? iconResolver : null;
     this.camoSwatchesRow.textContent = '';
 
     for (const camo of camoList) {
       if (!camo) continue;
-      const reqKills = Number(camo.unlockKills) || 0;
+      const rarity = String(camo.rarity || 'common').toLowerCase();
+      const reqKills = Math.max(0, Number(camo.unlockKills) || 0);
       const isLocked = Boolean(camo.locked) || (reqKills > 0 && killsCount < reqKills);
+      const isReactive = rarity === 'mythic' || rarity === 'legendary' || Boolean(camo.blueprint3D);
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `camo-swatch-btn rarity-${camo.rarity || 'common'}`;
+      btn.className = `camo-swatch-btn rarity-${rarity}`;
+      if (isReactive) btn.classList.add('is-reactive');
       if (camo.id === selectedCamoId) btn.classList.add('selected');
       if (isLocked) {
         btn.classList.add('locked');
-        btn.title = `Unlock at ${reqKills} career kills`;
+        btn.title = `Locked: Unlock at ${reqKills} career kills (${finiteKills ?? 0}/${reqKills})`;
+      } else {
+        btn.title = `${camo.name || camo.id} (${rarity.toUpperCase()})${isReactive ? ' \u2022 Reactive Kill Evolution' : ''}`;
       }
 
-      const chip = document.createElement('span');
-      chip.className = 'camo-chip';
-      chip.style.background = camo.swatch || '#4a5568';
+      const thumbUrl = resolveIcon ? resolveIcon(activeWeaponId || 'ar', camo.id) : '';
+      if (thumbUrl) {
+        const img = document.createElement('img');
+        img.className = 'armory-gun-thumb camo-gun-thumb';
+        img.src = thumbUrl;
+        img.alt = '';
+        img.decoding = 'async';
+        btn.appendChild(img);
+      } else {
+        const chip = document.createElement('span');
+        chip.className = `camo-chip${camo.pattern ? ` camo-pat-${camo.pattern}` : ''}`;
+        const swatchBg = camo.swatch || (
+          camo.primary != null && camo.accent != null
+            ? `linear-gradient(135deg, #${Number(camo.primary).toString(16).padStart(6, '0')}, #${Number(camo.accent).toString(16).padStart(6, '0')})`
+            : '#4a5568'
+        );
+        chip.style.setProperty('--camo-bg', swatchBg);
+        btn.appendChild(chip);
+      }
 
-      const label = document.createElement('span');
-      label.textContent = isLocked ? `${camo.name || camo.id} (${reqKills}K)` : (camo.name || camo.id);
+      const meta = document.createElement('span');
+      meta.className = 'camo-meta';
 
-      btn.appendChild(chip);
-      btn.appendChild(label);
+      const nameRow = document.createElement('span');
+      nameRow.className = 'camo-name-row';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'camo-name';
+      nameEl.textContent = camo.name || camo.id;
+      nameRow.appendChild(nameEl);
+
+      const subRow = document.createElement('span');
+      subRow.className = 'camo-sub-row';
+
+      const rarityBadge = document.createElement('span');
+      rarityBadge.className = 'camo-rarity-badge';
+      rarityBadge.textContent = rarity.toUpperCase();
+      subRow.appendChild(rarityBadge);
+
+      if (isReactive) {
+        const reactivePill = document.createElement('span');
+        reactivePill.className = 'camo-reactive-pill';
+        reactivePill.textContent = 'REACTIVE';
+        subRow.appendChild(reactivePill);
+      }
+
+      if (isLocked && reqKills > 0) {
+        const curK = finiteKills !== null ? Math.min(finiteKills, reqKills) : 0;
+        const lockTag = document.createElement('span');
+        lockTag.className = 'camo-lock-tag';
+        lockTag.textContent = `LOCKED ${curK}/${reqKills}K`;
+        subRow.appendChild(lockTag);
+      }
+
+      meta.appendChild(nameRow);
+      meta.appendChild(subRow);
+
+      if (isLocked && reqKills > 0) {
+        const curK = finiteKills !== null ? Math.min(finiteKills, reqKills) : 0;
+        const track = document.createElement('span');
+        track.className = 'camo-lock-track';
+        const fill = document.createElement('span');
+        fill.className = 'camo-lock-fill';
+        fill.style.width = `${clamp((curK / reqKills) * 100, 0, 100).toFixed(0)}%`;
+        track.appendChild(fill);
+        meta.appendChild(track);
+      }
+
+      btn.appendChild(meta);
 
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -5636,15 +5868,29 @@ export class HUDController {
     }
   }
 
-  updateCrosshair(spreadDeg, isScoped, isAiming, opticOverlay = 'none') {
+  updateCrosshair(spreadDeg, isScoped, isAiming, opticOverlay = 'none', weaponType = 'ar', adsProgress = 0, scopeAlpha = null) {
     const rawOptic = typeof opticOverlay === 'string' ? opticOverlay.toLowerCase() : 'none';
-    const showSniperScope = Boolean(isScoped) || rawOptic === 'sniper';
-    const validOptic = !showSniperScope &&
-      (rawOptic === 'reddot' || rawOptic === 'holo' || rawOptic === 'x2' || rawOptic === 'x4')
-      ? rawOptic
+    const hasExplicitScopeAlpha = scopeAlpha !== null && scopeAlpha !== undefined && Number.isFinite(Number(scopeAlpha));
+    const safeAdsProgress = clamp(Number(adsProgress) || 0, 0, 1);
+    const safeScopeAlpha = hasExplicitScopeAlpha ? clamp(Number(scopeAlpha), 0, 1) : 1;
+
+    const isExplicitOptic =
+      rawOptic === 'reddot' || rawOptic === 'holo' || rawOptic === 'x2' || rawOptic === 'x3' || rawOptic === 'x4';
+    const wantsSniperScope = rawOptic === 'sniper' || (Boolean(isScoped) && !isExplicitOptic);
+    const wantsOptic = isExplicitOptic ? rawOptic : 'none';
+    const isScopedOptic = wantsSniperScope || wantsOptic === 'x2' || wantsOptic === 'x3' || wantsOptic === 'x4';
+    const showSniperScope = wantsSniperScope && (!hasExplicitScopeAlpha || safeScopeAlpha > 0.005);
+    const validOptic = (wantsOptic !== 'none' && (!isScopedOptic || !hasExplicitScopeAlpha || safeScopeAlpha > 0.005))
+      ? wantsOptic
       : 'none';
     const anyOverlay = showSniperScope || validOptic !== 'none';
     const aiming = Boolean(isAiming);
+    const rawType = typeof weaponType === 'string' ? weaponType.toLowerCase() : 'ar';
+    const reticleMode = rawType === 'shotgun'
+      ? 'shotgun'
+      : (rawType === 'knife' || rawType === 'melee'
+        ? 'melee'
+        : (rawType === 'sniper' ? 'sniper' : 'standard'));
 
     if (showSniperScope !== this._lastScoped || validOptic !== this._lastOpticOverlay) {
       this._lastScoped = showSniperScope;
@@ -5655,16 +5901,24 @@ export class HUDController {
       }
 
       if (this.opticOverlayEl) {
-        this.opticOverlayEl.classList.remove('optic-reddot', 'optic-holo', 'optic-x2', 'optic-x4');
+        this.opticOverlayEl.classList.remove('optic-reddot', 'optic-holo', 'optic-x2', 'optic-x3', 'optic-x4');
         if (validOptic !== 'none') {
           this.opticOverlayEl.classList.remove('hidden');
           this.opticOverlayEl.classList.add(`optic-${validOptic}`);
+          this.opticOverlayEl.setAttribute('data-optic', validOptic);
           if (this.opticTagEl) {
-            const tagMap = { reddot: 'REFLEX 1.25X', holo: 'HOLO 1.35X', x2: 'TACTICAL 2.0X', x4: 'ACOG 4.0X' };
+            const tagMap = {
+              reddot: 'REFLEX 1.25X',
+              holo: 'HOLO 1.35X',
+              x2: 'TACTICAL 2.0X',
+              x3: '3.0X MIL-DOT',
+              x4: 'ACOG 4.0X',
+            };
             this.opticTagEl.textContent = tagMap[validOptic] || '';
           }
         } else {
           this.opticOverlayEl.classList.add('hidden');
+          this.opticOverlayEl.removeAttribute('data-optic');
         }
       }
 
@@ -5673,19 +5927,60 @@ export class HUDController {
       }
     }
 
+    // Smooth opacity + subtle Lissajous breathing sway for scoped optics (3x, 4x, sniper)
+    const isMagnifiedScope = showSniperScope || validOptic === 'x3' || validOptic === 'x4';
+    const effectiveOverlayAlpha = anyOverlay ? safeScopeAlpha : 0;
+    const tSec = performance.now() * 0.001;
+    const swayAmp = isMagnifiedScope ? 5.5 * effectiveOverlayAlpha : 0;
+    const swayX = swayAmp > 0.05 ? Math.sin(tSec * 1.25) * swayAmp : 0;
+    const swayY = swayAmp > 0.05 ? Math.sin(tSec * 0.9 + 0.85) * (swayAmp * 0.65) : 0;
+
+    if (this.scopeOverlayEl && showSniperScope) {
+      this.scopeOverlayEl.style.opacity = effectiveOverlayAlpha.toFixed(3);
+      this.scopeOverlayEl.style.setProperty('--scope-sway-x', `${swayX.toFixed(2)}px`);
+      this.scopeOverlayEl.style.setProperty('--scope-sway-y', `${swayY.toFixed(2)}px`);
+    }
+    if (this.opticOverlayEl && validOptic !== 'none') {
+      const opticAlpha = (validOptic === 'x2' || validOptic === 'x3' || validOptic === 'x4')
+        ? effectiveOverlayAlpha
+        : (safeAdsProgress > 0 ? clamp(safeAdsProgress * 1.4, 0, 1) : 1);
+      this.opticOverlayEl.style.opacity = opticAlpha.toFixed(3);
+      this.opticOverlayEl.style.setProperty('--scope-sway-x', `${swayX.toFixed(2)}px`);
+      this.opticOverlayEl.style.setProperty('--scope-sway-y', `${swayY.toFixed(2)}px`);
+    }
+
     if (this.btnTouchAds) {
       this.btnTouchAds.classList.toggle('active', aiming || anyOverlay);
     }
 
-    if (!anyOverlay && this.crosshairEl) {
-      if (aiming !== this._lastAiming) {
-        this._lastAiming = aiming;
-        this.crosshairEl.classList.toggle('aiming', aiming);
-      }
-      const gap = Math.round(clamp(5 + (spreadDeg || 0) * 5.2, 3, 44));
-      if (gap !== this._lastCrosshairGap) {
-        this._lastCrosshairGap = gap;
-        this.crosshairEl.style.setProperty('--ch-gap', `${gap}px`);
+    if (this.crosshairEl) {
+      // Smoothly fade hip-fire crosshair to opacity 0 as ADS progresses (never overlaps sights!)
+      const adsFadeT = clamp(safeAdsProgress * 1.6, 0, 1);
+      const smoothFade = adsFadeT * adsFadeT * (3 - 2 * adsFadeT);
+      const chOpacity = anyOverlay ? 0 : (1 - smoothFade);
+      this.crosshairEl.style.opacity = chOpacity.toFixed(3);
+
+      if (!anyOverlay) {
+        if (reticleMode !== this._lastCrosshairType) {
+          this._lastCrosshairType = reticleMode;
+          this.crosshairEl.classList.toggle('crosshair-shotgun', reticleMode === 'shotgun');
+          this.crosshairEl.classList.toggle('crosshair-melee', reticleMode === 'melee');
+          this.crosshairEl.classList.toggle('crosshair-sniper', reticleMode === 'sniper');
+        }
+        if (aiming !== this._lastAiming) {
+          this._lastAiming = aiming;
+          this.crosshairEl.classList.toggle('aiming', aiming);
+        }
+        const rawSpread = Number(spreadDeg) || 0;
+        const gap = reticleMode === 'shotgun'
+          ? Math.round(clamp(12 + rawSpread * 4.2, 10, 46))
+          : (reticleMode === 'sniper'
+            ? Math.round(clamp(9 + rawSpread * 4.8, 7, 46))
+            : Math.round(clamp(5 + rawSpread * 5.2, 3, 44)));
+        if (gap !== this._lastCrosshairGap) {
+          this._lastCrosshairGap = gap;
+          this.crosshairEl.style.setProperty('--ch-gap', `${gap}px`);
+        }
       }
     }
   }

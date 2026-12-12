@@ -13,9 +13,11 @@ import {
   GUNSMITH_ATTACHMENTS,
   getWeaponLevelInfo,
   computeGunsmithProfile,
+  computeWeaponStatBars,
   CODM_CLASSES,
   WeaponSystem
 } from './weapons.js';
+import { bakeWeaponIcon, WeaponTurntable } from './weaponStudio.js';
 import { assetManager } from './assetLoader.js';
 import { OPERATOR_CHARACTERS, CharacterRig } from './characters.js';
 import { BotManager } from './bots.js';
@@ -534,12 +536,180 @@ function getSelectedOperator() {
   return OPERATOR_CHARACTERS.find((c) => c.id === selectedCharId) || OPERATOR_CHARACTERS[0];
 }
 
-function syncPlayerRigWeapon() {
+function syncPlayerRigWeapon(stageOverride) {
   if (!playerRig) return;
   const cfg = weaponSystem.currentConfig;
   if (cfg) {
-    playerRig.setWeaponVisual(cfg.id, selectedCamoId);
+    const stage = stageOverride !== undefined
+      ? stageOverride
+      : (gameState === 'lobby' ? 2 : activeReactiveStage);
+    playerRig.setWeaponVisual(cfg.id, selectedCamoId, stage);
   }
+}
+
+// --- 5 Persistent CODM Loadout Presets & 360° Weapon Studio Turntable ---
+const LOADOUT_PRESETS_KEY = 'mini_codm_loadout_presets';
+const DEFAULT_LOADOUT_PRESETS = [
+  { name: 'LOADOUT 1', classId: 'assault', primaryId: 'ar',      secondaryId: 'pistol',  opticId: 'reddot', camoId: 'default', gearName: 'FRAG' },
+  { name: 'LOADOUT 2', classId: 'rusher',  primaryId: 'smg',     secondaryId: 'shotgun', opticId: 'holo',   camoId: 'default', gearName: 'SMOKE' },
+  { name: 'LOADOUT 3', classId: 'sniper',  primaryId: 'sniper',  secondaryId: 'smg',     opticId: 'x4',     camoId: 'default', gearName: 'BOARD' },
+  { name: 'LOADOUT 4', classId: 'heavy',   primaryId: 'lmg',     secondaryId: 'pistol',  opticId: 'x3',     camoId: 'default', gearName: 'PLATE' },
+  { name: 'LOADOUT 5', classId: 'pyro',    primaryId: 'shotgun', secondaryId: 'ar',      opticId: 'reddot', camoId: 'default', gearName: 'FRAG' }
+];
+
+let activePresetIndex = 0;
+let activeReactiveStage = 0;
+let turntablePreviewTier = 2;
+let weaponTurntable = null;
+
+function loadLoadoutPresets() {
+  try {
+    const raw = window.localStorage.getItem(LOADOUT_PRESETS_KEY);
+    if (!raw) return DEFAULT_LOADOUT_PRESETS.map((p) => ({ ...p }));
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return DEFAULT_LOADOUT_PRESETS.map((p) => ({ ...p }));
+    }
+    return DEFAULT_LOADOUT_PRESETS.map((def, i) => {
+      const src = parsed[i] && typeof parsed[i] === 'object' ? parsed[i] : {};
+      const migratedClassId = src.classId === 'recon' ? 'sniper' : src.classId;
+      const validCls = CODM_CLASSES.some((c) => c.id === migratedClassId) ? migratedClassId : def.classId;
+      const validPri = src.primaryId && WEAPON_CATALOG[src.primaryId] && !WEAPON_CATALOG[src.primaryId].isMelee ? src.primaryId : def.primaryId;
+      const validSec = src.secondaryId && WEAPON_CATALOG[src.secondaryId] && !WEAPON_CATALOG[src.secondaryId].isMelee ? src.secondaryId : def.secondaryId;
+      const validOpt = WEAPON_OPTICS.some((o) => o.id === src.opticId) ? src.opticId : def.opticId;
+      const validCamo = WEAPON_CAMOS.some((c) => c.id === src.camoId) ? src.camoId : def.camoId;
+      return {
+        name: typeof src.name === 'string' && src.name.trim() ? src.name.trim().slice(0, 14) : def.name,
+        classId: validCls,
+        primaryId: validPri,
+        secondaryId: validSec,
+        opticId: validOpt,
+        camoId: validCamo,
+        gearName: typeof src.gearName === 'string' && src.gearName.trim() ? src.gearName.trim().slice(0, 10) : def.gearName
+      };
+    });
+  } catch (_) {
+    return DEFAULT_LOADOUT_PRESETS.map((p) => ({ ...p }));
+  }
+}
+
+const loadoutPresets = loadLoadoutPresets();
+
+function saveLoadoutPresets() {
+  try {
+    window.localStorage.setItem(LOADOUT_PRESETS_KEY, JSON.stringify(loadoutPresets));
+  } catch (_) {
+    // ignore storage errors
+  }
+}
+
+function saveCurrentToActivePreset() {
+  const slot = loadoutPresets[activePresetIndex];
+  if (!slot) return;
+  slot.classId = selectedClassId;
+  slot.primaryId = selectedPrimaryId;
+  slot.secondaryId = selectedSecondaryId;
+  slot.opticId = selectedOpticId;
+  slot.camoId = selectedCamoId;
+  saveLoadoutPresets();
+}
+
+function studioIconResolver(weaponId, camoId, opticId) {
+  try {
+    return bakeWeaponIcon(weaponId, camoId || selectedCamoId, opticId || selectedOpticId);
+  } catch (_) {
+    return '';
+  }
+}
+
+function ensureWeaponTurntable() {
+  if (weaponTurntable) return weaponTurntable;
+  const tc = hud.getTurntableCanvas ? hud.getTurntableCanvas() : null;
+  if (tc) {
+    try {
+      weaponTurntable = new WeaponTurntable(tc);
+    } catch (_) {
+      weaponTurntable = null;
+    }
+  }
+  return weaponTurntable;
+}
+
+function syncLoadoutStudioUI() {
+  const wId = selectedPrimaryId || 'ar';
+  const cfg = WEAPON_CATALOG[wId] || WEAPON_CATALOG.ar;
+  const camoObj = WEAPON_CAMOS.find((c) => c.id === selectedCamoId) || WEAPON_CAMOS[0];
+  const gsEquipped = (playerProfile.gunsmith && playerProfile.gunsmith[wId]) || null;
+  const bars = typeof computeWeaponStatBars === 'function'
+    ? computeWeaponStatBars(wId, gsEquipped)
+    : { damage: 65, fireRate: 65, accuracy: 70, mobility: 70, control: 65 };
+
+  hud.updateWeaponStatBars?.({
+    ...bars,
+    weaponName: cfg.name,
+    skinName: camoObj ? camoObj.name : 'STANDARD',
+    rarity: camoObj ? (camoObj.rarity || 'common') : 'common',
+    tierStage: turntablePreviewTier
+  });
+  hud.renderLoadoutPresets?.(loadoutPresets, activePresetIndex, studioIconResolver);
+
+  const tt = ensureWeaponTurntable();
+  if (tt) {
+    tt.setWeapon(wId, selectedCamoId, selectedOpticId, turntablePreviewTier);
+  }
+}
+
+function selectLoadoutPreset(idx) {
+  const safeIdx = Math.max(0, Math.min(loadoutPresets.length - 1, Number(idx) || 0));
+  activePresetIndex = safeIdx;
+  const preset = loadoutPresets[safeIdx];
+  if (!preset) return;
+
+  if (skillActiveId !== null && selectedClassId !== preset.classId) {
+    deactivateActiveSkill();
+  }
+  selectedClassId = preset.classId;
+  selectedPrimaryId = preset.primaryId;
+  selectedSecondaryId = preset.secondaryId;
+  selectedOpticId = preset.opticId;
+  const camoDef = WEAPON_CAMOS.find((c) => c.id === preset.camoId);
+  const totalK = getTotalLifetimeKills();
+  selectedCamoId = camoDef && (!camoDef.unlockKills || totalK >= camoDef.unlockKills)
+    ? preset.camoId
+    : 'default';
+
+  const cls = getSelectedClass();
+  selectedMeleeId = cls.melee || 'knife';
+  playerProfile.classId = selectedClassId;
+  playerProfile.primaryId = selectedPrimaryId;
+  playerProfile.secondaryId = selectedSecondaryId;
+  playerProfile.opticId = selectedOpticId;
+  playerProfile.camoId = selectedCamoId;
+  saveProfile();
+
+  const shouldResetArmor = gameState === 'lobby' || gameState === 'ended';
+  applyClassAndLoadout({ resetArmor: shouldResetArmor });
+  syncLoadoutStudioUI();
+}
+
+function triggerPlayerInspect() {
+  if (
+    gameState !== 'playing' ||
+    !player.alive ||
+    dropPhase !== 'landed' ||
+    isKnocked ||
+    activeVehicle ||
+    activeZipline ||
+    isSnowboarding ||
+    player.isPlating ||
+    isDeathBoxMenuOpen ||
+    isArsenalMenuOpen ||
+    isBuyStationOpen ||
+    isTacticalMapOpen
+  ) {
+    return;
+  }
+  weaponSystem.triggerInspect?.();
 }
 
 function getLobbyShowcasePose() {
@@ -1849,6 +2019,14 @@ function onKillEvent(
 
     const newTotalKills = getTotalLifetimeKills();
     awardActiveWeaponXp(isHeadshot ? 75 : 50);
+
+    // Mythic / Legendary Reactive Kill-Evolution (Tiers 0-3)
+    const evo = weaponSystem.setReactiveKillStage?.(playerKills);
+    if (evo && evo.changed && evo.isReactive && evo.stage > 0) {
+      activeReactiveStage = evo.stage;
+      syncPlayerRigWeapon(evo.stage);
+      hud.showMedal(evo.tierName || `MYTHIC TIER ${evo.stage}`, 'MYTHIC REACTIVE EVOLVED', '#38f2ff');
+    }
     for (let c = 0; c < WEAPON_CAMOS.length; c++) {
       const camo = WEAPON_CAMOS[c];
       if (camo && camo.unlockKills && prevTotalKills < camo.unlockKills && newTotalKills >= camo.unlockKills) {
@@ -1972,7 +2150,7 @@ function finalizePlayerDeath(attackerName, attackerTeam, weaponName, attackerId 
   hud.updateDropHud({ phase: 'none', altitude: 0, canJump: false, playersOnPlane: 0 });
   weaponSystem.setFireHeld(false);
   weaponSystem.setAiming(false);
-  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
   hud.updateStance('stand');
 
   const myLootPayload = gameMode === 'br' ? buildPlayerLootPayload() : null;
@@ -2076,7 +2254,7 @@ function onDamagePlayer(
       touchFireHeld = false;
       weaponSystem.setFireHeld(false);
       weaponSystem.setAiming(false);
-      hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+      hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
       hud.updateKnockedHud?.({ active: true, hasSelfRevive: true, progress: 0, bleedOutSec: 12 });
       hud.showMedal('KNOCKED DOWN!', 'HOLD [F] TO SELF-REVIVE', '#ef4444');
       syncPlayerCombatHUD();
@@ -2308,10 +2486,12 @@ function applyClassAndLoadout({ resetArmor = false } = {}) {
     WEAPON_CATALOG,
     selectedClassId,
     selectedPrimaryId,
-    selectedSecondaryId
+    selectedSecondaryId,
+    studioIconResolver
   );
-  hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills());
+  hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills(), studioIconResolver, selectedPrimaryId);
   hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
+  syncLoadoutStudioUI();
   renderPrimaryGunsmithUI();
   syncPlayerCombatHUD();
   syncWeaponHUD();
@@ -2562,7 +2742,7 @@ function firePurifierConeTick() {
     const res = botManager.damageBot(b, PURIFIER_TICK_DAMAGE, 'YOU', pTeam, 'PURIFIER', false);
     if (res.hit) {
       anyHit = true;
-      matchDamageDealt += info.totalDamage;
+      matchDamageDealt += PURIFIER_TICK_DAMAGE;
       if (res.killed) anyKilled = true;
       if (res.hitArmor) anyHitArmor = true;
       if (res.brokeArmor) anyBrokeArmor = true;
@@ -3294,7 +3474,7 @@ function openBuyStationMenu(station) {
   touchFireHeld = false;
   weaponSystem.setFireHeld(false);
   weaponSystem.setAiming(false);
-  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
   soundFX.playUiClick?.();
   hud.showBuyStation?.(brCash, getBuyStationCatalog());
   if (!isTouchMode && document.pointerLockElement === canvas) {
@@ -3571,7 +3751,7 @@ function deploySnowboard() {
   touchFireHeld = false;
   weaponSystem.setFireHeld(false);
   weaponSystem.setAiming(false);
-  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
 
   isSnowboarding = true;
   snowboardState.speed = 11.0;
@@ -3743,7 +3923,7 @@ function enterVehicle(v) {
   touchFireHeld = false;
   weaponSystem.setFireHeld(false);
   weaponSystem.setAiming(false);
-  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
 
   activeVehicle = v;
   v.occupied = true;
@@ -4616,7 +4796,7 @@ function pickupNearbyLoot() {
     touchFireHeld = false;
     weaponSystem.setFireHeld(false);
     weaponSystem.setAiming(false);
-    hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+    hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
     soundFX.playArsenalOpen?.();
     hud.showArsenalModal?.(buildArsenalLoadouts(), nearbyLoot.id);
 
@@ -4641,7 +4821,7 @@ function pickupNearbyLoot() {
     touchFireHeld = false;
     weaponSystem.setFireHeld(false);
     weaponSystem.setAiming(false);
-    hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+    hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
     hud.showDeathBox(boxData);
 
     // Temporarily release desktop pointer lock without triggering Pause overlay
@@ -4776,6 +4956,7 @@ function applyRenderResolution() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   hud.setPixelModeLabel(isRetroPixel);
+  weaponTurntable?.resize?.();
 }
 
 function togglePixelMode() {
@@ -4922,7 +5103,7 @@ function clearTransientInputs() {
   player.grappleTimer = 0;
   weaponSystem.setFireHeld(false);
   weaponSystem.setAiming(false);
-  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
 }
 
 function pickClearBRWarmupPlayerSpawn() {
@@ -5033,6 +5214,8 @@ function beginLiveBRDrop() {
 
   weaponSystem.clearMods();
   hud.updateWeaponMods([]);
+  activeReactiveStage = 0;
+  weaponSystem.setReactiveKillStage?.(0);
   weaponSystem.setInfiniteReserve(false);
   weaponSystem.setLoadout(['pistol', 'pistol', 'knife']);
   weaponSystem.applyCamo(selectedCamoId);
@@ -5285,6 +5468,8 @@ function resetMatch() {
 
   weaponSystem.clearMods();
   hud.updateWeaponMods([]);
+  activeReactiveStage = 0;
+  weaponSystem.setReactiveKillStage?.(0);
 
   if (gameMode === 'br') {
     // Stage 1: BR Matchmaking -> Stage 2: 15s 3D Pre-Match Warmup Staging -> Stage 3: Live C-130 Drop!
@@ -5448,11 +5633,15 @@ function returnToLobby() {
   clearTransientInputs();
   weaponSystem.clearMods();
   hud.updateWeaponMods([]);
+  activeReactiveStage = 0;
+  weaponSystem.setReactiveKillStage?.(0);
   weaponSystem.setInfiniteReserve(true);
   weaponSystem.setLoadout([selectedPrimaryId, selectedSecondaryId, selectedMeleeId]);
   weaponSystem.applyCamo(selectedCamoId);
   weaponSystem.equipOptic(selectedOpticId);
   weaponSystem.resetAllAmmo();
+  activeReactiveStage = 2;
+  weaponSystem.setReactiveKillStage?.(4);
   weaponSystem.weaponHolder.visible = false;
   if (weaponSystem.armorPlateGroup) {
     weaponSystem.armorPlateGroup.visible = false;
@@ -5490,10 +5679,12 @@ function returnToLobby() {
     WEAPON_CATALOG,
     selectedClassId,
     selectedPrimaryId,
-    selectedSecondaryId
+    selectedSecondaryId,
+    studioIconResolver
   );
-  hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills());
+  hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills(), studioIconResolver, selectedPrimaryId);
   hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
+  syncLoadoutStudioUI();
   hud.showOverlay('lobby', {
     mode: gameMode,
     targetScore: getActiveTargetScore()
@@ -5574,10 +5765,12 @@ function endMatch(playerWon, brPlacement = null) {
     WEAPON_CATALOG,
     selectedClassId,
     selectedPrimaryId,
-    selectedSecondaryId
+    selectedSecondaryId,
+    studioIconResolver
   );
-  hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills());
+  hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills(), studioIconResolver, selectedPrimaryId);
   hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
+  syncLoadoutStudioUI();
 
   const score = playerKills * 100 + playerHeadshots * 50;
   const accuracyPct = matchShotsFired > 0 ? Math.min(100, Math.round((matchShotsHit / matchShotsFired) * 100)) : 0;
@@ -5837,8 +6030,13 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
     tracerStart = _tppMuzzlePos;
   }
 
+  const camoInfo = weaponSystem.getActiveCamoInfo ? weaponSystem.getActiveCamoInfo() : null;
   const bpInfo = weaponSystem.getActiveBlueprintInfo ? weaponSystem.getActiveBlueprintInfo() : null;
-  const shotTracerColor = (bpInfo && bpInfo.tracerColor) ? bpInfo.tracerColor : (config.tracerColor || 0xffcc66);
+  const shotTracerColor =
+    (camoInfo && camoInfo.tracerColor) ||
+    (bpInfo && bpInfo.tracerColor) ||
+    config.tracerColor ||
+    0xffcc66;
 
   // Gunfire VFX: dynamic muzzle flash point light + 1-draw-call pooled shell casing ejection
   vfxSystem.flashMuzzleLight(
@@ -6000,8 +6198,13 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
       if (res.brokeArmor) anyBrokeArmor = true;
       if (info.hitPoint) {
         vfxSystem.spawnHitSparks(info.hitPoint, info.hitNormal, res.hitArmor ? 'armor' : 'blood');
-        if (res.killed && bpInfo && bpInfo.killEffect && vfxSystem.spawnMythicKillEffect) {
-          vfxSystem.spawnMythicKillEffect(info.hitPoint, bpInfo.killEffect);
+        if (res.killed) {
+          const killFx = (camoInfo && camoInfo.killEffect) || (bpInfo && bpInfo.killEffect);
+          if (killFx && vfxSystem.spawnMythicKillBurst) {
+            vfxSystem.spawnMythicKillBurst(info.hitPoint, killFx, shotTracerColor);
+          } else if (killFx && vfxSystem.spawnMythicKillEffect) {
+            vfxSystem.spawnMythicKillEffect(info.hitPoint, killFx);
+          }
         }
         spawnWorldDamageNumber(info.hitPoint, info.totalDamage, {
           isHeadshot: info.anyHeadshot,
@@ -6235,6 +6438,7 @@ hud.setCallbacks({
     playerProfile.classId = selectedClassId;
     playerProfile.primaryId = selectedPrimaryId;
     playerProfile.secondaryId = selectedSecondaryId;
+    saveCurrentToActivePreset();
     saveProfile();
     const shouldResetArmor = gameState === 'lobby' || gameState === 'ended';
     applyClassAndLoadout({ resetArmor: shouldResetArmor });
@@ -6258,6 +6462,7 @@ hud.setCallbacks({
     } else {
       return;
     }
+    saveCurrentToActivePreset();
     saveProfile();
     applyClassAndLoadout({ resetArmor: false });
   },
@@ -6270,16 +6475,18 @@ hud.setCallbacks({
       const totalK = getTotalLifetimeKills();
       if (totalK < camoDef.unlockKills) {
         hud.showLootToast(`LOCKED: ${camoDef.name} NEEDS ${camoDef.unlockKills} KILLS (${totalK}/${camoDef.unlockKills})`, 'epic');
-        hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills());
+        hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills(), studioIconResolver, selectedPrimaryId);
         return;
       }
     }
     selectedCamoId = targetId;
     playerProfile.camoId = selectedCamoId;
+    saveCurrentToActivePreset();
     saveProfile();
     weaponSystem.applyCamo(selectedCamoId);
     syncPlayerRigWeapon();
-    hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills());
+    hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills(), studioIconResolver, selectedPrimaryId);
+    syncLoadoutStudioUI();
   },
   onSelectOptic(opticId) {
     soundFX.unlock();
@@ -6287,9 +6494,11 @@ hud.setCallbacks({
     if (!WEAPON_OPTICS.some((o) => o.id === opticId)) return;
     selectedOpticId = opticId;
     playerProfile.opticId = selectedOpticId;
+    saveCurrentToActivePreset();
     saveProfile();
     weaponSystem.equipOptic(selectedOpticId);
     hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
+    syncLoadoutStudioUI();
   },
   onDropAction() {
     soundFX.unlock();
@@ -6769,7 +6978,44 @@ hud.setCallbacks({
     weaponSystem.resetAllAmmo();
     saveProfile();
     renderPrimaryGunsmithUI();
+    syncLoadoutStudioUI();
     syncWeaponHUD();
+  },
+  onInspectWeapon() {
+    soundFX.unlock();
+    triggerPlayerInspect();
+  },
+  onSelectLoadoutPreset(idx) {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    selectLoadoutPreset(idx);
+  },
+  onTurntableInspect() {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    const tt = ensureWeaponTurntable();
+    tt?.triggerInspect?.();
+  },
+  onTurntableCycleTier() {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    turntablePreviewTier = (turntablePreviewTier + 1) % 4;
+    const tt = ensureWeaponTurntable();
+    tt?.setReactiveStage?.(turntablePreviewTier);
+    hud.updateWeaponStatBars?.({ tierStage: turntablePreviewTier });
+    return turntablePreviewTier;
+  },
+  onLoadoutDrawerToggled(isOpen) {
+    const tt = ensureWeaponTurntable();
+    if (isOpen) {
+      syncLoadoutStudioUI();
+      if (tt) {
+        tt.resize?.();
+        tt.start?.();
+      }
+    } else if (tt) {
+      tt.stop?.();
+    }
   },
   onGyroLook({ dx, dy }) {
     if (gameState !== 'playing' || !player.alive) return;
@@ -6801,7 +7047,7 @@ document.addEventListener('pointerlockchange', () => {
       hud.hideRadioMenu?.();
       player.isGrappling = false;
       player.grappleTimer = 0;
-      hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none');
+      hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
       hud.renderCharacterSelector(OPERATOR_CHARACTERS, selectedCharId);
       hud.renderClassSelector(
         CODM_CLASSES,
@@ -7082,6 +7328,8 @@ window.addEventListener('keydown', (e) => {
     if (!player.isPlating) {
       weaponSystem.triggerReload();
     }
+  } else if (e.code === 'KeyI' && !e.repeat) {
+    triggerPlayerInspect();
   } else if (e.code === 'Digit1') {
     if (isSnowboarding) stowSnowboard();
     cancelPlating();
@@ -7294,10 +7542,12 @@ function updatePlayer(dt) {
     }
   }
 
-  // Look input
-  const sensMult = weaponSystem.isScoped
-    ? Math.min(0.45, playerSettings.adsSens * 0.45)
-    : (weaponSystem.isAiming ? playerSettings.adsSens : 1.0);
+  // Look input (scaled smoothly by multi-zoom optic sensitivity: Red Dot 0.78x, 3x 0.45x, 4x 0.28x)
+  const zoomSens = typeof weaponSystem.adsSensitivityMultiplier === 'number'
+    ? weaponSystem.adsSensitivityMultiplier
+    : (weaponSystem.isScoped ? 0.35 : (weaponSystem.isAiming ? 0.72 : 1.0));
+  const adsUserScale = weaponSystem.isAiming ? ((playerSettings.adsSens || 0.55) / 0.55) : 1.0;
+  const sensMult = Math.max(0.12, Math.min(1.5, zoomSens * adsUserScale));
   const gyroRadPerDeg = 0.0175 * (playerSettings.gyroSens || 1.0);
   const rawLookX =
     pendingMouseDX * MOUSE_SENS +
@@ -7660,12 +7910,23 @@ function syncWeaponHUD() {
     reserve
   );
   const crouchSpreadScale = player.isCrouching ? 0.72 : 1.0;
-  const overlayType = dropPhase === 'landed' ? (weaponSystem.activeOverlayType || 'none') : 'none';
+  const isLanded = dropPhase === 'landed';
+  const overlayType = isLanded ? (weaponSystem.activeOverlayType || 'none') : 'none';
+  const weaponType = (cfg && cfg.type) || 'ar';
+  const adsProgress = isLanded
+    ? (typeof weaponSystem.adsProgress === 'number' ? weaponSystem.adsProgress : (weaponSystem.isAiming ? 1 : 0))
+    : 0;
+  const scopeAlpha = isLanded
+    ? (typeof weaponSystem.scopeOverlayAlpha === 'number' ? weaponSystem.scopeOverlayAlpha : (weaponSystem.isScoped ? 1 : 0))
+    : 0;
   hud.updateCrosshair(
     weaponSystem.spreadDeg * crouchSpreadScale,
-    dropPhase === 'landed' && weaponSystem.isScoped,
-    dropPhase === 'landed' && weaponSystem.isAiming,
-    overlayType
+    isLanded && weaponSystem.isScoped,
+    isLanded && weaponSystem.isAiming,
+    overlayType,
+    weaponType,
+    adsProgress,
+    scopeAlpha
   );
 }
 
@@ -7894,6 +8155,32 @@ netClient.setHandlers({
       awardXP(45, 15);
       const newTotalKills = getTotalLifetimeKills();
       awardActiveWeaponXp(msg.isHeadshot ? 75 : 50);
+
+      // Mythic / Legendary Reactive Kill-Evolution & Kill Burst VFX on PvP eliminations
+      const evo = weaponSystem.setReactiveKillStage?.(playerKills);
+      if (evo && evo.changed && evo.isReactive && evo.stage > 0) {
+        activeReactiveStage = evo.stage;
+        syncPlayerRigWeapon(evo.stage);
+        hud.showMedal(evo.tierName || `MYTHIC TIER ${evo.stage}`, 'MYTHIC REACTIVE EVOLVED', '#38f2ff');
+      }
+      if (msg.pos) {
+        const camoInfo = weaponSystem.getActiveCamoInfo ? weaponSystem.getActiveCamoInfo() : null;
+        const bpInfo = weaponSystem.getActiveBlueprintInfo ? weaponSystem.getActiveBlueprintInfo() : null;
+        const killFx = (camoInfo && camoInfo.killEffect) || (bpInfo && bpInfo.killEffect);
+        if (killFx) {
+          const burstPos = new THREE.Vector3(msg.pos.x, msg.pos.y, msg.pos.z);
+          const burstColor =
+            (camoInfo && camoInfo.tracerColor) ||
+            (bpInfo && bpInfo.tracerColor) ||
+            (weaponSystem.currentConfig && weaponSystem.currentConfig.tracerColor) ||
+            0x38f2ff;
+          if (vfxSystem.spawnMythicKillBurst) {
+            vfxSystem.spawnMythicKillBurst(burstPos, killFx, burstColor);
+          } else if (vfxSystem.spawnMythicKillEffect) {
+            vfxSystem.spawnMythicKillEffect(burstPos, killFx);
+          }
+        }
+      }
       for (let c = 0; c < WEAPON_CAMOS.length; c++) {
         const camo = WEAPON_CAMOS[c];
         if (camo && camo.unlockKills && prevTotalKills < camo.unlockKills && newTotalKills >= camo.unlockKills) {
@@ -8423,7 +8710,11 @@ function stepFrame(dt) {
       isPlating: player.isPlating,
       platingProgress,
       canFire,
-      onShoot: handlePlayerShot
+      onShoot: handlePlayerShot,
+      onReloadCellEject: (worldPos, colorHex) => {
+        _camRight.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+        vfxSystem.spawnReloadEnergyCell?.(worldPos, _camRight, colorHex);
+      }
     });
 
     const inTpp = isUsingTppCamera();
