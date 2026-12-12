@@ -44,7 +44,7 @@ const STAT_SYNC_BUDGET_LIMITS = {
 };
 
 const VALID_DROP_PHASES = new Set(['none', 'plane', 'skydive', 'parachute', 'wingsuit', 'landed']);
-const VALID_WEAPON_IDS = new Set(['ar', 'smg', 'sniper', 'shotgun', 'lmg', 'pistol', 'knife']);
+const VALID_WEAPON_IDS = new Set(['ar', 'ak47', 'm13', 'smg', 'fennec', 'cbr4', 'sniper', 'locus', 'shotgun', 'lmg', 'pistol', 'knife']);
 const VALID_MP_SUBMODES = new Set(['tdm', 'hardpoint', 'duel', 'ffa', 'snd']);
 const POS_HISTORY_MAX = 6;
 const POS_HISTORY_LAG_MS = 250;
@@ -87,18 +87,25 @@ function generateRecoveryCode() {
 
 const WEAPON_CAPS = {
   'DLQ-PX SNIPER': 165,
+  'DL Q33 SNIPER': 165,
+  'LOCUS SNIPER': 165,
   'SNIPER': 165,
   'KRM-PX SHOTGUN': 165,
+  'KRM-262 SHOTGUN': 165,
   'SHOTGUN': 165,
   'COMBAT KNIFE': 105,
   'KNIFE': 105,
   'DEAGLE-PX': 85,
   'PISTOL': 85,
   'M4-PX AR': 65,
+  'AK-47 AR': 68,
+  'M13 AR': 60,
   'AR': 65,
   'RPD-PX LMG': 65,
   'LMG': 65,
   'MP5-PX SMG': 55,
+  'FENNEC SMG': 52,
+  'CBR4 SMG': 55,
   'SMG': 55,
   'PURIFIER': 45,
   'ROADKILL': 180,
@@ -305,14 +312,14 @@ function defaultProfile() {
     secondaryId: 'pistol',
     camoId: 'default',
     opticId: 'reddot',
-    weaponXp: { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0 },
+    weaponXp: { ar: 0, ak47: 0, m13: 0, smg: 0, fennec: 0, cbr4: 0, sniper: 0, locus: 0, shotgun: 0, lmg: 0, pistol: 0 },
     gunsmith: {},
     matchHistory: [],
   };
 }
 
 function sanitizeWeaponXp(raw, prev = {}) {
-  const out = { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0 };
+  const out = { ar: 0, ak47: 0, m13: 0, smg: 0, fennec: 0, cbr4: 0, sniper: 0, locus: 0, shotgun: 0, lmg: 0, pistol: 0 };
   const keys = Object.keys(out);
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
@@ -327,7 +334,7 @@ function sanitizeGunsmith(raw, prev = {}) {
   const src = raw && typeof raw === 'object' ? raw : (prev && typeof prev === 'object' ? prev : {});
   const validSlots = ['muzzle', 'barrel', 'underbarrel', 'magazine', 'stock'];
   const out = {};
-  for (const wid of ['ar', 'smg', 'sniper', 'shotgun', 'lmg', 'pistol']) {
+  for (const wid of ['ar', 'ak47', 'm13', 'smg', 'fennec', 'cbr4', 'sniper', 'locus', 'shotgun', 'lmg', 'pistol']) {
     const cfg = src[wid];
     if (!cfg || typeof cfg !== 'object') continue;
     const entry = {};

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createStylizedMaterial } from './pixelArt.js';
 import { assetManager } from './assetLoader.js';
-import { WEAPON_CAMOS } from './weapons.js';
+import { WEAPON_CAMOS, getWeaponCamoTexture } from './weapons.js';
 
 /**
  * 6 selectable CODM pixel operators (including CC0 GLB Reaper with voxel fallback).
@@ -548,20 +548,24 @@ export class CharacterRig {
 
     const camo = WEAPON_CAMOS.find((c) => c.id === camoId) || WEAPON_CAMOS[0];
     const hasCamo = camo.id !== 'default' && camo.primary != null;
+    const camoTex = hasCamo ? getWeaponCamoTexture(camo) : null;
 
     const makeWepMat = (defaultHex, camoSlot = null, emissiveBoost = 0.04) => {
       let col = defaultHex;
       let boost = emissiveBoost;
+      let tex = null;
       if (hasCamo && camoSlot === 'primary') {
-        col = camo.primary;
-        boost = 0.1;
+        col = camoTex ? 0xffffff : camo.primary;
+        tex = camoTex;
+        boost = camo.rarity === 'mythic' ? 0.18 : 0.1;
       } else if (hasCamo && camoSlot === 'accent' && camo.accent != null) {
         col = camo.accent;
-        boost = 0.22;
+        boost = camo.rarity === 'mythic' ? 0.34 : 0.22;
       }
       return new THREE.MeshLambertMaterial({
         color: col,
-        emissive: col,
+        map: tex,
+        emissive: hasCamo && camoSlot === 'primary' ? camo.primary : col,
         emissiveIntensity: boost,
         flatShading: true,
       });
@@ -627,6 +631,44 @@ export class CharacterRig {
       addBox(g, 0.01, 0.012, 0.24, 0, 0.046, -0.19, edgeMat);
       muzzleY = 0.02;
       muzzleZ = -0.32;
+    } else if (weaponId === 'ak47') {
+      const woodMat = makeWepMat(0x7c4a24, 'primary');
+      addBox(g, 0.082, 0.092, 0.34, 0, 0.05, -0.1, darkMat);
+      addBox(g, 0.072, 0.068, 0.22, 0, 0.055, -0.34, woodMat);
+      addBox(g, 0.032, 0.032, 0.2, 0, 0.06, -0.54, steelMat);
+      addBox(g, 0.044, 0.18, 0.07, 0, -0.08, -0.2, accentMat, 0.35, 0, 0); // banana mag
+      addBox(g, 0.06, 0.08, 0.18, 0, 0.04, 0.14, woodMat);
+      muzzleY = 0.06;
+      muzzleZ = -0.66;
+    } else if (weaponId === 'm13') {
+      addBox(g, 0.076, 0.09, 0.34, 0, 0.05, -0.1, darkMat);
+      addBox(g, 0.068, 0.072, 0.24, 0, 0.055, -0.34, accentMat);
+      addBox(g, 0.046, 0.046, 0.18, 0, 0.06, -0.52, gripMat); // suppressor
+      addBox(g, 0.044, 0.17, 0.068, 0, -0.07, -0.18, darkMat, 0.16, 0, 0);
+      addBox(g, 0.052, 0.072, 0.15, 0, 0.045, 0.12, accentMat);
+      muzzleY = 0.06;
+      muzzleZ = -0.64;
+    } else if (weaponId === 'fennec') {
+      addBox(g, 0.072, 0.088, 0.24, 0, 0.055, -0.08, darkMat);
+      addBox(g, 0.066, 0.12, 0.11, 0, -0.01, -0.16, accentMat, 0.22, 0, 0);
+      addBox(g, 0.038, 0.038, 0.12, 0, 0.055, -0.26, steelMat);
+      addBox(g, 0.036, 0.18, 0.044, 0, -0.1, -0.2, gripMat, 0.28, 0, 0);
+      muzzleY = 0.055;
+      muzzleZ = -0.34;
+    } else if (weaponId === 'cbr4') {
+      addBox(g, 0.076, 0.115, 0.38, 0, 0.04, -0.1, darkMat);
+      addBox(g, 0.062, 0.028, 0.26, 0, 0.11, -0.12, accentMat); // top P90 mag
+      addBox(g, 0.038, 0.038, 0.1, 0, 0.06, -0.34, steelMat);
+      muzzleY = 0.06;
+      muzzleZ = -0.4;
+    } else if (weaponId === 'locus') {
+      addBox(g, 0.08, 0.095, 0.42, 0, 0.05, -0.12, darkMat);
+      addBox(g, 0.086, 0.024, 0.28, 0, 0.04, -0.16, accentMat);
+      addBox(g, 0.038, 0.038, 0.48, 0, 0.07, -0.56, steelMat);
+      addBox(g, 0.056, 0.056, 0.28, 0, 0.145, -0.14, gripMat);
+      addBox(g, 0.058, 0.085, 0.18, 0, 0.045, 0.15, darkMat);
+      muzzleY = 0.07;
+      muzzleZ = -0.88;
     } else {
       // Default AR (M4-PX)
       addBox(g, 0.08, 0.095, 0.34, 0, 0.05, -0.1, darkMat);
@@ -637,6 +679,14 @@ export class CharacterRig {
       addBox(g, 0.062, 0.08, 0.15, 0, 0.045, 0.12, darkMat); // stock
       muzzleY = 0.06;
       muzzleZ = -0.62;
+    }
+
+    // Add glowing 3D Mythic/Legendary wing fins & floating core in Third-Person & Lobby View!
+    if (camo && camo.blueprint3D && weaponId !== 'knife') {
+      const mythGlow = new THREE.MeshBasicMaterial({ color: camo.accent || 0xfde047 });
+      addBox(g, 0.016, 0.05, 0.24, -0.058, 0.085, -0.16, mythGlow, 0.1, -0.15, 0.45);
+      addBox(g, 0.016, 0.05, 0.24, 0.058, 0.085, -0.16, mythGlow, 0.1, 0.15, -0.45);
+      addBox(g, 0.032, 0.032, 0.032, 0, 0.175, -0.18, mythGlow, 0.7, 0.7, 0);
     }
 
     this._weaponVisualGroup = g;

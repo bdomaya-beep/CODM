@@ -46,13 +46,32 @@ function formatClock(totalSeconds) {
 
 function weaponSilhouetteSvg(weaponId) {
   const id = String(weaponId || 'ar').toLowerCase();
-  if (id === 'sniper') {
+  if (id === 'sniper' || id === 'locus') {
     return `<svg viewBox="0 0 64 24" fill="currentColor" aria-hidden="true">
       <rect x="20" y="3" width="17" height="3.2" rx="1"/>
       <rect x="24" y="6" width="2" height="3"/>
       <rect x="33" y="6" width="2" height="3"/>
       <path d="M2 12h12l3-3h24v2h19v2.2H41l-2 2.2h-8l-1 5.6h-3.4l.8-5.6h-6.6l-2.6 5.4h-3.4l2-5.4H13l-2.5 3.6H2z"/>
       <rect x="57" y="10" width="5" height="4.2" rx="0.6"/>
+    </svg>`;
+  }
+  if (id === 'ak47') {
+    return `<svg viewBox="0 0 64 24" fill="currentColor" aria-hidden="true">
+      <path d="M2 11l11-1 3-2.5h22l1.5 2h19v2.6H40v2.2h-3l3 7.2h-4.2l-3.4-7.2h-9l-2.6 5.4H17l2-5.4H13l-3 4.2H2z"/>
+      <rect x="46" y="6.8" width="2.5" height="3.6"/>
+    </svg>`;
+  }
+  if (id === 'fennec') {
+    return `<svg viewBox="0 0 64 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 8h28l3 2h10v3H42l-2 4h-5l1.5 5.8h-3.6L31 17h-7l-2.4 4.8H18l2-4.8h-5l-4 3H9V10z"/>
+      <rect x="20" y="5.8" width="10" height="2.4" rx="0.6"/>
+    </svg>`;
+  }
+  if (id === 'cbr4') {
+    return `<svg viewBox="0 0 64 24" fill="currentColor" aria-hidden="true">
+      <path d="M8 9h38l4 2h6v3h-6l-2 3.5H13l-5 1.5z"/>
+      <rect x="16" y="6.2" width="24" height="2.8" rx="1"/>
+      <rect x="18" y="12.5" width="9" height="3" rx="1" fill="#071019"/>
     </svg>`;
   }
   if (id === 'smg') {
@@ -4848,7 +4867,7 @@ export class HUDController {
       const isLocked = Boolean(camo.locked) || (reqKills > 0 && killsCount < reqKills);
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'camo-swatch-btn';
+      btn.className = `camo-swatch-btn rarity-${camo.rarity || 'common'}`;
       if (camo.id === selectedCamoId) btn.classList.add('selected');
       if (isLocked) {
         btn.classList.add('locked');
@@ -4857,7 +4876,7 @@ export class HUDController {
 
       const chip = document.createElement('span');
       chip.className = 'camo-chip';
-      chip.style.backgroundColor = camo.swatch || '#4a5568';
+      chip.style.background = camo.swatch || '#4a5568';
 
       const label = document.createElement('span');
       label.textContent = isLocked ? `${camo.name || camo.id} (${reqKills}K)` : (camo.name || camo.id);
@@ -5641,7 +5660,7 @@ export class HUDController {
           this.opticOverlayEl.classList.remove('hidden');
           this.opticOverlayEl.classList.add(`optic-${validOptic}`);
           if (this.opticTagEl) {
-            const tagMap = { reddot: 'RED DOT 1.25X', holo: 'HOLO 1.35X', x2: 'TACTICAL 2.0X', x4: 'ACOG 4.0X' };
+            const tagMap = { reddot: 'REFLEX 1.25X', holo: 'HOLO 1.35X', x2: 'TACTICAL 2.0X', x4: 'ACOG 4.0X' };
             this.opticTagEl.textContent = tagMap[validOptic] || '';
           }
         } else {

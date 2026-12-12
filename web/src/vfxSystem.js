@@ -629,6 +629,57 @@ export class VFXSystem {
   }
 
   /**
+   * Spawns a dramatic CODM Mythic / Legendary elimination particle burst using the pooled InstancedMesh (0 extra draw calls!).
+   * Styles: 'lotus_flames' | 'glorious_blaze' | 'morningstar' | 'radiance' | 'zealot' | 'darkmatter'
+   */
+  spawnMythicKillEffect(pos, style = 'lotus_flames') {
+    if (!pos || !style) return;
+    const palettes = {
+      lotus_flames:   [0xfde047, 0xff7a1a, 0xff2e55, 0xfff3a1],
+      glorious_blaze: [0xff4500, 0xf97316, 0xfacc15, 0xef4444],
+      morningstar:    [0xff2e55, 0xfde047, 0xffffff, 0x991b1b],
+      radiance:       [0x38f2ff, 0x06b6d4, 0xe0f2fe, 0x3b82f6],
+      zealot:         [0x4ade80, 0x22c55e, 0xbef264, 0x10b981],
+      darkmatter:     [0xd946ef, 0x9333ea, 0xf472b6, 0x818cf8],
+    };
+    const palette = palettes[style] || palettes.lotus_flames;
+    const isPillar = style === 'radiance' || style === 'morningstar';
+    const count = 24;
+
+    for (let i = 0; i < count; i++) {
+      const idx = this._sparkCursor;
+      this._sparkCursor = (this._sparkCursor + 1) % SPARK_POOL_SIZE;
+      const s = this._sparks[idx];
+      s.active = true;
+      s.age = 0;
+      s.life = 0.52 + Math.random() * 0.34;
+      s.gravity = isPillar ? 4.5 : (style === 'lotus_flames' ? 2.8 : -6.5);
+      s.size = 0.14 + Math.random() * 0.16;
+
+      const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+      const rad = isPillar ? (0.18 + Math.random() * 0.38) : (0.15 + Math.random() * 0.25);
+      s.pos.set(
+        pos.x + Math.cos(ang) * rad,
+        pos.y + (isPillar ? Math.random() * 1.4 : 0.4 + Math.random() * 0.9),
+        pos.z + Math.sin(ang) * rad
+      );
+
+      const hSpd = isPillar ? (1.2 + Math.random() * 2.2) : (3.2 + Math.random() * 5.2);
+      const vSpd = isPillar ? (5.5 + Math.random() * 5.0) : (2.6 + Math.random() * 4.8);
+      s.vel.set(Math.cos(ang) * hSpd, vSpd, Math.sin(ang) * hSpd);
+      s.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+
+      const hex = palette[i % palette.length];
+      this._color.setHex(hex);
+      this._sparkMesh.setColorAt(idx, this._color);
+    }
+
+    this.flashMuzzleLight(pos, palette[0], 5.5, 0.22);
+    this._sparkColorDirty = true;
+    this._sparkDirty = true;
+  }
+
+  /**
    * Spawns a billowing volumetric-style pixel smoke grenade cloud that blocks bot LOS.
    */
   spawnSmokeCloud(pos, radius = 6.5, duration = 9.0) {

@@ -276,7 +276,7 @@ function loadProfile() {
     viewMode: 'fpp',
     opticId: 'reddot',
     name: 'GHOST-OP',
-    weaponXp: { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0 },
+    weaponXp: { ar: 0, ak47: 0, m13: 0, smg: 0, fennec: 0, cbr4: 0, sniper: 0, locus: 0, shotgun: 0, lmg: 0, pistol: 0 },
     gunsmith: {},
     matchHistory: []
   };
@@ -321,7 +321,7 @@ function loadProfile() {
       viewMode: 'fpp',
       opticId: validOptic,
       name: rawName || 'GHOST-OP',
-      weaponXp: parsed.weaponXp && typeof parsed.weaponXp === 'object' ? { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0, ...parsed.weaponXp } : { ar: 0, smg: 0, sniper: 0, shotgun: 0, lmg: 0, pistol: 0 },
+      weaponXp: parsed.weaponXp && typeof parsed.weaponXp === 'object' ? { ar: 0, ak47: 0, m13: 0, smg: 0, fennec: 0, cbr4: 0, sniper: 0, locus: 0, shotgun: 0, lmg: 0, pistol: 0, ...parsed.weaponXp } : { ar: 0, ak47: 0, m13: 0, smg: 0, fennec: 0, cbr4: 0, sniper: 0, locus: 0, shotgun: 0, lmg: 0, pistol: 0 },
       gunsmith: parsed.gunsmith && typeof parsed.gunsmith === 'object' ? parsed.gunsmith : {},
       matchHistory: Array.isArray(parsed.matchHistory) ? parsed.matchHistory.slice(0, 10) : []
     };
@@ -5837,11 +5837,14 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
     tracerStart = _tppMuzzlePos;
   }
 
+  const bpInfo = weaponSystem.getActiveBlueprintInfo ? weaponSystem.getActiveBlueprintInfo() : null;
+  const shotTracerColor = (bpInfo && bpInfo.tracerColor) ? bpInfo.tracerColor : (config.tracerColor || 0xffcc66);
+
   // Gunfire VFX: dynamic muzzle flash point light + 1-draw-call pooled shell casing ejection
   vfxSystem.flashMuzzleLight(
     tracerStart,
-    config.tracerColor || 0xffcc66,
-    config.id === 'sniper' ? 4.2 : 3.2,
+    shotTracerColor,
+    config.type === 'sniper' ? 4.2 : 3.2,
     0.055
   );
   _ejectFwd.set(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
@@ -5958,7 +5961,7 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
       tracerStart,
       finalHitPoint,
       finalNormal,
-      config.tracerColor,
+      shotTracerColor,
       config.tracerDuration
     );
   }
@@ -5967,7 +5970,7 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
     netClient.sendShoot({
       from: { x: tracerStart.x, y: tracerStart.y, z: tracerStart.z },
       to: { x: firstShotEndPoint.x, y: firstShotEndPoint.y, z: firstShotEndPoint.z },
-      color: config.tracerColor,
+      color: shotTracerColor,
       weaponId: config.id
     });
   }
@@ -5997,6 +6000,9 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
       if (res.brokeArmor) anyBrokeArmor = true;
       if (info.hitPoint) {
         vfxSystem.spawnHitSparks(info.hitPoint, info.hitNormal, res.hitArmor ? 'armor' : 'blood');
+        if (res.killed && bpInfo && bpInfo.killEffect && vfxSystem.spawnMythicKillEffect) {
+          vfxSystem.spawnMythicKillEffect(info.hitPoint, bpInfo.killEffect);
+        }
         spawnWorldDamageNumber(info.hitPoint, info.totalDamage, {
           isHeadshot: info.anyHeadshot,
           hitArmor: res.hitArmor

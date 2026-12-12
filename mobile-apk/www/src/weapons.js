@@ -62,8 +62,8 @@ export const WEAPON_CATALOG = {
   },
   sniper: {
     id: 'sniper',
-    name: 'DLQ-PX SNIPER',
-    shortName: 'DLQ-PX',
+    name: 'DL Q33 SNIPER',
+    shortName: 'DL Q33',
     type: 'sniper',
     ammoType: 'sniper',
     fireMode: 'bolt',
@@ -90,8 +90,8 @@ export const WEAPON_CATALOG = {
   },
   shotgun: {
     id: 'shotgun',
-    name: 'KRM-PX SHOTGUN',
-    shortName: 'KRM-PX',
+    name: 'KRM-262 SHOTGUN',
+    shortName: 'KRM-262',
     type: 'shotgun',
     ammoType: 'shotgun',
     fireMode: 'semi',
@@ -200,15 +200,160 @@ export const WEAPON_CATALOG = {
     hipPos: [0.24, -0.22, -0.38],
     adsPos: [0.24, -0.22, -0.38],
   },
+  ak47: {
+    id: 'ak47',
+    name: 'AK-47 AR',
+    shortName: 'AK-47',
+    type: 'ar',
+    ammoType: 'heavy',
+    fireMode: 'auto',
+    pellets: 1,
+    isMelee: false,
+    damage: 36,
+    headshotMult: 1.55,
+    rpm: 545,
+    range: 98,
+    magSize: 30,
+    reloadTime: 1.75,
+    hipSpread: 2.6,
+    adsSpread: 0.52,
+    kickback: 0.078,
+    recoilUp: 0.036,
+    recoilSide: 0.015,
+    adsFov: 55,
+    useScopeOverlay: false,
+    moveSpeedMult: 0.98,
+    tracerColor: 0xffc857,
+    tracerDuration: 0.048,
+    hipPos: [0.26, -0.24, -0.46],
+    adsPos: [0.0, -0.175, -0.34],
+  },
+  m13: {
+    id: 'm13',
+    name: 'M13 AR',
+    shortName: 'M13',
+    type: 'ar',
+    ammoType: 'heavy',
+    fireMode: 'auto',
+    pellets: 1,
+    isMelee: false,
+    damage: 26,
+    headshotMult: 1.5,
+    rpm: 860,
+    range: 88,
+    magSize: 40,
+    reloadTime: 1.55,
+    hipSpread: 2.1,
+    adsSpread: 0.38,
+    kickback: 0.046,
+    recoilUp: 0.02,
+    recoilSide: 0.01,
+    adsFov: 56,
+    useScopeOverlay: false,
+    moveSpeedMult: 1.01,
+    tracerColor: 0xff7b54,
+    tracerDuration: 0.042,
+    hipPos: [0.25, -0.235, -0.45],
+    adsPos: [0.0, -0.174, -0.33],
+  },
+  fennec: {
+    id: 'fennec',
+    name: 'FENNEC SMG',
+    shortName: 'FENNEC',
+    type: 'smg',
+    ammoType: 'light',
+    fireMode: 'auto',
+    pellets: 1,
+    isMelee: false,
+    damage: 19,
+    headshotMult: 1.35,
+    rpm: 1110,
+    range: 46,
+    magSize: 35,
+    reloadTime: 1.28,
+    hipSpread: 3.1,
+    adsSpread: 1.05,
+    kickback: 0.03,
+    recoilUp: 0.015,
+    recoilSide: 0.016,
+    adsFov: 61,
+    useScopeOverlay: false,
+    moveSpeedMult: 1.07,
+    tracerColor: 0x67e8f9,
+    tracerDuration: 0.035,
+    hipPos: [0.23, -0.225, -0.4],
+    adsPos: [0.0, -0.172, -0.3],
+  },
+  cbr4: {
+    id: 'cbr4',
+    name: 'CBR4 SMG',
+    shortName: 'CBR4',
+    type: 'smg',
+    ammoType: 'light',
+    fireMode: 'auto',
+    pellets: 1,
+    isMelee: false,
+    damage: 23,
+    headshotMult: 1.4,
+    rpm: 800,
+    range: 64,
+    magSize: 50,
+    reloadTime: 1.5,
+    hipSpread: 3.0,
+    adsSpread: 0.88,
+    kickback: 0.036,
+    recoilUp: 0.017,
+    recoilSide: 0.012,
+    adsFov: 59,
+    useScopeOverlay: false,
+    moveSpeedMult: 1.04,
+    tracerColor: 0x38bdf8,
+    tracerDuration: 0.04,
+    hipPos: [0.235, -0.23, -0.41],
+    adsPos: [0.0, -0.174, -0.31],
+  },
+  locus: {
+    id: 'locus',
+    name: 'LOCUS SNIPER',
+    shortName: 'LOCUS',
+    type: 'sniper',
+    ammoType: 'sniper',
+    fireMode: 'bolt',
+    pellets: 1,
+    isMelee: false,
+    damage: 98,
+    headshotMult: 1.55,
+    rpm: 64,
+    range: 145,
+    magSize: 6,
+    reloadTime: 1.95,
+    hipSpread: 5.5,
+    adsSpread: 0.04,
+    kickback: 0.125,
+    recoilUp: 0.082,
+    recoilSide: 0.018,
+    adsFov: 20,
+    useScopeOverlay: true,
+    moveSpeedMult: 0.99,
+    tracerColor: 0x38e0ff,
+    tracerDuration: 0.085,
+    hipPos: [0.265, -0.245, -0.49],
+    adsPos: [0.0, -0.18, -0.35],
+  },
 };
 
 /**
- * Ordered array of all 7 weapon configs.
+ * Ordered array of all 12 CODM weapon configs.
  */
 export const WEAPON_CONFIGS = [
   WEAPON_CATALOG.ar,
+  WEAPON_CATALOG.ak47,
+  WEAPON_CATALOG.m13,
   WEAPON_CATALOG.smg,
+  WEAPON_CATALOG.fennec,
+  WEAPON_CATALOG.cbr4,
   WEAPON_CATALOG.sniper,
+  WEAPON_CATALOG.locus,
   WEAPON_CATALOG.shotgun,
   WEAPON_CATALOG.lmg,
   WEAPON_CATALOG.pistol,
@@ -393,27 +538,240 @@ export const CODM_CLASSES = [
 ];
 
 /**
- * 5 Gunsmith Lite weapon camos applied across all 7 voxel weapon models.
+ * 18 CODM Weapon Skins & Famous 3D Mythic / Legendary Blueprints.
+ * Mythic & Legendary blueprints attach real animated 3D geometry kits, custom tracers & kill bursts!
  */
 export const WEAPON_CAMOS = [
-  { id: 'default', name: 'TACTICAL', primary: null, accent: null, swatch: '#4a5568' },
-  { id: 'gold', name: 'GOLD', primary: 0xd9a726, accent: 0xffe885, swatch: '#f2c12e' },
-  { id: 'carbon', name: 'CARBON', primary: 0x1c2028, accent: 0x5c687a, swatch: '#2b313c' },
-  { id: 'cyber', name: 'CYBER', primary: 0x152642, accent: 0x00f0ff, swatch: '#00e5ff' },
-  { id: 'crimson', name: 'CRIMSON', primary: 0x4a1018, accent: 0xff2e44, swatch: '#ff2e44' },
-  { id: 'diamond', name: 'DIAMOND', primary: 0xdbeafe, accent: 0x38bdf8, swatch: '#bae6fd', unlockKills: 25 },
-  { id: 'damascus', name: 'DAMASCUS', primary: 0x1e3a8a, accent: 0xf43f5e, swatch: '#6366f1', unlockKills: 60 },
+  { id: 'default',        name: 'TACTICAL',            rarity: 'common',    primary: null,     accent: null,     swatch: '#4a5568', pattern: null },
+  // Famous Iconic 3D Mythic & Legendary Blueprints (3D Geometry + Live Animation + Kill FX!)
+  { id: 'lotus_flames',   name: 'DLQ LOTUS FLAMES',    rarity: 'mythic',    primary: 0x2a0f18, accent: 0xff8c1a, swatch: 'linear-gradient(135deg,#3b0a18,#ff5e1a,#fde047)', pattern: 'lotus',    blueprint3D: 'lotus_flames',   tracerColor: 0xffa629, killEffect: 'lotus_flames' },
+  { id: 'glorious_blaze', name: 'KRM GLORIOUS BLAZE',  rarity: 'legendary', primary: 0x24120e, accent: 0xff4500, swatch: 'linear-gradient(135deg,#1c0e0c,#ea580c,#facc15)', pattern: 'molten',   blueprint3D: 'glorious_blaze', tracerColor: 0xff5a1f, killEffect: 'glorious_blaze' },
+  { id: 'morningstar',    name: 'M13 MORNINGSTAR',     rarity: 'mythic',    primary: 0x1a141c, accent: 0xff3b5c, swatch: 'linear-gradient(135deg,#141118,#ef4444,#fde047)', pattern: 'molten',   blueprint3D: 'morningstar',    tracerColor: 0xff4d6d, killEffect: 'morningstar' },
+  { id: 'radiance',       name: 'AK-47 RADIANCE',      rarity: 'mythic',    primary: 0x10253b, accent: 0x22e5ff, swatch: 'linear-gradient(135deg,#0c1b2e,#06b6d4,#e0f2fe)', pattern: 'circuit',  blueprint3D: 'radiance',       tracerColor: 0x38f2ff, killEffect: 'radiance' },
+  { id: 'zealot',         name: 'DLQ ZEALOT',          rarity: 'legendary', primary: 0x11241a, accent: 0x4ade80, swatch: 'linear-gradient(135deg,#0a1f14,#22c55e,#bef264)', pattern: 'hazard',   blueprint3D: 'zealot',         tracerColor: 0x4ade80, killEffect: 'zealot' },
+  { id: 'darkmatter',     name: 'DARK MATTER',         rarity: 'mythic',    primary: 0x1f0c36, accent: 0xc084fc, swatch: 'linear-gradient(135deg,#120524,#9333ea,#f472b6)', pattern: 'nebula',   blueprint3D: 'darkmatter',     tracerColor: 0xd946ef, killEffect: 'darkmatter' },
+  // Textured Epic, Rare & Completionist Skins
+  { id: 'carbon',         name: 'CARBON FIBER',        rarity: 'rare',      primary: 0x1c222c, accent: 0x64748b, swatch: 'linear-gradient(135deg,#181e27,#475569)', pattern: 'carbon' },
+  { id: 'glacier',        name: 'GLACIER',             rarity: 'rare',      primary: 0x1e4e6e, accent: 0x7dd3fc, swatch: 'linear-gradient(135deg,#0c4a6e,#7dd3fc)', pattern: 'glacier' },
+  { id: 'desert',         name: 'DESERT DIGI',         rarity: 'rare',      primary: 0x9a7b4f, accent: 0xd6bfa0, swatch: 'linear-gradient(135deg,#785c38,#d6bfa0)', pattern: 'digital' },
+  { id: 'toxic',          name: 'TOXIC HAZARD',        rarity: 'rare',      primary: 0x162418, accent: 0x84cc16, swatch: 'linear-gradient(135deg,#142818,#a3e635)', pattern: 'hazard' },
+  { id: 'cyber',          name: 'CYBER CIRCUIT',       rarity: 'epic',      primary: 0x0f2544, accent: 0x00f0ff, swatch: 'linear-gradient(135deg,#0c1e3a,#00f0ff)', pattern: 'circuit' },
+  { id: 'crimson',        name: 'CRIMSON DRAGON',      rarity: 'epic',      primary: 0x5c0f1a, accent: 0xff3b52, swatch: 'linear-gradient(135deg,#580c18,#f59e0b)', pattern: 'dragon' },
+  { id: 'samurai',        name: 'NEON SAMURAI',        rarity: 'epic',      primary: 0x26143d, accent: 0xf472b6, swatch: 'linear-gradient(135deg,#3b0764,#ec4899,#22d3ee)', pattern: 'samurai' },
+  { id: 'viper',          name: 'EMERALD VIPER',       rarity: 'epic',      primary: 0x0b3b2c, accent: 0x34d399, swatch: 'linear-gradient(135deg,#064e3b,#34d399)', pattern: 'scales' },
+  { id: 'gold',           name: 'GOLD PLATED',         rarity: 'epic',      primary: 0xd9a726, accent: 0xffe885, swatch: 'linear-gradient(135deg,#92630c,#fde047)', pattern: 'gold' },
+  { id: 'diamond',        name: 'DIAMOND',             rarity: 'legendary', primary: 0xdbeafe, accent: 0x38bdf8, swatch: 'linear-gradient(135deg,#e0f2fe,#38bdf8,#f8fafc)', pattern: 'diamond', unlockKills: 25 },
+  { id: 'damascus',       name: 'DAMASCUS',            rarity: 'legendary', primary: 0x1e3a8a, accent: 0xf43f5e, swatch: 'linear-gradient(135deg,#1e3a8a,#ec4899,#38bdf8)', pattern: 'damascus', unlockKills: 60 },
 ];
 
+const _camoTexCache = new Map();
+
+export function getWeaponCamoTexture(camo) {
+  if (!camo || !camo.pattern || typeof document === 'undefined') return null;
+  if (_camoTexCache.has(camo.id)) return _camoTexCache.get(camo.id);
+
+  const size = 64;
+  const cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return null;
+
+  const pHex = `#${(camo.primary ?? 0x334155).toString(16).padStart(6, '0')}`;
+  const aHex = `#${(camo.accent ?? 0x94a3b8).toString(16).padStart(6, '0')}`;
+  ctx.fillStyle = pHex;
+  ctx.fillRect(0, 0, size, size);
+
+  if (camo.pattern === 'carbon') {
+    for (let y = 0; y < size; y += 4) {
+      for (let x = 0; x < size; x += 4) {
+        ctx.fillStyle = ((x + y) % 8 === 0) ? '#2b3442' : '#11161f';
+        ctx.fillRect(x, y, 3, 3);
+      }
+    }
+  } else if (camo.pattern === 'glacier') {
+    ctx.fillStyle = '#0f3954';
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 12; i++) {
+      ctx.beginPath();
+      const sx = (i * 19) % size;
+      const sy = (i * 23) % size;
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + 16, sy + 9);
+      ctx.lineTo(sx + 7, sy + 20);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(186,230,253,0.28)';
+    ctx.fillRect(6, 8, 18, 12);
+    ctx.fillRect(34, 32, 22, 14);
+  } else if (camo.pattern === 'digital') {
+    const cols = ['#7a5c36', '#a8875a', '#4d3a22', '#d2b48c'];
+    for (let y = 0; y < size; y += 8) {
+      for (let x = 0; x < size; x += 8) {
+        ctx.fillStyle = cols[((x * 3 + y * 5) >> 3) % cols.length];
+        ctx.fillRect(x, y, 8, 8);
+      }
+    }
+  } else if (camo.pattern === 'hazard') {
+    ctx.fillStyle = '#121814';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#84cc16';
+    for (let i = -size; i < size * 2; i += 14) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 5, 0);
+      ctx.lineTo(i + 5 + size, size);
+      ctx.lineTo(i + size, size);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (camo.pattern === 'circuit') {
+    ctx.strokeStyle = '#00f0ff';
+    ctx.lineWidth = 2;
+    for (let i = 8; i < size; i += 16) {
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(i, i);
+      ctx.lineTo(i + 8, i + 8);
+      ctx.lineTo(size, i + 8);
+      ctx.stroke();
+      ctx.fillStyle = '#7df9ff';
+      ctx.fillRect(i - 2, i - 2, 4, 4);
+    }
+  } else if (camo.pattern === 'dragon' || camo.pattern === 'scales') {
+    const scaleStroke = camo.pattern === 'dragon' ? '#f59e0b' : '#34d399';
+    ctx.strokeStyle = scaleStroke;
+    ctx.lineWidth = 1.6;
+    for (let y = 0; y <= size + 8; y += 8) {
+      const off = ((y / 8) % 2) * 6;
+      for (let x = -8; x <= size + 8; x += 12) {
+        ctx.beginPath();
+        ctx.arc(x + off, y, 6, 0, Math.PI);
+        ctx.stroke();
+      }
+    }
+  } else if (camo.pattern === 'samurai') {
+    ctx.fillStyle = '#220f38';
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = '#f472b6';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, 54); ctx.lineTo(64, 10); ctx.stroke();
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, 32); ctx.lineTo(64, 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 62); ctx.lineTo(64, 34); ctx.stroke();
+  } else if (camo.pattern === 'gold') {
+    const grad = ctx.createLinearGradient(0, 0, size, size);
+    grad.addColorStop(0, '#9a6b11');
+    grad.addColorStop(0.45, '#fde047');
+    grad.addColorStop(0.55, '#fef9c3');
+    grad.addColorStop(1, '#b47b14');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    for (let y = 0; y < size; y += 6) ctx.fillRect(0, y, size, 1);
+  } else if (camo.pattern === 'nebula') {
+    const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 38);
+    grad.addColorStop(0, '#f472b6');
+    grad.addColorStop(0.45, '#6b21a8');
+    grad.addColorStop(1, '#120624');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 18; i++) {
+      ctx.fillRect((i * 17 + 5) % size, (i * 29 + 11) % size, 2, 2);
+    }
+  } else if (camo.pattern === 'lotus') {
+    const grad = ctx.createLinearGradient(0, 0, size, size);
+    grad.addColorStop(0, '#2a0812');
+    grad.addColorStop(0.5, '#7c1d18');
+    grad.addColorStop(1, '#2a0812');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.8;
+    for (let y = 8; y <= size; y += 16) {
+      for (let x = 8; x <= size; x += 16) {
+        ctx.beginPath();
+        ctx.moveTo(x, y - 7);
+        ctx.quadraticCurveTo(x + 7, y, x, y + 7);
+        ctx.quadraticCurveTo(x - 7, y, x, y - 7);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = 'rgba(255, 140, 26, 0.45)';
+    for (let i = 0; i < 8; i++) ctx.fillRect((i * 13) % size, (i * 19) % size, 3, 3);
+  } else if (camo.pattern === 'molten') {
+    ctx.fillStyle = '#1c1718';
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = '#ff4d1a';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath();
+      ctx.moveTo(0, i * 12);
+      ctx.lineTo(22, i * 12 + 6);
+      ctx.lineTo(44, i * 12 - 4);
+      ctx.lineTo(64, i * 12 + 4);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, 24); ctx.lineTo(22, 30); ctx.lineTo(44, 20); ctx.lineTo(64, 28); ctx.stroke();
+  } else if (camo.pattern === 'diamond') {
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    for (let y = 0; y < size; y += 12) {
+      for (let x = 0; x < size; x += 12) {
+        ctx.beginPath();
+        ctx.moveTo(x + 6, y);
+        ctx.lineTo(x + 12, y + 6);
+        ctx.lineTo(x + 6, y + 12);
+        ctx.lineTo(x, y + 6);
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+  } else if (camo.pattern === 'damascus') {
+    ctx.fillStyle = '#172554';
+    ctx.fillRect(0, 0, size, size);
+    for (let y = 0; y < size; y += 6) {
+      ctx.strokeStyle = y % 12 === 0 ? '#f43f5e' : '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let x = 0; x <= size; x += 8) {
+        const wy = y + Math.sin((x / size) * Math.PI * 2 + y * 0.25) * 3.5;
+        if (x === 0) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _camoTexCache.set(camo.id, tex);
+  return tex;
+}
+
 /**
- * 5 selectable CODM weapon optics (Iron, Red Dot, Holo, 2X Tactical, 4X ACOG).
+ * 5 selectable CODM weapon optics (Iron, Red Dot Crosshair, Holo Crosshair, 2X Tactical, 4X ACOG).
  */
 export const WEAPON_OPTICS = [
   { id: 'iron', name: 'IRON SIGHTS', zoomFov: null, spreadMult: 1.0, overlay: 'none', desc: 'Default open sights' },
-  { id: 'reddot', name: 'RED DOT', zoomFov: 54, spreadMult: 0.84, overlay: 'reddot', desc: '1.25x crisp red dot' },
-  { id: 'holo', name: 'HOLOGRAPHIC', zoomFov: 48, spreadMult: 0.78, overlay: 'holo', desc: '1.35x tactical holo ring' },
-  { id: 'x2', name: '2X TACTICAL', zoomFov: 36, spreadMult: 0.68, overlay: 'x2', desc: '2.0x mid-range scope' },
-  { id: 'x4', name: '4X ACOG', zoomFov: 24, spreadMult: 0.55, overlay: 'x4', desc: '3.2x precision optic' },
+  { id: 'reddot', name: 'RED CROSSHAIR', zoomFov: 54, spreadMult: 0.84, overlay: 'reddot', desc: '1.25x open reflex crosshair' },
+  { id: 'holo', name: 'HOLO CROSSHAIR', zoomFov: 48, spreadMult: 0.78, overlay: 'holo', desc: '1.35x cyan tactical crosshair' },
+  { id: 'x2', name: '2X TACTICAL', zoomFov: 36, spreadMult: 0.68, overlay: 'x2', desc: '2.0x precision crosshair scope' },
+  { id: 'x4', name: '4X ACOG', zoomFov: 24, spreadMult: 0.55, overlay: 'x4', desc: '3.2x illuminated crosshair scope' },
 ];
 
 /**
@@ -695,16 +1053,22 @@ export class WeaponSystem {
     this.armorPlateGroup.visible = false;
     this.camera.add(this.armorPlateGroup);
 
-    // Build all 7 blocky Pixel Gun 3D style weapon models keyed by id
+    // Build all 12 blocky CODM voxel weapon models keyed by id
     this.modelsById = {
       ar: this._buildARModel(),
+      ak47: this._buildAK47Model(),
+      m13: this._buildM13Model(),
       smg: this._buildSMGModel(),
+      fennec: this._buildFennecModel(),
+      cbr4: this._buildCBR4Model(),
       sniper: this._buildSniperModel(),
+      locus: this._buildLocusModel(),
       shotgun: this._buildShotgunModel(),
       lmg: this._buildLMGModel(),
       pistol: this._buildPistolModel(),
       knife: this._buildKnifeModel(),
     };
+    this._blueprintTime = 0;
     for (const id of Object.keys(this.modelsById)) {
       const m = this.modelsById[id];
       m.group.visible = false;
@@ -1357,6 +1721,441 @@ export class WeaponSystem {
     };
   }
 
+  _buildAK47Model() {
+    const group = new THREE.Group();
+    const steelDark = voxelMat(0x232830);
+    const steelMid = voxelMat(0x3f4754);
+    const wood = voxelMat(0x7c4a24, 0x1f1006, 0.25);
+    const steel = voxelMat(0x7c8798);
+    const gripDark = voxelMat(0x1b1e24);
+    const glove = voxelMat(0x3a495c);
+
+    // Classic stamped AK receiver + dust cover
+    addPart(group, 0.084, 0.096, 0.34, 0, 0.088, -0.02, steelDark, 0, 0, 0, 'primary');
+    addPart(group, 0.076, 0.026, 0.28, 0, 0.14, 0.0, steelMid, 0, 0, 0, 'accent');
+
+    // Movable AK charging handle
+    const boltMesh = new THREE.Group();
+    boltMesh.position.set(0.046, 0.105, -0.04);
+    addPart(boltMesh, 0.022, 0.018, 0.11, 0, 0, 0, steel, 0, 0, 0, 'accent');
+    addPart(boltMesh, 0.026, 0.016, 0.018, 0.014, 0, 0.03, steel);
+    group.add(boltMesh);
+
+    // Iconic AK wooden handguard & gas tube
+    addPart(group, 0.076, 0.056, 0.24, 0, 0.082, -0.29, wood, 0, 0, 0, 'primary');
+    addPart(group, 0.052, 0.034, 0.2, 0, 0.125, -0.27, wood, 0, 0, 0, 'accent');
+
+    // Barrel + iconic slanted muzzle brake + hooded front sight
+    addPart(group, 0.03, 0.03, 0.22, 0, 0.092, -0.5, steel);
+    addPart(group, 0.042, 0.042, 0.06, 0, 0.092, -0.61, steelDark);
+    addPart(group, 0.022, 0.058, 0.022, 0, 0.145, -0.53, steelDark);
+
+    const ironSightGroup = new THREE.Group();
+    addPart(ironSightGroup, 0.04, 0.018, 0.05, 0, 0.155, -0.06, steelDark);
+    group.add(ironSightGroup);
+    const opticMount = buildOpticMount();
+    opticMount.group.position.set(0, 0.152, -0.03);
+    group.add(opticMount.group);
+
+    // Iconic curved AK banana mag
+    const magMesh = new THREE.Group();
+    magMesh.position.set(0, 0.005, -0.14);
+    addPart(magMesh, 0.046, 0.12, 0.078, 0, -0.025, 0, steelMid, 0.22, 0, 0, 'primary');
+    addPart(magMesh, 0.044, 0.11, 0.074, 0, -0.125, -0.045, wood, 0.45, 0, 0, 'accent');
+    group.add(magMesh);
+
+    // Wooden stock + grip + gloved hands
+    addPart(group, 0.066, 0.082, 0.22, 0, 0.068, 0.24, wood, 0, 0, 0, 'primary');
+    addPart(group, 0.044, 0.11, 0.06, 0, -0.015, 0.09, gripDark, -0.26, 0, 0);
+    addPart(group, 0.072, 0.08, 0.08, 0.005, -0.02, 0.09, glove);
+    addPart(group, 0.078, 0.074, 0.09, -0.01, 0.045, -0.28, glove);
+
+    const muzzlePoint = new THREE.Object3D();
+    muzzlePoint.position.set(0, 0.092, -0.65);
+    group.add(muzzlePoint);
+    const muzzleFlash = buildMuzzleFlash(0xffb74d);
+    muzzlePoint.add(muzzleFlash);
+
+    return {
+      group, muzzlePoint, muzzleFlash, ironSightGroup, opticMount,
+      magMesh, magHomePos: magMesh.position.clone(),
+      boltMesh, boltHomePos: boltMesh.position.clone(),
+      slideMesh: null, slideHomePos: null, pumpMesh: null, pumpHomePos: null, topCoverMesh: null,
+    };
+  }
+
+  _buildM13Model() {
+    const group = new THREE.Group();
+    const matteDark = voxelMat(0x1f242c);
+    const alloyMid = voxelMat(0x3a4352);
+    const accentGlow = voxelMat(0xff5a36, 0x7c1d10, 0.45);
+    const steel = voxelMat(0x8894a6);
+    const glove = voxelMat(0x3a495c);
+
+    // Sleek futuristic MCX/M13 receiver + monolithic top rail
+    addPart(group, 0.076, 0.092, 0.34, 0, 0.09, -0.02, matteDark, 0, 0, 0, 'primary');
+    addPart(group, 0.056, 0.02, 0.52, 0, 0.142, -0.14, alloyMid, 0, 0, 0, 'accent');
+    addPart(group, 0.082, 0.012, 0.24, 0, 0.088, -0.12, accentGlow, 0, 0, 0, 'accent');
+
+    const boltMesh = new THREE.Group();
+    boltMesh.position.set(0.042, 0.1, -0.04);
+    addPart(boltMesh, 0.018, 0.018, 0.095, 0, 0, 0, steel);
+    group.add(boltMesh);
+
+    // Vented M-LOK handguard + integrated suppressor barrel
+    addPart(group, 0.068, 0.076, 0.26, 0, 0.094, -0.29, alloyMid, 0, 0, 0, 'primary');
+    addPart(group, 0.046, 0.046, 0.2, 0, 0.096, -0.5, matteDark, 0, 0, 0, 'accent'); // suppressor
+
+    const ironSightGroup = new THREE.Group();
+    addPart(ironSightGroup, 0.054, 0.012, 0.07, 0, 0.156, -0.03, matteDark);
+    addPart(ironSightGroup, 0.008, 0.04, 0.04, -0.022, 0.178, -0.03, matteDark);
+    addPart(ironSightGroup, 0.008, 0.04, 0.04, 0.022, 0.178, -0.03, matteDark);
+    addPart(ironSightGroup, 0.007, 0.007, 0.007, 0, 0.176, -0.03, new THREE.MeshBasicMaterial({ color: 0xff4d6d }));
+    group.add(ironSightGroup);
+    const opticMount = buildOpticMount();
+    opticMount.group.position.set(0, 0.152, -0.03);
+    group.add(opticMount.group);
+
+    // Extended 40-rd translucent/tactical mag
+    const magMesh = new THREE.Group();
+    magMesh.position.set(0, 0.005, -0.12);
+    addPart(magMesh, 0.044, 0.19, 0.07, 0, -0.05, 0, matteDark, 0.15, 0, 0, 'primary');
+    addPart(magMesh, 0.046, 0.022, 0.074, 0, -0.14, -0.015, accentGlow, 0.15, 0, 0, 'accent');
+    group.add(magMesh);
+
+    // Skeleton folding stock + hands
+    addPart(group, 0.052, 0.068, 0.18, 0, 0.078, 0.22, alloyMid, 0, 0, 0, 'primary');
+    addPart(group, 0.042, 0.105, 0.056, 0, -0.015, 0.08, matteDark, -0.22, 0, 0);
+    addPart(group, 0.07, 0.08, 0.08, 0.005, -0.02, 0.08, glove);
+    addPart(group, 0.074, 0.072, 0.088, -0.01, 0.05, -0.28, glove);
+
+    const muzzlePoint = new THREE.Object3D();
+    muzzlePoint.position.set(0, 0.096, -0.62);
+    group.add(muzzlePoint);
+    const muzzleFlash = buildMuzzleFlash(0xff7b54);
+    muzzlePoint.add(muzzleFlash);
+
+    return {
+      group, muzzlePoint, muzzleFlash, ironSightGroup, opticMount,
+      magMesh, magHomePos: magMesh.position.clone(),
+      boltMesh, boltHomePos: boltMesh.position.clone(),
+      slideMesh: null, slideHomePos: null, pumpMesh: null, pumpHomePos: null, topCoverMesh: null,
+    };
+  }
+
+  _buildFennecModel() {
+    const group = new THREE.Group();
+    const vectorDark = voxelMat(0x202630);
+    const vectorTan = voxelMat(0x525d70);
+    const cyanAccent = voxelMat(0x22d3ee, 0x0b5266, 0.5);
+    const steel = voxelMat(0x8894a6);
+    const glove = voxelMat(0x3a495c);
+
+    // Signature KRISS Vector / Fennec tall angled low-bore receiver shroud
+    addPart(group, 0.074, 0.09, 0.28, 0, 0.1, -0.06, vectorDark, 0, 0, 0, 'primary');
+    addPart(group, 0.068, 0.12, 0.13, 0, 0.02, -0.15, vectorTan, 0.22, 0, 0, 'primary'); // iconic angled vector housing!
+    addPart(group, 0.078, 0.014, 0.18, 0, 0.115, -0.08, cyanAccent, 0, 0, 0, 'accent');
+
+    const boltMesh = new THREE.Group();
+    boltMesh.position.set(0.04, 0.11, -0.08);
+    addPart(boltMesh, 0.016, 0.016, 0.07, 0, 0, 0, steel);
+    group.add(boltMesh);
+
+    // Compact stubby barrel + compensator
+    addPart(group, 0.036, 0.036, 0.12, 0, 0.088, -0.26, steel);
+    addPart(group, 0.044, 0.044, 0.045, 0, 0.088, -0.33, vectorDark, 0, 0, 0, 'accent');
+
+    const ironSightGroup = new THREE.Group();
+    addPart(ironSightGroup, 0.05, 0.012, 0.05, 0, 0.15, -0.06, vectorDark);
+    addPart(ironSightGroup, 0.008, 0.032, 0.016, 0, 0.168, -0.2, cyanAccent);
+    group.add(ironSightGroup);
+    const opticMount = buildOpticMount();
+    opticMount.group.position.set(0, 0.146, -0.05);
+    group.add(opticMount.group);
+
+    // Long forward-angled high-capacity Vector stick mag
+    const magMesh = new THREE.Group();
+    magMesh.position.set(0, -0.045, -0.175);
+    addPart(magMesh, 0.036, 0.21, 0.046, 0, -0.06, 0, vectorDark, 0.28, 0, 0, 'accent');
+    group.add(magMesh);
+
+    // Folding stub stock + hands
+    addPart(group, 0.044, 0.065, 0.15, 0, 0.085, 0.14, vectorTan, 0, 0, 0, 'primary');
+    addPart(group, 0.04, 0.095, 0.052, 0, 0.0, 0.04, vectorDark, -0.2, 0, 0);
+    addPart(group, 0.068, 0.076, 0.076, 0.005, -0.01, 0.04, glove);
+    addPart(group, 0.07, 0.07, 0.08, -0.01, 0.02, -0.16, glove);
+
+    const muzzlePoint = new THREE.Object3D();
+    muzzlePoint.position.set(0, 0.088, -0.37);
+    group.add(muzzlePoint);
+    const muzzleFlash = buildMuzzleFlash(0x67e8f9);
+    muzzlePoint.add(muzzleFlash);
+
+    return {
+      group, muzzlePoint, muzzleFlash, ironSightGroup, opticMount,
+      magMesh, magHomePos: magMesh.position.clone(),
+      boltMesh, boltHomePos: boltMesh.position.clone(),
+      slideMesh: null, slideHomePos: null, pumpMesh: null, pumpHomePos: null, topCoverMesh: null,
+    };
+  }
+
+  _buildCBR4Model() {
+    const group = new THREE.Group();
+    const p90Dark = voxelMat(0x212832);
+    const p90Body = voxelMat(0x3a4658);
+    const magAmber = voxelMat(0x38bdf8, 0x0c4a6e, 0.45);
+    const steel = voxelMat(0x7c8a9e);
+    const glove = voxelMat(0x3a495c);
+
+    // Iconic P90 / CBR4 futuristic bullpup monoblock hull
+    addPart(group, 0.078, 0.125, 0.44, 0, 0.065, -0.04, p90Dark, 0, 0, 0, 'primary');
+    addPart(group, 0.084, 0.05, 0.36, 0, 0.11, -0.06, p90Body, 0, 0, 0, 'primary');
+    addPart(group, 0.04, 0.04, 0.1, 0, 0.095, -0.3, steel);
+
+    const boltMesh = new THREE.Group();
+    boltMesh.position.set(0.044, 0.105, -0.18);
+    addPart(boltMesh, 0.016, 0.016, 0.055, 0, 0, 0, steel);
+    group.add(boltMesh);
+
+    // Signature horizontal top-mounted 50-rd P90 magazine!
+    const magMesh = new THREE.Group();
+    magMesh.position.set(0, 0.145, -0.08);
+    addPart(magMesh, 0.062, 0.028, 0.28, 0, 0, 0, magAmber, 0, 0, 0, 'accent');
+    group.add(magMesh);
+
+    const ironSightGroup = new THREE.Group();
+    addPart(ironSightGroup, 0.048, 0.026, 0.075, 0, 0.172, -0.16, p90Dark);
+    group.add(ironSightGroup);
+    const opticMount = buildOpticMount();
+    opticMount.group.position.set(0, 0.162, -0.15);
+    group.add(opticMount.group);
+
+    // Ergonomic bullpup thumbhole grip + hands
+    addPart(group, 0.068, 0.076, 0.076, 0.005, -0.01, 0.04, glove);
+    addPart(group, 0.072, 0.072, 0.08, -0.008, 0.01, -0.19, glove);
+
+    const muzzlePoint = new THREE.Object3D();
+    muzzlePoint.position.set(0, 0.095, -0.37);
+    group.add(muzzlePoint);
+    const muzzleFlash = buildMuzzleFlash(0x38bdf8);
+    muzzlePoint.add(muzzleFlash);
+
+    return {
+      group, muzzlePoint, muzzleFlash, ironSightGroup, opticMount,
+      magMesh, magHomePos: magMesh.position.clone(),
+      boltMesh, boltHomePos: boltMesh.position.clone(),
+      slideMesh: null, slideHomePos: null, pumpMesh: null, pumpHomePos: null, topCoverMesh: null,
+    };
+  }
+
+  _buildLocusModel() {
+    const group = new THREE.Group();
+    const chassis = voxelMat(0x2a3342);
+    const trim = voxelMat(0x4b5c74);
+    const neonCyan = voxelMat(0x38e0ff, 0x0e6b85, 0.55);
+    const steel = voxelMat(0x8f9db0);
+    const scopeDark = voxelMat(0x161b24);
+    const glove = voxelMat(0x3a495c);
+
+    // Sleek skeletal Locus bolt-action chassis
+    addPart(group, 0.08, 0.095, 0.42, 0, 0.088, -0.04, chassis, 0, 0, 0, 'primary');
+    addPart(group, 0.088, 0.024, 0.3, 0, 0.078, -0.08, neonCyan, 0, 0, 0, 'accent');
+    addPart(group, 0.066, 0.062, 0.3, 0, 0.09, -0.36, trim, 0, 0, 0, 'primary');
+
+    // Fluted long precision barrel + aggressive vented brake
+    addPart(group, 0.032, 0.032, 0.46, 0, 0.098, -0.68, steel);
+    addPart(group, 0.056, 0.048, 0.085, 0, 0.098, -0.92, scopeDark, 0, 0, 0, 'accent');
+
+    // Movable sniper bolt handle
+    const boltMesh = new THREE.Group();
+    boltMesh.position.set(0.048, 0.115, 0.04);
+    addPart(boltMesh, 0.045, 0.016, 0.018, 0.018, 0, 0, steel);
+    addPart(boltMesh, 0.024, 0.024, 0.024, 0.042, -0.01, 0, neonCyan, 0, 0, 0, 'accent');
+    group.add(boltMesh);
+
+    // High-power futuristic sniper scope
+    addPart(group, 0.056, 0.056, 0.32, 0, 0.175, -0.08, scopeDark);
+    addPart(group, 0.072, 0.072, 0.09, 0, 0.175, -0.26, trim, 0, 0, 0, 'accent');
+    addPart(group, 0.062, 0.062, 0.02, 0, 0.175, 0.085, neonCyan);
+
+    // Detachable 6-rd sniper mag + skeletal stock + hands
+    const magMesh = new THREE.Group();
+    magMesh.position.set(0, 0.015, -0.14);
+    addPart(magMesh, 0.052, 0.1, 0.095, 0, -0.02, 0, scopeDark, 0.08, 0, 0, 'primary');
+    group.add(magMesh);
+
+    addPart(group, 0.056, 0.086, 0.24, 0, 0.074, 0.26, chassis, 0, 0, 0, 'primary');
+    addPart(group, 0.074, 0.08, 0.08, 0.006, -0.02, 0.08, glove);
+    addPart(group, 0.078, 0.074, 0.09, -0.01, 0.04, -0.34, glove);
+
+    const muzzlePoint = new THREE.Object3D();
+    muzzlePoint.position.set(0, 0.098, -0.98);
+    group.add(muzzlePoint);
+    const muzzleFlash = buildMuzzleFlash(0x38e0ff);
+    muzzlePoint.add(muzzleFlash);
+
+    return {
+      group, muzzlePoint, muzzleFlash,
+      magMesh, magHomePos: magMesh.position.clone(),
+      boltMesh, boltHomePos: boltMesh.position.clone(),
+      slideMesh: null, slideHomePos: null, pumpMesh: null, pumpHomePos: null, topCoverMesh: null,
+    };
+  }
+
+  /**
+   * Builds real animated 3D Mythic / Legendary geometry kits mounted onto any weapon model!
+   * Supports: lotus_flames, glorious_blaze, morningstar, radiance, zealot, darkmatter.
+   */
+  _buildBlueprintKit(style) {
+    const kit = new THREE.Group();
+    kit.name = `BlueprintKit_${style}`;
+    const animParts = [];
+
+    const glowMat = (hex, opacity = 0.92) => new THREE.MeshBasicMaterial({
+      color: hex,
+      transparent: opacity < 1,
+      opacity,
+    });
+    const metalMat = (hex, emHex = 0x000000, emInt = 0.2) => voxelMat(hex, emHex, emInt);
+
+    if (style === 'lotus_flames') {
+      // DL Q33 — Lotus Flames MYTHIC: Sculpted flaming lotus petal fins + orbiting solar core!
+      const petalOuter = metalMat(0x521222, 0xff5a1a, 0.45);
+      const petalGold = glowMat(0xfde047, 0.94);
+      const emberGlow = glowMat(0xff5e1a, 0.9);
+      for (const side of [-1, 1]) {
+        const fin = new THREE.Group();
+        fin.position.set(side * 0.052, 0.115, -0.14);
+        addPart(fin, 0.014, 0.052, 0.22, side * 0.018, 0.016, 0, petalOuter, 0.1, side * 0.18, side * -0.45);
+        addPart(fin, 0.008, 0.022, 0.24, side * 0.032, 0.032, -0.02, petalGold, 0.1, side * 0.22, side * -0.55);
+        addPart(fin, 0.01, 0.036, 0.16, side * 0.016, -0.022, -0.12, emberGlow, -0.08, side * 0.15, side * 0.35);
+        kit.add(fin);
+        animParts.push({ obj: fin, kind: 'wing', side, baseRotZ: 0 });
+      }
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), petalGold);
+      core.position.set(0, 0.215, -0.22);
+      kit.add(core);
+      animParts.push({ obj: core, kind: 'spinFloat', baseY: 0.215, speed: 3.2 });
+    } else if (style === 'glorious_blaze') {
+      // KRM-262 — Glorious Blaze LEGENDARY: Molten thermal ribs + pulsing plasma furnace coils!
+      const shroud = metalMat(0x211412, 0x991b1b, 0.35);
+      const magma = glowMat(0xff5a1f, 0.95);
+      const solar = glowMat(0xfacc15, 0.95);
+      for (const side of [-1, 1]) {
+        addPart(kit, 0.016, 0.044, 0.3, side * 0.052, 0.095, -0.2, shroud);
+        for (let r = 0; r < 4; r++) {
+          const rib = addPart(kit, 0.012, 0.024, 0.032, side * 0.06, 0.1, -0.08 - r * 0.08, r % 2 === 0 ? magma : solar);
+          animParts.push({ obj: rib, kind: 'pulse', phase: r * 0.9 });
+        }
+      }
+      // Blazing muzzle furnace ring
+      const ring = addPart(kit, 0.064, 0.064, 0.026, 0, 0.095, -0.44, magma);
+      animParts.push({ obj: ring, kind: 'pulse', phase: 0 });
+    } else if (style === 'morningstar') {
+      // M13 — Morningstar MYTHIC: Obsidian Azrael angel wing blades + 4 hovering celestial shards!
+      const obsidian = metalMat(0x16121b, 0x7f1d1d, 0.35);
+      const crimson = glowMat(0xff2e55, 0.95);
+      const gold = glowMat(0xfde047, 0.95);
+      for (const side of [-1, 1]) {
+        const wing = new THREE.Group();
+        wing.position.set(side * 0.052, 0.125, -0.06);
+        addPart(wing, 0.012, 0.058, 0.26, side * 0.022, 0.022, 0.02, obsidian, 0.15, side * -0.14, side * -0.52);
+        addPart(wing, 0.008, 0.014, 0.28, side * 0.034, 0.044, 0.02, crimson, 0.15, side * -0.14, side * -0.52);
+        kit.add(wing);
+        animParts.push({ obj: wing, kind: 'wing', side, baseRotZ: 0 });
+      }
+      for (let i = 0; i < 4; i++) {
+        const shard = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.028, 0.012), i % 2 === 0 ? gold : crimson);
+        const sx = (i % 2 === 0 ? -1 : 1) * (0.045 + Math.floor(i / 2) * 0.022);
+        const sy = 0.195 + (i % 2) * 0.016;
+        const sz = -0.1 - i * 0.065;
+        shard.position.set(sx, sy, sz);
+        shard.rotation.set(0.35, 0.5, 0.4);
+        kit.add(shard);
+        animParts.push({ obj: shard, kind: 'spinFloat', baseY: sy, speed: 2.6 + i * 0.4 });
+      }
+    } else if (style === 'radiance') {
+      // AK-47 — Radiance MYTHIC: Floating decoupled magnetic alloy plates + spinning cyan arc core!
+      const alloy = metalMat(0x162b42, 0x06b6d4, 0.4);
+      const cyan = glowMat(0x38f2ff, 0.96);
+      for (const side of [-1, 1]) {
+        const plate = new THREE.Group();
+        plate.position.set(side * 0.062, 0.105, -0.2);
+        addPart(plate, 0.014, 0.048, 0.24, 0, 0, 0, alloy);
+        addPart(plate, 0.016, 0.01, 0.26, 0, 0.024, 0, cyan);
+        kit.add(plate);
+        animParts.push({ obj: plate, kind: 'levitate', side, baseX: side * 0.062 });
+      }
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), cyan);
+      core.position.set(0, 0.205, -0.18);
+      kit.add(core);
+      animParts.push({ obj: core, kind: 'spinFloat', baseY: 0.205, speed: 4.0 });
+    } else if (style === 'zealot') {
+      // DL Q33 — Zealot LEGENDARY: Toxic bio-plasma tubes & emerald predator shroud!
+      const darkBio = metalMat(0x12221a, 0x166534, 0.35);
+      const acid = glowMat(0x4ade80, 0.95);
+      for (const side of [-1, 1]) {
+        addPart(kit, 0.018, 0.02, 0.32, side * 0.052, 0.11, -0.22, acid);
+        addPart(kit, 0.024, 0.036, 0.05, side * 0.052, 0.11, -0.1, darkBio);
+        addPart(kit, 0.024, 0.036, 0.05, side * 0.052, 0.11, -0.32, darkBio);
+      }
+      const vial = addPart(kit, 0.034, 0.034, 0.09, 0, 0.168, -0.28, acid);
+      animParts.push({ obj: vial, kind: 'pulse', phase: 0.4 });
+    } else if (style === 'darkmatter') {
+      // Dark Matter MYTHIC: Orbiting cosmic singularity crystal + glowing nebula rails!
+      const violet = glowMat(0xd946ef, 0.95);
+      const neon = glowMat(0x818cf8, 0.9);
+      for (const side of [-1, 1]) {
+        addPart(kit, 0.012, 0.012, 0.34, side * 0.05, 0.11, -0.18, violet);
+      }
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), violet);
+      orb.position.set(0, 0.21, -0.2);
+      kit.add(orb);
+      animParts.push({ obj: orb, kind: 'spinFloat', baseY: 0.21, speed: 3.5 });
+      const ring = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.008, 0.068), neon);
+      ring.position.set(0, 0.21, -0.2);
+      kit.add(ring);
+      animParts.push({ obj: ring, kind: 'spinFloat', baseY: 0.21, speed: -2.8 });
+    }
+
+    kit.userData.animParts = animParts;
+    return kit;
+  }
+
+  _animateBlueprintFX(model) {
+    if (!model || !model.blueprintKit || !model.blueprintKit.visible) return;
+    const parts = model.blueprintKit.userData && model.blueprintKit.userData.animParts;
+    if (!parts || parts.length === 0) return;
+    const t = this._blueprintTime;
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (p.kind === 'spinFloat') {
+        p.obj.rotation.y = t * p.speed;
+        p.obj.rotation.x = Math.sin(t * 2.1 + i) * 0.35;
+        p.obj.position.y = p.baseY + Math.sin(t * 3.0 + i) * 0.009;
+      } else if (p.kind === 'wing') {
+        p.obj.rotation.z = p.baseRotZ + Math.sin(t * 2.6) * 0.07 * p.side;
+      } else if (p.kind === 'levitate') {
+        p.obj.position.x = p.baseX + Math.sin(t * 3.2) * 0.007 * p.side;
+        p.obj.position.y = 0.105 + Math.cos(t * 2.4) * 0.006;
+      } else if (p.kind === 'pulse') {
+        const s = 0.92 + Math.sin(t * 5.2 + (p.phase || 0)) * 0.14;
+        p.obj.scale.set(s, s, 1);
+      }
+    }
+  }
+
+  getActiveBlueprintInfo() {
+    const camo = WEAPON_CAMOS.find((c) => c.id === this._currentCamoId) || WEAPON_CAMOS[0];
+    return {
+      id: camo.id,
+      rarity: camo.rarity || 'common',
+      blueprint3D: camo.blueprint3D || null,
+      tracerColor: camo.tracerColor || null,
+      killEffect: camo.killEffect || null,
+    };
+  }
+
   _initVFXPools() {
     const tracerGeo = new THREE.BoxGeometry(1, 1, 1);
     for (let i = 0; i < TRACER_POOL_SIZE; i++) {
@@ -1788,6 +2587,7 @@ export class WeaponSystem {
   applyCamo(camoId = 'default') {
     const camo = WEAPON_CAMOS.find((c) => c.id === camoId) || WEAPON_CAMOS[0];
     this._currentCamoId = camo.id;
+    const camoTex = getWeaponCamoTexture(camo);
 
     for (const id of Object.keys(this.modelsById)) {
       const model = this.modelsById[id];
@@ -1799,23 +2599,44 @@ export class WeaponSystem {
         const targetHex = part === 'accent' ? camo.accent : camo.primary;
 
         if (camo.id === 'default' || targetHex == null) {
+          mat.map = null;
           mat.color.setHex(obj.userData.baseColor);
           if (mat.emissive) {
             mat.emissive.setHex(obj.userData.baseEmissive);
             mat.emissiveIntensity = obj.userData.baseEmissiveIntensity;
           }
+          mat.needsUpdate = true;
         } else {
-          mat.color.setHex(targetHex);
+          if (part === 'primary' && camoTex) {
+            mat.map = camoTex;
+            mat.color.setHex(0xffffff);
+          } else {
+            mat.map = null;
+            mat.color.setHex(targetHex);
+          }
           if (mat.emissive) {
             mat.emissive.setHex(targetHex);
+            const isMythic = camo.rarity === 'mythic' || camo.rarity === 'legendary';
             if (part === 'accent') {
-              mat.emissiveIntensity = camo.id === 'carbon' ? 0.14 : 0.28;
+              mat.emissiveIntensity = camo.id === 'carbon' ? 0.14 : (isMythic ? 0.42 : 0.28);
             } else {
-              mat.emissiveIntensity = camo.id === 'carbon' ? 0.08 : 0.14;
+              mat.emissiveIntensity = camo.id === 'carbon' ? 0.08 : (isMythic ? 0.22 : 0.14);
             }
           }
+          mat.needsUpdate = true;
         }
       });
+
+      // Attach or swap real 3D Mythic / Legendary Blueprint geometry kit (skip knife)
+      if (model.blueprintKit) {
+        model.group.remove(model.blueprintKit);
+        model.blueprintKit = null;
+      }
+      if (camo.blueprint3D && id !== 'knife') {
+        const kit = this._buildBlueprintKit(camo.blueprint3D);
+        model.group.add(kit);
+        model.blueprintKit = kit;
+      }
     }
   }
 
@@ -2058,6 +2879,8 @@ export class WeaponSystem {
     const activeModel = this._getActiveModel();
 
     // Cooldowns & timers
+    this._blueprintTime += safeDt;
+    this._animateBlueprintFX(activeModel);
     if (this._fireCooldown > 0) this._fireCooldown = Math.max(0, this._fireCooldown - safeDt);
     if (this._dryFireCooldown > 0) this._dryFireCooldown = Math.max(0, this._dryFireCooldown - safeDt);
     if (this._equipAnim > 0) this._equipAnim = Math.max(0, this._equipAnim - safeDt * 5.2);
