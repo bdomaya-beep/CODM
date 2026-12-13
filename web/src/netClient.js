@@ -102,6 +102,9 @@ export class NetClient {
     this._hostId = null;
     this._playerCount = 0;
     this._lanUrl = '';
+    this._pingMs = null;
+    this._wsPingTimer = null;
+    this._sbPingTimer = null;
 
     this._token = this._readStorage(AUTH_TOKEN_KEY);
     this._customServerUrl = this._sanitizeInitialCustomServerUrl(
@@ -155,8 +158,10 @@ export class NetClient {
       onKicked: null,
       onPlayerRevived: null,
       onWorldPing: null,
+      onPlayerPing: null,
       onPlayerReady: null,
       onRoomStart: null,
+      onPlayerEmote: null,
     };
 
     if (typeof window !== 'undefined') {
@@ -392,6 +397,10 @@ export class NetClient {
     return this._lanUrl;
   }
 
+  get pingMs() {
+    return this._pingMs;
+  }
+
   get account() {
     return this._account;
   }
@@ -605,6 +614,7 @@ export class NetClient {
         this._connected = true;
         this._sbReconnectDelay = 1500;
         this._trackLobbyPresence();
+        this._startSupabasePingLoop();
         this._emitStatus();
 
         if (this._pendingJoin) {
@@ -615,6 +625,8 @@ export class NetClient {
       } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
         if (!this._inRoom) {
           this._connected = false;
+          this._stopSupabasePingLoop();
+          this._pingMs = null;
         }
         this._lobbyChannel = null;
         try {
@@ -721,7 +733,38 @@ export class NetClient {
     this._takenLootSet.clear();
   }
 
+  _stopSupabasePingLoop() {
+    if (this._sbPingTimer) {
+      clearInterval(this._sbPingTimer);
+      this._sbPingTimer = null;
+    }
+  }
+
+  async _measureSupabaseRtt() {
+    if (!this._useSupabase || !this._connected) return;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const res = await this._sbRpc('codm_list_rooms', {});
+    if (!this._useSupabase || !this._connected) return;
+    if (res && res.ok) {
+      const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const rtt = Math.round(t1 - t0);
+      if (Number.isFinite(rtt) && rtt >= 0 && rtt < 30000) {
+        this._pingMs = Math.max(1, rtt);
+      }
+    }
+  }
+
+  _startSupabasePingLoop() {
+    this._stopSupabasePingLoop();
+    this._measureSupabaseRtt();
+    this._sbPingTimer = setInterval(() => {
+      this._measureSupabaseRtt();
+    }, 12000);
+  }
+
   _teardownSupabase() {
+    this._stopSupabasePingLoop();
+    this._pingMs = null;
     if (this._sbReconnectTimer) {
       clearTimeout(this._sbReconnectTimer);
       this._sbReconnectTimer = null;
@@ -762,7 +805,7 @@ export class NetClient {
     await this._sbRpc('codm_upsert_room', {
       p_code: this._roomCode,
       p_mode: this._roomMode || 'mp',
-      p_sub_mode: this._roomSubMode || 'tdm',
+      p_sub_mode: this._roomSubMode || (this._roomMode === 'br' ? 'solo' : 'tdm'),
       p_password: this._roomMeta.password || '',
       p_host_name: this._roomMeta.name || 'HOST',
       p_player_count: Math.max(1, this._playerCount),
@@ -787,7 +830,12 @@ export class NetClient {
 
     const code = sanitizeRoomCode(joinPayload.room);
     const reqMode = joinPayload.mode === 'br' ? 'br' : 'mp';
-    const reqSubMode = String(joinPayload.subMode || 'tdm');
+    const reqSubMode =
+      reqMode === 'br'
+        ? joinPayload.subMode === 'squad'
+          ? 'squad'
+          : 'solo'
+        : String(joinPayload.subMode || 'tdm');
     const reqPassword = String(joinPayload.password || '').trim().slice(0, 16);
     const displayName =
       String(joinPayload.name || (this._account && this._account.username) || 'GHOST-OP')
@@ -814,10 +862,14 @@ export class NetClient {
       roomExists && (verify.data.mode === 'br' || verify.data.mode === 'mp')
         ? verify.data.mode
         : reqMode;
-    const roomSubMode =
-      roomMode === 'mp'
-        ? (roomExists && verify.data.subMode ? verify.data.subMode : reqSubMode)
-        : 'tdm';
+    let roomSubMode =
+      roomMode === 'br'
+        ? (roomExists && verify.data.subMode === 'squad') || reqSubMode === 'squad'
+          ? 'squad'
+          : 'solo'
+        : roomExists && verify.data.subMode
+          ? verify.data.subMode
+          : reqSubMode;
     const hasPassword = Boolean((roomExists && verify.data.hasPassword) || reqPassword);
 
     const playerId = `p_${Math.random().toString(36).slice(2, 10)}`;
@@ -856,6 +908,7 @@ export class NetClient {
         charId: String(first.charId || 'ghost'),
         weaponId: String(first.weaponId || 'ar'),
         camoId: String(first.camoId || 'default'),
+        subMode: typeof first.subMode === 'string' ? first.subMode : null,
         ready: Boolean(first.ready),
         joinedAt: typeof first.joinedAt === 'number' ? first.joinedAt : Date.now(),
         state: null,
@@ -885,9 +938,17 @@ export class NetClient {
         else if (peer.team === 'teamB') teamB++;
       }
 
+      if (roomMode === 'br' && existingPlayers.length > 0) {
+        if (existingPlayers.some((p) => p.subMode === 'squad' || p.team === 'teamA')) {
+          roomSubMode = 'squad';
+        } else if (existingPlayers.some((p) => p.subMode === 'solo')) {
+          roomSubMode = 'solo';
+        }
+      }
+
       let team;
       if (roomMode === 'br') {
-        team = `br_p_${playerId}`;
+        team = roomSubMode === 'squad' ? 'teamA' : `br_p_${playerId}`;
       } else if (roomSubMode === 'ffa') {
         team = `ffa_p_${playerId}`;
       } else {
@@ -896,6 +957,9 @@ export class NetClient {
 
       this._inRoom = true;
       this._connected = true;
+      if (!this._sbPingTimer) {
+        this._startSupabasePingLoop();
+      }
       this._localReady = false;
       this._playerId = playerId;
       this._team = team;
@@ -1047,7 +1111,11 @@ export class NetClient {
       if (this._roomChannel !== channel || !payload) return;
       if (payload.targetId !== this._playerId) return;
       if (payload.fromId === this._playerId) return;
-      if (this._roomMode === 'mp' && this._roomSubMode !== 'ffa' && payload.fromTeam === this._team) {
+      if (
+        ((this._roomMode === 'mp' && this._roomSubMode !== 'ffa') ||
+          (this._roomMode === 'br' && this._roomSubMode === 'squad')) &&
+        payload.fromTeam === this._team
+      ) {
         return;
       }
       const rawAmt = Number(payload.amount);
@@ -1146,6 +1214,35 @@ export class NetClient {
       if (payload.id && payload.id === this._playerId) return;
       if (typeof this._handlers.onWorldPing === 'function') {
         this._handlers.onWorldPing({ ...payload, type: 'world_ping' });
+      }
+    });
+
+    channel.on('broadcast', { event: 'ping_marker' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload) return;
+      if (payload.id && payload.id === this._playerId) return;
+      if (typeof this._handlers.onPlayerPing === 'function') {
+        this._handlers.onPlayerPing({
+          type: 'player_ping',
+          id: payload.id || null,
+          name: payload.name || 'OPERATOR',
+          team: payload.team || null,
+          pos: payload.pos && typeof payload.pos === 'object' ? payload.pos : null,
+          kind: typeof payload.kind === 'string' ? payload.kind : 'move',
+          label: typeof payload.label === 'string' ? payload.label : '',
+        });
+      }
+    });
+
+    channel.on('broadcast', { event: 'emote' }, ({ payload }) => {
+      if (this._roomChannel !== channel || !payload) return;
+      if (payload.id && payload.id === this._playerId) return;
+      if (!payload.emoteId) return;
+      if (typeof this._handlers.onPlayerEmote === 'function') {
+        this._handlers.onPlayerEmote({
+          type: 'player_emote',
+          id: payload.id || null,
+          emoteId: String(payload.emoteId).slice(0, 24),
+        });
       }
     });
 
@@ -1807,7 +1904,28 @@ export class NetClient {
 
   // --- Connection Lifecycle (Dual-Backend) ---
 
+  _stopWsPingLoop() {
+    if (this._wsPingTimer) {
+      clearInterval(this._wsPingTimer);
+      this._wsPingTimer = null;
+    }
+  }
+
+  _startWsPingLoop() {
+    this._stopWsPingLoop();
+    const sendNow = () => {
+      if (this._ws && this._ws.readyState === WebSocket.OPEN) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        this._send({ type: 'ping', t: now });
+      }
+    };
+    sendNow();
+    this._wsPingTimer = setInterval(sendNow, 4000);
+  }
+
   _teardownWs() {
+    this._stopWsPingLoop();
+    this._pingMs = null;
     if (this._reconnectTimer) {
       clearTimeout(this._reconnectTimer);
       this._reconnectTimer = null;
@@ -1862,6 +1980,7 @@ export class NetClient {
       if (this._ws !== ws) return;
       this._connected = true;
       this._reconnectDelay = 1500;
+      this._startWsPingLoop();
       this._emitStatus();
 
       if (this._token) {
@@ -1893,6 +2012,8 @@ export class NetClient {
 
     ws.onclose = () => {
       if (this._ws !== ws) return;
+      this._stopWsPingLoop();
+      this._pingMs = null;
       this._ws = null;
       const wasInRoom = this._inRoom;
       this._connected = false;
@@ -1938,6 +2059,18 @@ export class NetClient {
 
   _handleMessage(msg) {
     switch (msg.type) {
+      case 'pong': {
+        const sentAt = Number(msg.t);
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (Number.isFinite(sentAt) && sentAt > 0) {
+          const rtt = Math.round(now - sentAt);
+          if (Number.isFinite(rtt) && rtt >= 0 && rtt < 30000) {
+            this._pingMs = Math.max(1, rtt);
+          }
+        }
+        break;
+      }
+
       case 'welcome':
         this._inRoom = true;
         this._localReady = false;
@@ -1945,7 +2078,7 @@ export class NetClient {
         this._team = msg.team || null;
         this._roomCode = msg.room || null;
         this._roomMode = msg.mode || null;
-        this._roomSubMode = msg.subMode || 'tdm';
+        this._roomSubMode = msg.subMode || (msg.mode === 'br' ? 'solo' : 'tdm');
         this._hostId = msg.hostId || null;
         this._roomMeta = {
           ...(this._roomMeta || {}),
@@ -2146,6 +2279,30 @@ export class NetClient {
         }
         break;
 
+      case 'player_ping':
+        if (typeof this._handlers.onPlayerPing === 'function') {
+          this._handlers.onPlayerPing({
+            type: 'player_ping',
+            id: msg.id || null,
+            name: msg.name || 'OPERATOR',
+            team: msg.team || null,
+            pos: msg.pos && typeof msg.pos === 'object' ? msg.pos : null,
+            kind: typeof msg.kind === 'string' ? msg.kind : 'move',
+            label: typeof msg.label === 'string' ? msg.label : '',
+          });
+        }
+        break;
+
+      case 'player_emote':
+        if (typeof this._handlers.onPlayerEmote === 'function') {
+          this._handlers.onPlayerEmote({
+            type: 'player_emote',
+            id: msg.id || null,
+            emoteId: typeof msg.emoteId === 'string' ? msg.emoteId : '',
+          });
+        }
+        break;
+
       default:
         break;
     }
@@ -2163,12 +2320,19 @@ export class NetClient {
     weaponId = 'ar',
     camoId = 'default',
   } = {}) {
+    const cleanMode = mode === 'br' ? 'br' : 'mp';
+    const cleanSubMode =
+      cleanMode === 'br'
+        ? subMode === 'squad'
+          ? 'squad'
+          : 'solo'
+        : String(subMode || 'tdm');
     const joinPayload = {
       type: 'join',
       room: sanitizeRoomCode(room),
       name: String(name || 'GHOST-OP').trim().slice(0, 16) || 'GHOST-OP',
-      mode: mode === 'br' ? 'br' : 'mp',
-      subMode: String(subMode || 'tdm'),
+      mode: cleanMode,
+      subMode: cleanSubMode,
       password: String(password || '').trim().slice(0, 16),
       charId: String(charId || 'ghost'),
       weaponId: String(weaponId || 'ar'),
@@ -2559,23 +2723,42 @@ export class NetClient {
     this._send({ type: 'throw_fx', kind, origin, dir, targetPos });
   }
 
-  sendPing({ x = 0, y = 0, z = 0, kind = 'move', label = '' } = {}) {
+  sendPing({ pos = null, x = 0, y = 0, z = 0, kind = 'move', label = '' } = {}) {
     if (!this._inRoom || !this._connected) return false;
-    const payload = {
-      x: Number(x) || 0,
-      y: Number(y) || 0,
-      z: Number(z) || 0,
-      kind: String(kind || 'move').slice(0, 12),
-      label: String(label || '').slice(0, 28),
-    };
+    const px = pos && Number.isFinite(Number(pos.x)) ? Number(pos.x) : Number(x) || 0;
+    const py = pos && Number.isFinite(Number(pos.y)) ? Number(pos.y) : Number(y) || 0;
+    const pz = pos && Number.isFinite(Number(pos.z)) ? Number(pos.z) : Number(z) || 0;
+    const cleanPos = { x: px, y: py, z: pz };
+    const cleanKind = kind === 'enemy' || kind === 'loot' || kind === 'move' ? kind : 'move';
+    const cleanLabel = String(label || '').trim().slice(0, 24);
     if (this._useSupabase) {
-      return this._broadcastRoom('world_ping', {
-        ...payload,
+      return this._broadcastRoom('ping_marker', {
         id: this._playerId,
-        senderName: this._roomMeta.name || (this._account && this._account.username) || 'OPERATOR',
+        name: this._roomMeta.name || (this._account && this._account.username) || 'OPERATOR',
         team: this._team,
+        pos: cleanPos,
+        kind: cleanKind,
+        label: cleanLabel,
       });
     }
-    return this._send({ type: 'world_ping', ...payload });
+    return this._send({
+      type: 'ping_marker',
+      pos: cleanPos,
+      kind: cleanKind,
+      label: cleanLabel,
+    });
+  }
+
+  sendEmote(emoteId) {
+    if (!this._inRoom || !this._connected || !emoteId) return false;
+    const cleanEmoteId = String(emoteId).trim().slice(0, 24);
+    if (!cleanEmoteId) return false;
+    if (this._useSupabase) {
+      return this._broadcastRoom('emote', {
+        id: this._playerId,
+        emoteId: cleanEmoteId,
+      });
+    }
+    return this._send({ type: 'emote', emoteId: cleanEmoteId });
   }
 }

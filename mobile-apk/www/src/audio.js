@@ -152,11 +152,16 @@ export class SoundFX {
   }
 
   /**
-   * Player weapon fire/slash: 'ar' | 'smg' | 'sniper' | 'shotgun' | 'lmg' | 'pistol' | 'knife'.
+   * Player weapon fire/slash: 'ar' | 'smg' | 'sniper' | 'shotgun' | 'lmg' | 'pistol' | 'knife',
+   * with optional bespoke Mythic firing sound profile.
    */
-  playShoot(weaponType = 'ar') {
+  playShoot(weaponType = 'ar', mythicSoundProfile = null) {
     if (!this._ready()) return;
     const t = this.ctx.currentTime;
+
+    if (mythicSoundProfile && this._playMythicShoot(mythicSoundProfile, weaponType, t)) {
+      return;
+    }
 
     if (weaponType === 'smg') {
       // Tight, fast high-snap
@@ -2609,5 +2614,401 @@ export class SoundFX {
       freqEnd: active ? 3600 : 1200,
       q: 1.2,
     });
+  }
+
+  /**
+   * Synthesizes 12 bespoke per-gun Mythic firing sound signatures.
+   */
+  _playMythicShoot(profile, weaponType, t) {
+    switch (profile) {
+      case 'solar_cannon':
+        // Solaris Sovereign (M4-PX): blazing solar bass punch + golden harmonic shimmer
+        this._playNoise({ startTime: t, duration: 0.11, gain: 0.42, filterType: 'bandpass', freqStart: 1950, freqEnd: 460, q: 0.85 });
+        this._playTone({ startTime: t, duration: 0.095, type: 'sawtooth', freqStart: 310, freqEnd: 72, gain: 0.26, attack: 0.001 });
+        this._playTone({ startTime: t, duration: 0.075, type: 'triangle', freqStart: 1180, freqEnd: 520, gain: 0.13, attack: 0.001 });
+        this._playTone({ startTime: t, duration: 0.07, type: 'sine', freqStart: 138, freqEnd: 44, gain: 0.30, attack: 0.001 });
+        return true;
+
+      case 'dragon_roar':
+        // Crimson Eclipse (AK-47): fiery low-mid growl + aggressive metallic crack
+        this._playNoise({ startTime: t, duration: 0.13, gain: 0.46, filterType: 'bandpass', freqStart: 1450, freqEnd: 290, q: 0.9 });
+        this._playTone({ startTime: t, duration: 0.12, type: 'sawtooth', freqStart: 195, freqEnd: 46, gain: 0.32, attack: 0.001 });
+        this._playTone({ startTime: t + 0.008, duration: 0.09, type: 'square', freqStart: 420, freqEnd: 110, gain: 0.14, attack: 0.002 });
+        return true;
+
+      case 'astral_pulse':
+        // Astral Seraph (M13): crystalline celestial chime transient + rapid energy pulse
+        this._playNoise({ startTime: t, duration: 0.085, gain: 0.34, filterType: 'highpass', freqStart: 1850, freqEnd: 750, q: 1.0 });
+        this._playTone({ startTime: t, duration: 0.09, type: 'sine', freqStart: 1760, freqEnd: 880, gain: 0.14, attack: 0.001 });
+        this._playTone({ startTime: t, duration: 0.065, type: 'triangle', freqStart: 420, freqEnd: 120, gain: 0.24, attack: 0.001 });
+        return true;
+
+      case 'plasma_coil':
+        // Neon Phantom (MP5-PX): tight neon plasma coil snap + high-tech magnetic chirp
+        this._playNoise({ startTime: t, duration: 0.055, gain: 0.30, filterType: 'bandpass', freqStart: 3200, freqEnd: 1100, q: 1.3 });
+        this._playTone({ startTime: t, duration: 0.055, type: 'square', freqStart: 780, freqEnd: 190, gain: 0.17, attack: 0.001 });
+        this._playTone({ startTime: t, duration: 0.04, type: 'sine', freqStart: 1480, freqEnd: 620, gain: 0.11, attack: 0.001 });
+        return true;
+
+      case 'turbine_shred':
+        // Vortex Viper (Fennec): ultra-fast twin-turbine electric shredder snap
+        this._playNoise({ startTime: t, duration: 0.045, gain: 0.28, filterType: 'bandpass', freqStart: 3600, freqEnd: 1400, q: 1.6 });
+        this._playTone({ startTime: t, duration: 0.042, type: 'sawtooth', freqStart: 920, freqEnd: 260, gain: 0.16, attack: 0.001 });
+        this._playTone({ startTime: t, duration: 0.036, type: 'triangle', freqStart: 1820, freqEnd: 940, gain: 0.09, attack: 0.001 });
+        return true;
+
+      case 'void_pulse':
+        // Abyssal Horizon (CBR4): deep hollow sub-void resonance + dark laser snap
+        this._playNoise({ startTime: t, duration: 0.075, gain: 0.28, filterType: 'bandpass', freqStart: 1400, freqEnd: 340, q: 1.8 });
+        this._playTone({ startTime: t, duration: 0.08, type: 'sine', freqStart: 220, freqEnd: 52, gain: 0.32, attack: 0.001 });
+        this._playTone({ startTime: t, duration: 0.06, type: 'triangle', freqStart: 640, freqEnd: 180, gain: 0.14, attack: 0.001 });
+        return true;
+
+      case 'railgun_blast':
+        // Hyperion Rail (DL Q33): massive hyper-velocity railgun crack + celestial discharge + bolt chime
+        this._playNoise({ startTime: t, duration: 0.28, gain: 0.62, filterType: 'bandpass', freqStart: 2400, freqEnd: 320, q: 0.7 });
+        this._playTone({ startTime: t, duration: 0.30, type: 'sine', freqStart: 185, freqEnd: 32, gain: 0.56, attack: 0.001 });
+        this._playTone({ startTime: t, duration: 0.18, type: 'sawtooth', freqStart: 1320, freqEnd: 140, gain: 0.22, attack: 0.001 });
+        this._playTone({ startTime: t + 0.015, duration: 0.20, type: 'sine', freqStart: 2100, freqEnd: 980, gain: 0.11, attack: 0.002 });
+        // Mythic energy bolt cycle ~250ms later
+        this._playTone({ startTime: t + 0.25, duration: 0.045, type: 'triangle', freqStart: 1480, freqEnd: 920, gain: 0.09, attack: 0.001 });
+        this._playTone({ startTime: t + 0.34, duration: 0.05, type: 'sine', freqStart: 1960, freqEnd: 1320, gain: 0.10, attack: 0.001 });
+        return true;
+
+      case 'cryo_crack':
+        // Glacial Valkyrie (Locus): sub-zero crystal shatter rifle crack + frost sub-boom + ice bolt
+        this._playNoise({ startTime: t, duration: 0.24, gain: 0.54, filterType: 'highpass', freqStart: 1800, freqEnd: 480, q: 0.9 });
+        this._playTone({ startTime: t, duration: 0.25, type: 'sine', freqStart: 160, freqEnd: 36, gain: 0.48, attack: 0.001 });
+        this._playTone({ startTime: t, duration: 0.14, type: 'triangle', freqStart: 2640, freqEnd: 1320, gain: 0.16, attack: 0.001 });
+        this._playTone({ startTime: t + 0.03, duration: 0.12, type: 'sine', freqStart: 3120, freqEnd: 1960, gain: 0.10, attack: 0.001 });
+        this._playTone({ startTime: t + 0.24, duration: 0.045, type: 'sine', freqStart: 2200, freqEnd: 1580, gain: 0.09, attack: 0.001 });
+        return true;
+
+      case 'hellforge_boom':
+        // Titan Hellforge (KRM-262): volcanic furnace blast + roaring molten pump rack
+        this._playNoise({ startTime: t, duration: 0.28, gain: 0.68, filterType: 'lowpass', freqStart: 2400, freqEnd: 220, q: 0.8 });
+        this._playTone({ startTime: t, duration: 0.25, type: 'sine', freqStart: 110, freqEnd: 26, gain: 0.60, attack: 0.001 });
+        this._playTone({ startTime: t, duration: 0.16, type: 'sawtooth', freqStart: 240, freqEnd: 42, gain: 0.30, attack: 0.001 });
+        this._playNoise({ startTime: t + 0.22, duration: 0.08, gain: 0.22, filterType: 'bandpass', freqStart: 1800, freqEnd: 880, q: 2.0 });
+        this._playTone({ startTime: t + 0.32, duration: 0.05, type: 'triangle', freqStart: 880, freqEnd: 460, gain: 0.12, attack: 0.001 });
+        return true;
+
+      case 'acid_cannon':
+        // Toxic Leviathan (RPD-PX): heavy bio-plasma thump + corrosive acid hiss
+        this._playNoise({ startTime: t, duration: 0.14, gain: 0.44, filterType: 'bandpass', freqStart: 2200, freqEnd: 520, q: 1.5 });
+        this._playTone({ startTime: t, duration: 0.11, type: 'sawtooth', freqStart: 155, freqEnd: 42, gain: 0.34, attack: 0.001 });
+        this._playTone({ startTime: t + 0.015, duration: 0.08, type: 'sine', freqStart: 540, freqEnd: 210, gain: 0.14, attack: 0.002 });
+        return true;
+
+      case 'aegis_crack':
+        // Gilded Aegis (Deagle): royal resonant golden hand-cannon crack + bell chime
+        this._playNoise({ startTime: t, duration: 0.10, gain: 0.46, filterType: 'bandpass', freqStart: 2500, freqEnd: 640, q: 0.9 });
+        this._playTone({ startTime: t, duration: 0.09, type: 'square', freqStart: 360, freqEnd: 82, gain: 0.24, attack: 0.001 });
+        this._playTone({ startTime: t, duration: 0.11, type: 'sine', freqStart: 1560, freqEnd: 1040, gain: 0.13, attack: 0.001 });
+        return true;
+
+      case 'spectral_slash':
+        // Spectral Ronin (Knife): neon cyber-katana whisper-clang + shimmering resonant steel ring
+        this._playNoise({ startTime: t, duration: 0.15, gain: 0.30, filterType: 'bandpass', freqStart: 3600, freqEnd: 820, q: 1.8 });
+        this._playTone({ startTime: t, duration: 0.18, type: 'sine', freqStart: 2040, freqEnd: 1180, gain: 0.14, attack: 0.003 });
+        this._playTone({ startTime: t + 0.015, duration: 0.14, type: 'triangle', freqStart: 1280, freqEnd: 560, gain: 0.12, attack: 0.002 });
+        return true;
+
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * Synthesizes 8 distinct Mythic elimination / kill-effect sounds.
+   */
+  playMythicKillEffect(killEffect = 'solar_nova') {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    let key = String(killEffect || 'solar_nova').toLowerCase();
+    if (key === 'lotus_flames' || key === 'glorious_blaze') key = 'solar_nova';
+    else if (key === 'morningstar') key = 'dragon_pyre';
+    else if (key === 'darkmatter') key = 'astral_pillar';
+    else if (key === 'radiance') key = 'cyber_derez';
+    else if (key === 'zealot') key = 'toxic_melt';
+
+    switch (key) {
+      case 'dragon_pyre':
+        // Fierce fiery vortex whoosh + resonant crimson dragon roar
+        this._playNoise({ startTime: t, duration: 0.42, gain: 0.38, filterType: 'bandpass', freqStart: 620, freqEnd: 1900, q: 1.1 });
+        this._playTone({ startTime: t, duration: 0.38, type: 'sawtooth', freqStart: 190, freqEnd: 68, gain: 0.26, attack: 0.015 });
+        this._playTone({ startTime: t + 0.06, duration: 0.28, type: 'triangle', freqStart: 520, freqEnd: 240, gain: 0.16, attack: 0.01 });
+        break;
+
+      case 'astral_pillar':
+        // Celestial sky-beam harmonic chord + thunder bass drop
+        this._playTone({ startTime: t, duration: 0.36, type: 'sine', freqStart: 150, freqEnd: 38, gain: 0.42, attack: 0.004 });
+        this._playTone({ startTime: t + 0.02, duration: 0.32, type: 'triangle', freqStart: 880, freqEnd: 1320, gain: 0.15, attack: 0.01 });
+        this._playTone({ startTime: t + 0.05, duration: 0.34, type: 'sine', freqStart: 1320, freqEnd: 1760, gain: 0.12, attack: 0.01 });
+        this._playNoise({ startTime: t, duration: 0.26, gain: 0.24, filterType: 'highpass', freqStart: 2200, freqEnd: 900, q: 1.0 });
+        break;
+
+      case 'cyber_derez':
+        // Glitching digital derez arpeggio + static shatter
+        this._playNoise({ startTime: t, duration: 0.22, gain: 0.26, filterType: 'bandpass', freqStart: 3200, freqEnd: 900, q: 2.0 });
+        this._playTone({ startTime: t, duration: 0.07, type: 'square', freqStart: 1560, freqEnd: 1040, gain: 0.14, attack: 0.001 });
+        this._playTone({ startTime: t + 0.065, duration: 0.07, type: 'square', freqStart: 1180, freqEnd: 780, gain: 0.13, attack: 0.001 });
+        this._playTone({ startTime: t + 0.13, duration: 0.11, type: 'square', freqStart: 2080, freqEnd: 620, gain: 0.12, attack: 0.001 });
+        break;
+
+      case 'plasma_storm':
+        // Crackling rapid electric arc zaps + sub discharge
+        this._playTone({ startTime: t, duration: 0.22, type: 'sine', freqStart: 180, freqEnd: 50, gain: 0.32, attack: 0.002 });
+        for (let i = 0; i < 4; i++) {
+          this._playNoise({
+            startTime: t + i * 0.055,
+            duration: 0.045,
+            gain: 0.22 - i * 0.03,
+            filterType: 'bandpass',
+            freqStart: 2800 + i * 350,
+            freqEnd: 1100,
+            q: 2.8,
+          });
+        }
+        break;
+
+      case 'void_implosion':
+        // Inward pitch vacuum suck -> deep black-hole bass implosion
+        this._playTone({ startTime: t, duration: 0.22, type: 'sine', freqStart: 540, freqEnd: 110, gain: 0.22, attack: 0.02 });
+        this._playNoise({ startTime: t, duration: 0.20, gain: 0.18, filterType: 'bandpass', freqStart: 600, freqEnd: 2400, q: 2.2 });
+        this._playTone({ startTime: t + 0.22, duration: 0.32, type: 'sine', freqStart: 135, freqEnd: 28, gain: 0.50, attack: 0.003 });
+        this._playNoise({ startTime: t + 0.22, duration: 0.20, gain: 0.32, filterType: 'lowpass', freqStart: 1600, freqEnd: 240, q: 1.0 });
+        break;
+
+      case 'cryo_shatter':
+        // Cascading high-pitched crystalline ice shatter chimes
+        this._playNoise({ startTime: t, duration: 0.20, gain: 0.28, filterType: 'highpass', freqStart: 3200, freqEnd: 1600, q: 1.5 });
+        this._playTone({ startTime: t, duration: 0.14, type: 'sine', freqStart: 2960, freqEnd: 2240, gain: 0.16, attack: 0.001 });
+        this._playTone({ startTime: t + 0.05, duration: 0.16, type: 'triangle', freqStart: 3520, freqEnd: 1960, gain: 0.14, attack: 0.001 });
+        this._playTone({ startTime: t + 0.11, duration: 0.18, type: 'sine', freqStart: 2480, freqEnd: 1480, gain: 0.12, attack: 0.001 });
+        break;
+
+      case 'toxic_melt':
+        // Bubbling corrosive acid hiss + resonant dissolve sweep
+        this._playNoise({ startTime: t, duration: 0.38, gain: 0.30, filterType: 'bandpass', freqStart: 1800, freqEnd: 460, q: 2.2 });
+        this._playTone({ startTime: t, duration: 0.12, type: 'sine', freqStart: 380, freqEnd: 620, gain: 0.16, attack: 0.005 });
+        this._playTone({ startTime: t + 0.10, duration: 0.14, type: 'sine', freqStart: 310, freqEnd: 540, gain: 0.14, attack: 0.005 });
+        this._playTone({ startTime: t + 0.20, duration: 0.16, type: 'triangle', freqStart: 240, freqEnd: 110, gain: 0.18, attack: 0.005 });
+        break;
+
+      case 'solar_nova':
+      default:
+        // Blazing solar supernova boom + golden harmonic ring
+        this._playTone({ startTime: t, duration: 0.34, type: 'sine', freqStart: 145, freqEnd: 34, gain: 0.44, attack: 0.003 });
+        this._playNoise({ startTime: t, duration: 0.30, gain: 0.34, filterType: 'lowpass', freqStart: 2200, freqEnd: 340, q: 0.9 });
+        this._playTone({ startTime: t + 0.03, duration: 0.28, type: 'triangle', freqStart: 1046, freqEnd: 1568, gain: 0.14, attack: 0.006 });
+        break;
+    }
+  }
+
+  /**
+   * Short crisp procedural audio cues for all 6 articulated 3D operator emotes.
+   */
+  playEmoteSfx(emoteId = 'salute') {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    switch (emoteId) {
+      case 'salute':
+        // Crisp tactical boot click + confident 2-note brass bugle snap
+        this._playNoise({ startTime: t, duration: 0.04, gain: 0.18, filterType: 'bandpass', freqStart: 1800, freqEnd: 900, q: 2.0 });
+        this._playTone({ startTime: t + 0.04, duration: 0.11, type: 'triangle', freqStart: 523.25, freqEnd: 523.25, gain: 0.16, attack: 0.005 });
+        this._playTone({ startTime: t + 0.16, duration: 0.22, type: 'triangle', freqStart: 783.99, freqEnd: 783.99, gain: 0.18, attack: 0.005 });
+        break;
+
+      case 'groove': {
+        // Catchy upbeat 4-beat retro funk/synth groove riff
+        const notes = [261.63, 329.63, 392.0, 523.25, 440.0, 523.25];
+        for (let i = 0; i < notes.length; i++) {
+          this._playTone({
+            startTime: t + i * 0.14,
+            duration: 0.11,
+            type: i % 2 === 0 ? 'square' : 'triangle',
+            freqStart: notes[i],
+            freqEnd: notes[i] * 1.02,
+            gain: 0.11,
+            attack: 0.004,
+          });
+        }
+        break;
+      }
+
+      case 'mic_drop':
+        // Flex whoosh -> dramatic mic drop bass thud + crisp ring
+        this._playNoise({ startTime: t, duration: 0.10, gain: 0.16, filterType: 'bandpass', freqStart: 900, freqEnd: 1600, q: 1.4 });
+        this._playTone({ startTime: t + 0.36, duration: 0.28, type: 'sine', freqStart: 130, freqEnd: 34, gain: 0.36, attack: 0.003 });
+        this._playTone({ startTime: t + 0.38, duration: 0.16, type: 'sine', freqStart: 1920, freqEnd: 1840, gain: 0.08, attack: 0.004 });
+        break;
+
+      case 'katana_spin':
+        // Dual rapid blade flourish whooshes + steel chime
+        this._playNoise({ startTime: t, duration: 0.14, gain: 0.24, filterType: 'bandpass', freqStart: 3200, freqEnd: 780, q: 1.6 });
+        this._playNoise({ startTime: t + 0.18, duration: 0.16, gain: 0.26, filterType: 'bandpass', freqStart: 3600, freqEnd: 920, q: 1.6 });
+        this._playTone({ startTime: t + 0.26, duration: 0.22, type: 'sine', freqStart: 2240, freqEnd: 1680, gain: 0.11, attack: 0.003 });
+        break;
+
+      case 'backflip':
+        // Upward spring whoosh + mid-air spin rush + clean landing thud
+        this._playTone({ startTime: t, duration: 0.22, type: 'triangle', freqStart: 180, freqEnd: 620, gain: 0.20, attack: 0.008 });
+        this._playNoise({ startTime: t + 0.08, duration: 0.28, gain: 0.20, filterType: 'bandpass', freqStart: 900, freqEnd: 2200, q: 1.2 });
+        this._playTone({ startTime: t + 0.62, duration: 0.16, type: 'sine', freqStart: 115, freqEnd: 42, gain: 0.28, attack: 0.002 });
+        break;
+
+      case 'holo_gg': {
+        // Sparkling ascending holographic GG victory chord fanfare
+        const chord = [523.25, 659.25, 783.99, 1046.5];
+        for (let i = 0; i < chord.length; i++) {
+          this._playTone({
+            startTime: t + i * 0.075,
+            duration: 0.34,
+            type: 'sine',
+            freqStart: chord[i],
+            freqEnd: chord[i] * 1.01,
+            gain: 0.14,
+            attack: 0.008,
+          });
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+  }
+
+  /**
+   * Crisp high metallic steel plate ring for the Firing Range targets.
+   * Higher bright harmonic ping on headshot.
+   */
+  playSteelTargetDing(isHeadshot = false) {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    // Sharp metallic striker transient
+    this._playNoise({
+      startTime: t,
+      duration: 0.022,
+      gain: isHeadshot ? 0.24 : 0.18,
+      filterType: 'highpass',
+      freqStart: isHeadshot ? 4200 : 3200,
+      freqEnd: isHeadshot ? 5800 : 4400,
+      q: 1.4,
+    });
+
+    if (isHeadshot) {
+      // Bright high-pitched double-ring steel ping (dink + overtone shimmer)
+      this._playTone({ startTime: t, duration: 0.34, type: 'sine', freqStart: 2480, freqEnd: 2440, gain: 0.26, attack: 0.002 });
+      this._playTone({ startTime: t, duration: 0.26, type: 'triangle', freqStart: 3920, freqEnd: 3860, gain: 0.14, attack: 0.002 });
+      this._playTone({ startTime: t + 0.012, duration: 0.42, type: 'sine', freqStart: 5280, freqEnd: 5190, gain: 0.10, attack: 0.003 });
+    } else {
+      // Classic resonant steel plate clang/ding
+      this._playTone({ startTime: t, duration: 0.28, type: 'sine', freqStart: 1680, freqEnd: 1650, gain: 0.24, attack: 0.002 });
+      this._playTone({ startTime: t, duration: 0.20, type: 'triangle', freqStart: 2790, freqEnd: 2740, gain: 0.11, attack: 0.002 });
+      this._playTone({ startTime: t + 0.006, duration: 0.16, type: 'sine', freqStart: 3640, freqEnd: 3580, gain: 0.07, attack: 0.002 });
+    }
+  }
+
+  /**
+   * Sharp CODM tactical ping chirp:
+   * - 'enemy': urgent double-beep
+   * - 'loot': bright chime
+   * - 'move': clean sonar tick
+   */
+  playPingMarker(kind = 'move') {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    if (kind === 'enemy') {
+      // Urgent tactical red-alert double-beep
+      this._playTone({ startTime: t, duration: 0.065, type: 'square', freqStart: 1320, freqEnd: 1240, gain: 0.15, attack: 0.002 });
+      this._playTone({ startTime: t + 0.085, duration: 0.085, type: 'square', freqStart: 1580, freqEnd: 1480, gain: 0.17, attack: 0.002 });
+      this._playTone({ startTime: t + 0.085, duration: 0.10, type: 'triangle', freqStart: 790, freqEnd: 740, gain: 0.10, attack: 0.002 });
+    } else if (kind === 'loot') {
+      // Bright sparkling supply/loot chime
+      this._playTone({ startTime: t, duration: 0.14, type: 'sine', freqStart: 1174.66, freqEnd: 1174.66, gain: 0.16, attack: 0.003 });
+      this._playTone({ startTime: t + 0.065, duration: 0.24, type: 'sine', freqStart: 1760.0, freqEnd: 1775.0, gain: 0.18, attack: 0.003 });
+      this._playTone({ startTime: t + 0.075, duration: 0.22, type: 'triangle', freqStart: 2349.32, freqEnd: 2349.32, gain: 0.08, attack: 0.004 });
+    } else {
+      // Clean tactical sonar move/waypoint tick
+      this._playNoise({ startTime: t, duration: 0.018, gain: 0.10, filterType: 'bandpass', freqStart: 2600, freqEnd: 1900, q: 2.2 });
+      this._playTone({ startTime: t, duration: 0.11, type: 'sine', freqStart: 1046.5, freqEnd: 1318.5, gain: 0.16, attack: 0.002 });
+      this._playTone({ startTime: t + 0.03, duration: 0.16, type: 'triangle', freqStart: 2093.0, freqEnd: 2060.0, gain: 0.06, attack: 0.003 });
+    }
+  }
+
+  /**
+   * Quick crisp mechanical roulette tick for Lucky Draw / Crate spin animation.
+   */
+  playCrateSpinTick() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    this._playNoise({
+      startTime: t,
+      duration: 0.018,
+      gain: 0.16,
+      filterType: 'bandpass',
+      freqStart: 3400,
+      freqEnd: 2200,
+      q: 2.4,
+    });
+    this._playTone({
+      startTime: t,
+      duration: 0.032,
+      type: 'triangle',
+      freqStart: 1280,
+      freqEnd: 680,
+      gain: 0.14,
+      attack: 0.001,
+    });
+  }
+
+  /**
+   * Dramatic crate / CP store reward fanfare (epic mythic chord on high-rarity unlock).
+   */
+  playCrateUnlock(isMythic = false) {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+
+    if (isMythic) {
+      // Deep cinematic bass boom + shimmering ascending mythic major-9th fanfare
+      this._playTone({ startTime: t, duration: 0.55, type: 'sine', freqStart: 110, freqEnd: 41.2, gain: 0.36, attack: 0.006 });
+      this._playNoise({ startTime: t, duration: 0.28, gain: 0.20, filterType: 'bandpass', freqStart: 1200, freqEnd: 4200, q: 1.1 });
+
+      const chord = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
+      for (let i = 0; i < chord.length; i++) {
+        this._playTone({
+          startTime: t + 0.04 + i * 0.055,
+          duration: 0.65 - i * 0.04,
+          type: i % 2 === 0 ? 'triangle' : 'sine',
+          freqStart: chord[i],
+          freqEnd: chord[i] * 1.008,
+          gain: 0.15,
+          attack: 0.008,
+        });
+      }
+      // Crystalline high crown chime
+      this._playTone({ startTime: t + 0.36, duration: 0.55, type: 'sine', freqStart: 2093.0, freqEnd: 2110.0, gain: 0.11, attack: 0.01 });
+    } else {
+      // Crisp rewarding standard store / crate unlock chime
+      this._playNoise({ startTime: t, duration: 0.08, gain: 0.12, filterType: 'bandpass', freqStart: 1800, freqEnd: 3200, q: 1.5 });
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      for (let i = 0; i < notes.length; i++) {
+        this._playTone({
+          startTime: t + i * 0.06,
+          duration: 0.34,
+          type: i === notes.length - 1 ? 'triangle' : 'sine',
+          freqStart: notes[i],
+          freqEnd: notes[i] * 1.005,
+          gain: 0.15,
+          attack: 0.005,
+        });
+      }
+    }
   }
 }

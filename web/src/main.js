@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { createPixelSky } from './pixelArt.js';
 import { buildArena, resolveCircleAABB, raycastColliders, hasLineOfSight, getWalkableSurfaceY } from './arena.js';
 import { buildIsolatedBRMap } from './brMap.js';
+import { buildFiringRangeMap } from './firingRange.js';
 import { SoundFX } from './audio.js';
 import {
   WEAPON_CATALOG,
   WEAPON_CAMOS,
+  getCamosForWeapon,
   WEAPON_OPTICS,
   WEAPON_MODS,
   GUNSMITH_SLOTS,
@@ -19,7 +21,7 @@ import {
 } from './weapons.js';
 import { bakeWeaponIcon, WeaponTurntable } from './weaponStudio.js';
 import { assetManager } from './assetLoader.js';
-import { OPERATOR_CHARACTERS, CharacterRig } from './characters.js';
+import { OPERATOR_CHARACTERS, EMOTE_CATALOG, CharacterRig } from './characters.js';
 import { BotManager } from './bots.js';
 import { BRModeManager } from './brMode.js';
 import { WorldInteractives, createSnowboardMesh, updateSnowboardPhysics } from './brVehicles.js';
@@ -91,6 +93,7 @@ const PITCH_LIMIT = Math.PI * 0.5 - 0.06;
 
 const PROFILE_STORAGE_KEY = 'mini_codm_profile';
 const SETTINGS_STORAGE_KEY = 'mini_codm_settings';
+const WEAPON_SKINS_STORAGE_KEY = 'mini_codm_weapon_skins';
 const XP_PER_LEVEL = 200;
 
 const STREAK_DEFS = [
@@ -122,7 +125,7 @@ camera.rotation.order = 'YXZ';
 // Camera MUST be in scene so first-person weaponHolder & armor plate render
 scene.add(camera);
 
-// Build MP Killhouse 3-Lane on startup; lazily build 8KM BR Isolated only when BR is selected (saves huge mobile RAM/VRAM in MP!)
+// Build MP Killhouse 3-Lane on startup; lazily build 8KM BR Isolated & Firing Range on demand
 const mpArena = buildArena(scene);
 let brMap = null;
 function getOrBuildBRMap() {
@@ -130,6 +133,13 @@ function getOrBuildBRMap() {
     brMap = buildIsolatedBRMap(scene);
   }
   return brMap;
+}
+let firingRangeMap = null;
+function getOrBuildFiringRangeMap() {
+  if (!firingRangeMap) {
+    firingRangeMap = buildFiringRangeMap(scene);
+  }
+  return firingRangeMap;
 }
 let activeArena = mpArena;
 
@@ -175,17 +185,36 @@ const DEFAULT_SETTINGS = {
   gyroSens: 1.0,
   hudLayout: 'thumbs',
   gfxQuality: IS_MOBILE_DEVICE ? 'low' : 'med',
+  graphicsQuality: 'auto',
+  showPerf: true,
   touchSens: 1.0,
   adsSens: 0.55,
   btnScale: 1.0,
   btnOpacity: 0.82
 };
 
+function normalizeGraphicsQuality(val, legacyGfx = null) {
+  if (val === 'auto' || val === 'low' || val === 'medium' || val === 'high') return val;
+  if (val === 'med') return 'medium';
+  if (legacyGfx === 'low') return 'low';
+  if (legacyGfx === 'high') return 'high';
+  if (legacyGfx === 'med') return 'medium';
+  return 'auto';
+}
+
+function getEffectiveGraphicsTier() {
+  const gq = playerSettings.graphicsQuality || 'auto';
+  if (gq === 'low' || gq === 'medium' || gq === 'high') return gq;
+  return IS_MOBILE_DEVICE ? 'medium' : 'auto_desktop';
+}
+
 function loadSettings() {
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const p = JSON.parse(raw);
+    const gq = normalizeGraphicsQuality(p.graphicsQuality, p.gfxQuality);
+    const legacyGfx = gq === 'low' ? 'low' : (gq === 'high' ? 'high' : 'med');
     return {
       autoFire: Boolean(p.autoFire),
       autoSprint: p.autoSprint !== undefined ? Boolean(p.autoSprint) : true,
@@ -193,7 +222,9 @@ function loadSettings() {
       gyroMode: ['off', 'on', 'ads'].includes(p.gyroMode) ? p.gyroMode : 'off',
       gyroSens: Math.max(0.3, Math.min(2.0, Number(p.gyroSens) || 1.0)),
       hudLayout: p.hudLayout === 'claw' ? 'claw' : 'thumbs',
-      gfxQuality: ['low', 'med', 'high'].includes(p.gfxQuality) ? p.gfxQuality : 'med',
+      gfxQuality: legacyGfx,
+      graphicsQuality: gq,
+      showPerf: p.showPerf !== undefined ? Boolean(p.showPerf) : true,
       touchSens: Math.max(0.4, Math.min(2.2, Number(p.touchSens) || 1.0)),
       adsSens: Math.max(0.3, Math.min(1.4, Number(p.adsSens) || 0.55)),
       btnScale: Math.max(0.8, Math.min(1.3, Number(p.btnScale) || 1.0)),
@@ -214,6 +245,22 @@ function saveSettings() {
   }
 }
 
+function applyCameraFogQuality() {
+  if (!activeArena) return;
+  const isIso = Boolean(brMap && activeArena === brMap);
+  const isRange = Boolean(firingRangeMap && activeArena === firingRangeMap);
+  const tier = getEffectiveGraphicsTier();
+  const baseFar = isIso ? (tier === 'high' ? 780 : 480) : (isRange ? 210 : 190);
+  camera.far = tier === 'low' ? Math.round(baseFar * 0.72) : baseFar;
+  camera.updateProjectionMatrix();
+  if (scene.fog) {
+    const baseNear = isIso ? (tier === 'high' ? 240 : 160) : (isRange ? 45 : 28);
+    const baseFogFar = isIso ? (tier === 'high' ? 720 : 450) : (isRange ? 155 : 115);
+    scene.fog.near = tier === 'low' ? Math.round(baseNear * 0.72) : baseNear;
+    scene.fog.far = tier === 'low' ? Math.round(baseFogFar * 0.72) : baseFogFar;
+  }
+}
+
 function applyPlayerSettings(next = {}) {
   if (typeof next.autoFire === 'boolean') playerSettings.autoFire = next.autoFire;
   if (typeof next.autoSprint === 'boolean') playerSettings.autoSprint = next.autoSprint;
@@ -223,7 +270,15 @@ function applyPlayerSettings(next = {}) {
     playerSettings.gyroSens = Math.max(0.3, Math.min(2.0, Number(next.gyroSens)));
   }
   if (next.hudLayout === 'claw' || next.hudLayout === 'thumbs') playerSettings.hudLayout = next.hudLayout;
-  if (['low', 'med', 'high'].includes(next.gfxQuality)) playerSettings.gfxQuality = next.gfxQuality;
+  if (next.graphicsQuality !== undefined) {
+    const gq = normalizeGraphicsQuality(next.graphicsQuality);
+    playerSettings.graphicsQuality = gq;
+    playerSettings.gfxQuality = gq === 'low' ? 'low' : (gq === 'high' ? 'high' : 'med');
+  } else if (['low', 'med', 'high'].includes(next.gfxQuality)) {
+    playerSettings.gfxQuality = next.gfxQuality;
+    playerSettings.graphicsQuality = next.gfxQuality === 'med' ? 'medium' : next.gfxQuality;
+  }
+  if (typeof next.showPerf === 'boolean') playerSettings.showPerf = next.showPerf;
   if (Number.isFinite(Number(next.touchSens))) {
     playerSettings.touchSens = Math.max(0.4, Math.min(2.2, Number(next.touchSens)));
   }
@@ -238,20 +293,43 @@ function applyPlayerSettings(next = {}) {
   }
   saveSettings();
   if (typeof applyRenderResolution === 'function') applyRenderResolution();
-  if (typeof setActiveArena === 'function' && activeArena) {
-    const isIso = Boolean(brMap && activeArena === brMap);
-    const q = playerSettings.gfxQuality || (IS_MOBILE_DEVICE ? 'low' : 'med');
-    camera.far = isIso ? (q === 'low' ? 320 : (q === 'high' ? 780 : 480)) : 190;
-    camera.updateProjectionMatrix();
-    if (scene.fog) {
-      scene.fog.near = isIso ? (q === 'low' ? 110 : (q === 'high' ? 240 : 160)) : 28;
-      scene.fog.far = isIso ? (q === 'low' ? 300 : (q === 'high' ? 720 : 450)) : 115;
-    }
-  }
+  applyCameraFogQuality();
   hud.applySettingsUI?.({
     ...playerSettings,
     serverUrl: netClient.backendMode === 'supabase' ? '' : (netClient.getServerBaseUrl ? netClient.getServerBaseUrl() : '')
   });
+  if (typeof pushPerfHudUpdate === 'function') pushPerfHudUpdate();
+}
+
+// --- CP Store Supply Draw & Calling Cards Catalog ---
+const STORE_DRAW_COST = 150;
+const STORE_CALLING_CARDS = [
+  { id: 'default',        name: 'TACTICAL STANDARD', rarity: 'common',    subtitle: 'TF-141 OPERATIVE', accent: '#38bdf8', bg: 'linear-gradient(135deg,#0f172a,#1e3a5f,#0284c7)' },
+  { id: 'solar_flare',    name: 'SOLAR SOVEREIGN',   rarity: 'mythic',    subtitle: 'SUPERNOVA ACE',    accent: '#ffb32c', bg: 'linear-gradient(135deg,#3b0a18,#ea580c,#facc15)' },
+  { id: 'cyber_ghost',    name: 'NEON GHOST',        rarity: 'epic',      subtitle: 'PHANTOM PROTOCOL', accent: '#22e5ff', bg: 'linear-gradient(135deg,#082f49,#06b6d4,#a855f7)' },
+  { id: 'crimson_dragon', name: 'DRAGON PYRE',       rarity: 'legendary', subtitle: 'CRIMSON ECLIPSE',  accent: '#ff3b5c', bg: 'linear-gradient(135deg,#2a0812,#dc2626,#f59e0b)' },
+  { id: 'frost_valkyrie', name: 'CRYO VALKYRIE',     rarity: 'epic',      subtitle: 'GLACIAL SNIPER',   accent: '#7dd3fc', bg: 'linear-gradient(135deg,#0c243c,#0284c7,#bae6fd)' },
+  { id: 'void_walker',    name: 'ABYSSAL VOID',      rarity: 'legendary', subtitle: 'SINGULARITY OPS',  accent: '#c084fc', bg: 'linear-gradient(135deg,#13072e,#7e22ce,#e879f9)' },
+  { id: 'toxic_skull',    name: 'BIO HAZARD',        rarity: 'rare',      subtitle: 'VENOM STRIKER',    accent: '#84cc16', bg: 'linear-gradient(135deg,#0b2210,#15803d,#a3e635)' },
+  { id: 'phantom_ops',    name: 'PHANTOM OPS',       rarity: 'rare',      subtitle: 'NIGHT RECON',      accent: '#38bdf8', bg: 'linear-gradient(135deg,#0b1120,#1d4ed8,#38bdf8)' },
+  { id: 'golden_legend',  name: 'MYTHIC LEGEND',     rarity: 'mythic',    subtitle: 'APEX CHAMPION',    accent: '#fde047', bg: 'linear-gradient(135deg,#291c04,#ca8a04,#fef08a)' }
+];
+
+function getCallingCardDef(cardId) {
+  return STORE_CALLING_CARDS.find((c) => c.id === cardId) || STORE_CALLING_CARDS[0];
+}
+
+function sanitizeUnlockedCards(raw) {
+  const validSet = new Set(['default']);
+  if (Array.isArray(raw)) {
+    for (let i = 0; i < raw.length; i++) {
+      const id = String(raw[i] || '');
+      if (STORE_CALLING_CARDS.some((c) => c.id === id)) {
+        validSet.add(id);
+      }
+    }
+  }
+  return Array.from(validSet);
 }
 
 // --- Persistent Player Profile (Rank / XP / Credits / Loadout / Account Sync) ---
@@ -275,11 +353,14 @@ function loadProfile() {
     primaryId: defaultCls.primary,
     secondaryId: defaultCls.secondary,
     camoId: 'default',
+    weaponSkins: {},
     viewMode: 'fpp',
     opticId: 'reddot',
     name: 'GHOST-OP',
     weaponXp: { ar: 0, ak47: 0, m13: 0, smg: 0, fennec: 0, cbr4: 0, sniper: 0, locus: 0, shotgun: 0, lmg: 0, pistol: 0 },
     gunsmith: {},
+    callingCard: 'default',
+    unlockedCards: ['default'],
     matchHistory: []
   };
   try {
@@ -320,11 +401,14 @@ function loadProfile() {
       primaryId: validPrimary,
       secondaryId: validSecondary,
       camoId: validCamo,
+      weaponSkins: parsed.weaponSkins && typeof parsed.weaponSkins === 'object' ? { ...parsed.weaponSkins } : {},
       viewMode: 'fpp',
       opticId: validOptic,
       name: rawName || 'GHOST-OP',
       weaponXp: parsed.weaponXp && typeof parsed.weaponXp === 'object' ? { ar: 0, ak47: 0, m13: 0, smg: 0, fennec: 0, cbr4: 0, sniper: 0, locus: 0, shotgun: 0, lmg: 0, pistol: 0, ...parsed.weaponXp } : { ar: 0, ak47: 0, m13: 0, smg: 0, fennec: 0, cbr4: 0, sniper: 0, locus: 0, shotgun: 0, lmg: 0, pistol: 0 },
       gunsmith: parsed.gunsmith && typeof parsed.gunsmith === 'object' ? parsed.gunsmith : {},
+      callingCard: STORE_CALLING_CARDS.some((c) => c.id === parsed.callingCard) ? parsed.callingCard : 'default',
+      unlockedCards: sanitizeUnlockedCards(parsed.unlockedCards),
       matchHistory: Array.isArray(parsed.matchHistory) ? parsed.matchHistory.slice(0, 10) : []
     };
   } catch (_) {
@@ -347,9 +431,12 @@ function buildServerProfilePayload() {
     primaryId: selectedPrimaryId,
     secondaryId: selectedSecondaryId,
     camoId: selectedCamoId,
+    weaponSkins: { ...weaponSkinsMap },
     opticId: selectedOpticId,
     weaponXp: playerProfile.weaponXp || {},
     gunsmith: playerProfile.gunsmith || {},
+    callingCard: playerProfile.callingCard || 'default',
+    unlockedCards: sanitizeUnlockedCards(playerProfile.unlockedCards),
     matchHistory: Array.isArray(playerProfile.matchHistory) ? playerProfile.matchHistory.slice(0, 10) : []
   };
 }
@@ -536,6 +623,241 @@ function getSelectedOperator() {
   return OPERATOR_CHARACTERS.find((c) => c.id === selectedCharId) || OPERATOR_CHARACTERS[0];
 }
 
+function isCamoValidForWeapon(weaponId, camoId, totalKills = 0) {
+  if (!camoId || camoId === 'default') return true;
+  const camoObj = WEAPON_CAMOS.find((c) => c.id === camoId);
+  if (!camoObj) return false;
+  if (camoObj.exclusiveWeaponId && weaponId && camoObj.exclusiveWeaponId !== weaponId) {
+    return false;
+  }
+  if (camoObj.unlockKills && totalKills < camoObj.unlockKills) {
+    return false;
+  }
+  return true;
+}
+
+function loadWeaponSkinsMap() {
+  const initKills = Math.max(0, Math.floor(Number(playerProfile.kills) || 0));
+  const out = {};
+  const mergeSource = (src) => {
+    if (!src || typeof src !== 'object') return;
+    for (const [wId, cId] of Object.entries(src)) {
+      if (!WEAPON_CATALOG[wId] || typeof cId !== 'string') continue;
+      if (isCamoValidForWeapon(wId, cId, initKills)) {
+        out[wId] = cId;
+      }
+    }
+  };
+  mergeSource(playerProfile.weaponSkins);
+  try {
+    const raw = window.localStorage.getItem(WEAPON_SKINS_STORAGE_KEY);
+    if (raw) {
+      mergeSource(JSON.parse(raw));
+    }
+  } catch (_) {
+    // ignore storage errors
+  }
+  if (!out[selectedPrimaryId] && selectedCamoId && isCamoValidForWeapon(selectedPrimaryId, selectedCamoId, initKills)) {
+    out[selectedPrimaryId] = selectedCamoId;
+  }
+  return out;
+}
+
+const weaponSkinsMap = loadWeaponSkinsMap();
+if (weaponSkinsMap[selectedPrimaryId]) {
+  selectedCamoId = weaponSkinsMap[selectedPrimaryId];
+}
+
+function saveWeaponSkinsMap() {
+  playerProfile.weaponSkins = { ...weaponSkinsMap };
+  try {
+    window.localStorage.setItem(WEAPON_SKINS_STORAGE_KEY, JSON.stringify(weaponSkinsMap));
+  } catch (_) {
+    // ignore storage errors
+  }
+}
+
+function getActiveSkinForWeapon(weaponId) {
+  const wId = weaponId || selectedPrimaryId || 'ar';
+  const totalK = getTotalLifetimeKills();
+  const mapped = weaponSkinsMap[wId];
+  if (mapped && isCamoValidForWeapon(wId, mapped, totalK)) {
+    return mapped;
+  }
+  if (selectedCamoId && isCamoValidForWeapon(wId, selectedCamoId, totalK)) {
+    return selectedCamoId;
+  }
+  return 'default';
+}
+
+function setWeaponSkinForId(weaponId, camoId) {
+  const wId = weaponId || selectedPrimaryId || 'ar';
+  const totalK = getTotalLifetimeKills();
+  const validId = isCamoValidForWeapon(wId, camoId, totalK) ? (camoId || 'default') : 'default';
+  weaponSkinsMap[wId] = validId;
+  saveWeaponSkinsMap();
+  weaponSystem.setWeaponSkin?.(wId, validId);
+  if (wId === selectedPrimaryId) {
+    selectedCamoId = validId;
+    playerProfile.camoId = validId;
+  }
+  return validId;
+}
+
+function syncAllWeaponSkinsToSystem() {
+  const allWeaponIds = Object.keys(WEAPON_CATALOG);
+  for (let i = 0; i < allWeaponIds.length; i++) {
+    const wId = allWeaponIds[i];
+    const skinId = getActiveSkinForWeapon(wId);
+    weaponSystem.setWeaponSkin?.(wId, skinId);
+  }
+  selectedCamoId = getActiveSkinForWeapon(selectedPrimaryId);
+  playerProfile.camoId = selectedCamoId;
+}
+
+function getCamosListForWeapon(weaponId) {
+  const wId = weaponId || selectedPrimaryId || 'ar';
+  if (typeof getCamosForWeapon === 'function') {
+    return getCamosForWeapon(wId);
+  }
+  return WEAPON_CAMOS;
+}
+
+function renderPrimaryCamoSelector() {
+  const wId = selectedPrimaryId || 'ar';
+  hud.renderCamoSelector(
+    getCamosListForWeapon(wId),
+    getActiveSkinForWeapon(wId),
+    getTotalLifetimeKills(),
+    studioIconResolver,
+    wId
+  );
+}
+
+// --- 3D Emote System State (Lobby, Warmup, BR, MP + Live Sync) ---
+let activeEmote = null; // { id, timer, duration, graceTimer }
+
+function getEmoteDef(emoteId) {
+  if (!emoteId || !Array.isArray(EMOTE_CATALOG)) return null;
+  return EMOTE_CATALOG.find((e) => e.id === emoteId) || null;
+}
+
+function cancelPlayerEmote({ closeWheel = false } = {}) {
+  activeEmote = null;
+  if (closeWheel) {
+    hud.closeEmoteWheel?.();
+  }
+}
+
+function cancelEmoteIfCombatReady() {
+  if (activeEmote && activeEmote.graceTimer <= 0) {
+    activeEmote = null;
+  }
+}
+
+function togglePlayerEmoteWheel() {
+  if (gameState === 'lobby') {
+    hud.toggleEmoteWheel?.();
+    return;
+  }
+  if (
+    gameState !== 'playing' ||
+    !player.alive ||
+    dropPhase !== 'landed' ||
+    isKnocked ||
+    activeVehicle ||
+    activeZipline ||
+    isSpectating ||
+    isDeathBoxMenuOpen ||
+    isArsenalMenuOpen ||
+    isBuyStationOpen ||
+    isTacticalMapOpen
+  ) {
+    return;
+  }
+  if (hud.isEmoteWheelOpen?.()) {
+    hud.closeEmoteWheel?.();
+    if (!isTouchMode && gameState === 'playing') {
+      requestDesktopPointerLock();
+    }
+    return;
+  }
+  // Open wheel BEFORE exiting pointer lock so pointerlockchange guard does not pause the match
+  mouseFireHeld = false;
+  touchFireHeld = false;
+  weaponSystem.setFireHeld(false);
+  weaponSystem.setAiming(false);
+  hud.openEmoteWheel?.();
+  if (!isTouchMode && gameState === 'playing' && document.pointerLockElement === canvas) {
+    try {
+      document.exitPointerLock();
+    } catch (_) {
+      // ignore pointer lock exit failures
+    }
+  }
+}
+
+function startPlayerEmote(emoteId) {
+  const def = getEmoteDef(emoteId);
+  if (!def) return;
+  hud.closeEmoteWheel?.();
+
+  if (gameState === 'lobby') {
+    activeEmote = { id: def.id, timer: 0, duration: def.duration || 2.8, graceTimer: 0.16 };
+    const pose = getLobbyShowcasePose();
+    vfxSystem.spawnEmoteVfx?.(new THREE.Vector3(pose.heroX, pose.heroY, pose.heroZ), def.id);
+    soundFX.playEmoteSfx?.(def.id);
+    return;
+  }
+
+  if (
+    gameState !== 'playing' ||
+    !player.alive ||
+    dropPhase !== 'landed' ||
+    isKnocked ||
+    activeVehicle ||
+    activeZipline ||
+    isSpectating ||
+    isDeathBoxMenuOpen ||
+    isArsenalMenuOpen ||
+    isBuyStationOpen ||
+    isTacticalMapOpen
+  ) {
+    return;
+  }
+
+  if (isSnowboarding) stowSnowboard();
+  cancelPlating();
+  cancelSlide();
+  releaseAutoFire();
+  player.isCrouching = false;
+  mouseFireHeld = false;
+  touchFireHeld = false;
+  weaponSystem.setFireHeld(false);
+  weaponSystem.setAiming(false);
+  hud.updateCrosshair(
+    weaponSystem.spreadDeg,
+    false,
+    false,
+    'none',
+    (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar',
+    0,
+    0,
+    null
+  );
+
+  activeEmote = { id: def.id, timer: 0, duration: def.duration || 2.8, graceTimer: 0.16 };
+  player.tppArmDist = 3.55;
+  vfxSystem.spawnEmoteVfx?.(player.pos.clone(), def.id);
+  soundFX.playEmoteSfx?.(def.id);
+  if (netClient.inRoom) {
+    netClient.sendEmote?.(def.id);
+  }
+  if (!isTouchMode && gameState === 'playing' && document.pointerLockElement !== canvas) {
+    requestDesktopPointerLock();
+  }
+}
+
 function syncPlayerRigWeapon(stageOverride) {
   if (!playerRig) return;
   const cfg = weaponSystem.currentConfig;
@@ -543,7 +865,7 @@ function syncPlayerRigWeapon(stageOverride) {
     const stage = stageOverride !== undefined
       ? stageOverride
       : (gameState === 'lobby' ? 2 : activeReactiveStage);
-    playerRig.setWeaponVisual(cfg.id, selectedCamoId, stage);
+    playerRig.setWeaponVisual(cfg.id, getActiveSkinForWeapon(cfg.id), stage);
   }
 }
 
@@ -610,13 +932,13 @@ function saveCurrentToActivePreset() {
   slot.primaryId = selectedPrimaryId;
   slot.secondaryId = selectedSecondaryId;
   slot.opticId = selectedOpticId;
-  slot.camoId = selectedCamoId;
+  slot.camoId = getActiveSkinForWeapon(selectedPrimaryId);
   saveLoadoutPresets();
 }
 
 function studioIconResolver(weaponId, camoId, opticId) {
   try {
-    return bakeWeaponIcon(weaponId, camoId || selectedCamoId, opticId || selectedOpticId);
+    return bakeWeaponIcon(weaponId, camoId || getActiveSkinForWeapon(weaponId), opticId || selectedOpticId);
   } catch (_) {
     return '';
   }
@@ -638,7 +960,8 @@ function ensureWeaponTurntable() {
 function syncLoadoutStudioUI() {
   const wId = selectedPrimaryId || 'ar';
   const cfg = WEAPON_CATALOG[wId] || WEAPON_CATALOG.ar;
-  const camoObj = WEAPON_CAMOS.find((c) => c.id === selectedCamoId) || WEAPON_CAMOS[0];
+  const activeSkinId = getActiveSkinForWeapon(wId);
+  const camoObj = WEAPON_CAMOS.find((c) => c.id === activeSkinId) || WEAPON_CAMOS[0];
   const gsEquipped = (playerProfile.gunsmith && playerProfile.gunsmith[wId]) || null;
   const bars = typeof computeWeaponStatBars === 'function'
     ? computeWeaponStatBars(wId, gsEquipped)
@@ -655,7 +978,7 @@ function syncLoadoutStudioUI() {
 
   const tt = ensureWeaponTurntable();
   if (tt) {
-    tt.setWeapon(wId, selectedCamoId, selectedOpticId, turntablePreviewTier);
+    tt.setWeapon(wId, activeSkinId, selectedOpticId, turntablePreviewTier);
   }
 }
 
@@ -672,11 +995,12 @@ function selectLoadoutPreset(idx) {
   selectedPrimaryId = preset.primaryId;
   selectedSecondaryId = preset.secondaryId;
   selectedOpticId = preset.opticId;
-  const camoDef = WEAPON_CAMOS.find((c) => c.id === preset.camoId);
   const totalK = getTotalLifetimeKills();
-  selectedCamoId = camoDef && (!camoDef.unlockKills || totalK >= camoDef.unlockKills)
-    ? preset.camoId
-    : 'default';
+  if (preset.camoId && preset.camoId !== 'default' && isCamoValidForWeapon(selectedPrimaryId, preset.camoId, totalK)) {
+    weaponSkinsMap[selectedPrimaryId] = preset.camoId;
+    saveWeaponSkinsMap();
+  }
+  selectedCamoId = getActiveSkinForWeapon(selectedPrimaryId);
 
   const cls = getSelectedClass();
   selectedMeleeId = cls.melee || 'knife';
@@ -713,6 +1037,20 @@ function triggerPlayerInspect() {
 }
 
 function getLobbyShowcasePose() {
+  if (firingRangeMap && activeArena === firingRangeMap) {
+    return {
+      heroX: 0,
+      heroY: 0,
+      heroZ: 12.0,
+      heroYaw: Math.PI + 0.14,
+      camX: 0.36,
+      camY: 1.54,
+      camZ: 15.7,
+      lookX: 0,
+      lookY: 1.15,
+      lookZ: 12.0
+    };
+  }
   if (brMap && activeArena === brMap) {
     // Open scenic overlook on 8KM Isolated central staging valley looking North toward River Bridge, Black Market & Snow Peaks
     const hx = 0;
@@ -782,9 +1120,32 @@ function rebuildPlayerRig() {
 }
 
 // --- Match & Game State ---
-let gameMode = 'mp'; // 'mp' | 'br'
-let mpSubMode = 'tdm'; // 'tdm' | 'hardpoint' | 'duel' | 'ffa'
+let gameMode = 'mp'; // 'mp' | 'br' | 'range'
+let mpSubMode = 'tdm'; // 'tdm' | 'hardpoint' | 'duel' | 'ffa' | 'snd'
+let brSubMode = 'solo'; // 'solo' | 'squad'
 let gameState = 'lobby'; // 'lobby' | 'playing' | 'paused' | 'ended'
+let victoryShowcaseActive = false;
+let isRangeLoadoutOpen = false;
+let isStoreSpinning = false;
+const rangeStats = {
+  events: [], // { t, dmg } rolling 3s window
+  lastHitText: '--',
+  shotsFired: 0,
+  shotsHit: 0,
+  hudAccum: 0
+};
+let perfFrameCount = 0;
+let perfAccumSec = 0;
+let currentFps = 60;
+let isGamepadConnected = false;
+let gpPrevButtons = [];
+let gpMoveX = 0;
+let gpMoveY = 0;
+let gpSprintHeld = false;
+let gpFireHeld = false;
+let gpAimHeld = false;
+const _victoryCamPos = new THREE.Vector3();
+const _victoryLookPos = new THREE.Vector3();
 let isRetroPixel = true;
 let isTouchMode =
   Boolean(window.CODM_IS_MOBILE_APK) ||
@@ -1069,9 +1430,437 @@ let jumpRequested = false;
 let mouseFireHeld = false;
 let touchFireHeld = false;
 
+function syncCallingCardUI() {
+  const card = getCallingCardDef(playerProfile.callingCard);
+  hud.setCallingCard?.(card);
+}
+
+function renderStoreDrawerData() {
+  hud.renderStoreData?.({
+    credits: Math.max(0, Math.floor(playerProfile.credits || 0)),
+    catalog: STORE_CALLING_CARDS,
+    unlockedIds: sanitizeUnlockedCards(playerProfile.unlockedCards),
+    equippedCardId: playerProfile.callingCard || 'default'
+  });
+}
+
+function openStoreDrawer() {
+  if (!hud._storeSpinning) {
+    isStoreSpinning = false;
+  }
+  renderStoreDrawerData();
+  hud.showStorePanel?.();
+}
+
+function spinStoreSupplyDraw() {
+  if (isStoreSpinning) return;
+  const curCredits = Math.max(0, Math.floor(playerProfile.credits || 0));
+  if (curCredits < STORE_DRAW_COST) {
+    soundFX.playUiClick?.();
+    hud.showLootToast(`NEED ${STORE_DRAW_COST} CP FOR SUPPLY DRAW (HAVE ${curCredits} CP)`, 'epic');
+    renderStoreDrawerData();
+    return;
+  }
+
+  isStoreSpinning = true;
+  playerProfile.credits = curCredits - STORE_DRAW_COST;
+  hud.updatePlayerProfile(getProfileSummary());
+
+  const owned = new Set(sanitizeUnlockedCards(playerProfile.unlockedCards));
+  const unowned = STORE_CALLING_CARDS.filter((c) => !owned.has(c.id));
+  const isDuplicate = unowned.length === 0;
+  const pool = isDuplicate ? STORE_CALLING_CARDS.slice(1) : unowned;
+  const wonCard = pool[Math.floor(Math.random() * pool.length)] || STORE_CALLING_CARDS[1];
+
+  soundFX.playCrateSpinTick?.();
+  renderStoreDrawerData();
+
+  let finalized = false;
+  const finalizeReward = () => {
+    if (finalized) return;
+    finalized = true;
+    isStoreSpinning = false;
+    const isHighRarity = wonCard.rarity === 'mythic' || wonCard.rarity === 'legendary';
+    soundFX.playCrateUnlock?.(isHighRarity);
+
+    if (isDuplicate) {
+      playerProfile.credits += 100;
+      playerProfile.xp += 200;
+      hud.showMedal('ALL CARDS OWNED!', '+100 CP REFUND & +200 XP BONUS', '#f5c518');
+      hud.showLootToast('DUPLICATE PROTECTION: +100 CP & +200 XP!', 'legendary');
+    } else {
+      const nextUnlocked = sanitizeUnlockedCards([...(playerProfile.unlockedCards || ['default']), wonCard.id]);
+      playerProfile.unlockedCards = nextUnlocked;
+      playerProfile.callingCard = wonCard.id;
+      hud.showMedal('CALLING CARD UNLOCKED!', `${wonCard.name} (${wonCard.rarity.toUpperCase()})`, wonCard.accent || '#f5c518');
+      hud.showLootToast(`EQUIPPED CALLING CARD: ${wonCard.name}`, isHighRarity ? 'legendary' : 'epic');
+    }
+
+    saveProfile({ immediate: true });
+    syncCallingCardUI();
+    hud.updatePlayerProfile(getProfileSummary());
+    renderStoreDrawerData();
+  };
+
+  if (typeof hud.animateStoreDraw === 'function') {
+    let ticks = 0;
+    const tickTimer = setInterval(() => {
+      if (finalized || !hud.isStorePanelOpen?.()) {
+        clearInterval(tickTimer);
+        finalizeReward();
+        return;
+      }
+      ticks += 1;
+      if (ticks <= 14) {
+        soundFX.playCrateSpinTick?.();
+      } else {
+        clearInterval(tickTimer);
+      }
+    }, 155);
+    hud.animateStoreDraw(wonCard.id, () => {
+      clearInterval(tickTimer);
+      finalizeReward();
+    });
+  } else {
+    finalizeReward();
+  }
+}
+
+function equipCallingCard(cardId) {
+  const owned = sanitizeUnlockedCards(playerProfile.unlockedCards);
+  if (!owned.includes(cardId)) return;
+  playerProfile.callingCard = cardId;
+  saveProfile();
+  syncCallingCardUI();
+  renderStoreDrawerData();
+  const def = getCallingCardDef(cardId);
+  hud.showLootToast(`CALLING CARD EQUIPPED: ${def.name}`, 'rare');
+}
+
+function pushPerfHudUpdate() {
+  hud.updatePerfHud?.({
+    fps: currentFps,
+    pingMs: typeof netClient.pingMs === 'number' ? netClient.pingMs : null,
+    visible: Boolean(playerSettings.showPerf),
+    gamepadConnected: isGamepadConnected
+  });
+}
+
+function syncRangeHud() {
+  const isRangeActive = gameMode === 'range' && gameState === 'playing';
+  if (!isRangeActive) {
+    hud.updateRangeHud?.({ active: false, dps: 0, lastHitText: '--', accuracyPct: 100 });
+    return;
+  }
+  const now = performance.now();
+  const cutoff = now - 3000;
+  while (rangeStats.events.length > 0 && rangeStats.events[0].t < cutoff) {
+    rangeStats.events.shift();
+  }
+  let dmgSum = 0;
+  for (let i = 0; i < rangeStats.events.length; i++) {
+    dmgSum += rangeStats.events[i].dmg;
+  }
+  const dps = Math.round(dmgSum / 3.0);
+  const accuracyPct = rangeStats.shotsFired > 0
+    ? Math.min(100, Math.round((rangeStats.shotsHit / rangeStats.shotsFired) * 100))
+    : 100;
+  hud.updateRangeHud?.({
+    active: true,
+    dps,
+    lastHitText: rangeStats.lastHitText,
+    accuracyPct
+  });
+}
+
+function recordRangeHit(dmg, isHeadshot = false, tag = '') {
+  if (gameMode !== 'range' || !Number.isFinite(dmg) || dmg <= 0) return;
+  rangeStats.events.push({ t: performance.now(), dmg });
+  const hsTag = isHeadshot ? ' HS' : '';
+  const locTag = tag ? ` ${tag}` : '';
+  rangeStats.lastHitText = `${Math.round(dmg)}${hsTag}${locTag}`;
+  syncRangeHud();
+}
+
+function toggleRangeLoadoutDrawer(forceOpen) {
+  if (gameMode !== 'range' || gameState !== 'playing') return;
+  const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !isRangeLoadoutOpen;
+  if (nextOpen === isRangeLoadoutOpen) return;
+  isRangeLoadoutOpen = nextOpen;
+  if (isRangeLoadoutOpen) {
+    cancelPlayerEmote({ closeWheel: true });
+    mouseFireHeld = false;
+    touchFireHeld = false;
+    gpFireHeld = false;
+    weaponSystem.setFireHeld(false);
+    weaponSystem.setAiming(false);
+    hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0, null);
+    if (typeof hud.openLoadoutDrawer === 'function') {
+      hud.openLoadoutDrawer();
+    } else if (typeof hud._toggleLoadoutDrawer === 'function') {
+      hud._toggleLoadoutDrawer(true);
+    }
+    if (!isTouchMode && document.pointerLockElement === canvas) {
+      try {
+        document.exitPointerLock();
+      } catch (_) {
+        // ignore
+      }
+    }
+  } else {
+    if (typeof hud.closeLoadoutDrawer === 'function') {
+      hud.closeLoadoutDrawer();
+    } else if (typeof hud._toggleLoadoutDrawer === 'function') {
+      hud._toggleLoadoutDrawer(false);
+    }
+    if (!isTouchMode && gameState === 'playing') {
+      requestDesktopPointerLock();
+    }
+  }
+}
+
+function buildMatchPodium(playerWon) {
+  const entries = [
+    {
+      name: playerCallsign,
+      kills: playerKills,
+      score: playerKills * 100 + playerHeadshots * 50,
+      isSelf: true,
+      callingCard: getCallingCardDef(playerProfile.callingCard),
+      forceFirst: Boolean(playerWon && gameMode === 'br')
+    }
+  ];
+  let cardCursor = 1;
+  for (const r of remotePlayers.values()) {
+    entries.push({
+      name: r.name || 'OPERATOR',
+      kills: r.kills || 0,
+      score: (r.kills || 0) * 100,
+      isSelf: false,
+      callingCard: STORE_CALLING_CARDS[cardCursor % STORE_CALLING_CARDS.length],
+      forceFirst: false
+    });
+    cardCursor++;
+  }
+  const botBoard = typeof botManager.getBotScoreboard === 'function' ? botManager.getBotScoreboard() : [];
+  for (let i = 0; i < botBoard.length; i++) {
+    const b = botBoard[i];
+    entries.push({
+      name: b.name || 'BOT',
+      kills: b.kills || 0,
+      score: (b.kills || 0) * 100,
+      isSelf: false,
+      callingCard: STORE_CALLING_CARDS[(cardCursor + i) % STORE_CALLING_CARDS.length],
+      forceFirst: false
+    });
+  }
+  entries.sort((a, b) => {
+    if (a.forceFirst !== b.forceFirst) return a.forceFirst ? -1 : 1;
+    if (b.kills !== a.kills) return b.kills - a.kills;
+    if (b.score !== a.score) return b.score - a.score;
+    return a.isSelf ? -1 : (b.isSelf ? 1 : 0);
+  });
+  return entries.slice(0, 3).map((e, idx) => ({
+    rank: idx + 1,
+    name: e.name,
+    kills: e.kills,
+    score: e.score,
+    isSelf: e.isSelf,
+    isPlayer: e.isSelf,
+    callingCard: e.callingCard
+  }));
+}
+
+function pollGamepad(dt) {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+    if (isGamepadConnected) {
+      isGamepadConnected = false;
+      pushPerfHudUpdate();
+    }
+    gpMoveX = 0;
+    gpMoveY = 0;
+    gpSprintHeld = false;
+    return;
+  }
+  let pads;
+  try {
+    pads = navigator.getGamepads();
+  } catch (_) {
+    return;
+  }
+  let gp = null;
+  if (pads) {
+    for (let i = 0; i < pads.length; i++) {
+      if (pads[i] && pads[i].connected) {
+        gp = pads[i];
+        break;
+      }
+    }
+  }
+  const nowConnected = Boolean(gp);
+  if (nowConnected !== isGamepadConnected) {
+    isGamepadConnected = nowConnected;
+    pushPerfHudUpdate();
+  }
+  if (!gp) {
+    gpMoveX = 0;
+    gpMoveY = 0;
+    gpSprintHeld = false;
+    if (gpFireHeld) {
+      gpFireHeld = false;
+      weaponSystem.setFireHeld(mouseFireHeld || touchFireHeld);
+    }
+    if (gpAimHeld) {
+      gpAimHeld = false;
+      weaponSystem.setAiming(false);
+    }
+    gpPrevButtons = [];
+    return;
+  }
+
+  const deadzone = 0.16;
+  const applyDeadzone = (v) => {
+    const abs = Math.abs(v || 0);
+    if (abs < deadzone) return 0;
+    return Math.sign(v) * ((abs - deadzone) / (1 - deadzone));
+  };
+
+  const axes = gp.axes || [];
+  const btns = gp.buttons || [];
+  const isPressed = (idx) => Boolean(btns[idx] && (btns[idx].pressed || btns[idx].value > 0.35));
+  const justPressed = (idx) => isPressed(idx) && !gpPrevButtons[idx];
+
+  gpMoveX = applyDeadzone(axes[0]);
+  gpMoveY = -applyDeadzone(axes[1]);
+  gpSprintHeld = isPressed(10);
+
+  if (gameState === 'playing' && player.alive && !isSpectating) {
+    const lookX = applyDeadzone(axes[2]);
+    const lookY = applyDeadzone(axes[3]);
+    if (lookX !== 0 || lookY !== 0) {
+      const lookScale = 440 * dt;
+      pendingTouchDX += lookX * lookScale;
+      pendingTouchDY += lookY * lookScale;
+    }
+
+    const canCombat =
+      dropPhase === 'landed' &&
+      !isFrozenReadyStage() &&
+      !isKnocked &&
+      !activeVehicle &&
+      !activeZipline &&
+      !isDeathBoxMenuOpen &&
+      !isArsenalMenuOpen &&
+      !isBuyStationOpen &&
+      !isTacticalMapOpen &&
+      !isRangeLoadoutOpen &&
+      !hud.isEmoteWheelOpen?.();
+
+    // RT (buttons[7]): Fire
+    const rtNow = isPressed(7) && canCombat;
+    if (rtNow && !gpFireHeld) {
+      soundFX.unlock();
+      cancelEmoteIfCombatReady();
+      if (isSnowboarding) stowSnowboard();
+      cancelPlating();
+      weaponSystem.triggerFireOnce();
+    }
+    if (rtNow !== gpFireHeld) {
+      gpFireHeld = rtNow;
+      weaponSystem.setFireHeld(mouseFireHeld || touchFireHeld || gpFireHeld);
+    }
+
+    // LT (buttons[6]): ADS
+    const ltNow = isPressed(6) && canCombat && !player.isPlating;
+    if (ltNow !== gpAimHeld) {
+      gpAimHeld = ltNow;
+      if (ltNow) {
+        cancelEmoteIfCombatReady();
+        if (isSnowboarding) stowSnowboard();
+        if (player.isSliding) cancelSlide();
+      }
+      weaponSystem.setAiming(ltNow);
+    }
+
+    // A (buttons[0]): Jump / Drop Action
+    if (justPressed(0)) {
+      soundFX.unlock();
+      if (dropPhase !== 'landed') {
+        triggerDropAction();
+      } else if (!isKnocked && !activeVehicle && !activeZipline) {
+        cancelEmoteIfCombatReady();
+        jumpRequested = true;
+      }
+    }
+    // B (buttons[1]): Slide / Crouch
+    if (justPressed(1) && dropPhase === 'landed') {
+      soundFX.unlock();
+      handleSlideOrCrouch();
+    }
+    // X (buttons[2]): Interact / Loot in BR, else Reload
+    if (justPressed(2) && dropPhase === 'landed') {
+      soundFX.unlock();
+      if (gameMode === 'br' && (activeInteractPrompt || activeVehicle || isDeathBoxMenuOpen)) {
+        pickupNearbyLoot();
+      } else if (!player.isPlating && !activeVehicle && !activeZipline) {
+        cancelEmoteIfCombatReady();
+        weaponSystem.triggerReload();
+      }
+    }
+    // Y (buttons[3]): Switch Weapon
+    if (justPressed(3) && canCombat) {
+      soundFX.unlock();
+      cancelEmoteIfCombatReady();
+      if (isSnowboarding) stowSnowboard();
+      cancelPlating();
+      weaponSystem.equipNext();
+      syncPlayerRigWeapon();
+      hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
+    }
+    // LB (buttons[4]): Frag Grenade
+    if (justPressed(4) && dropPhase === 'landed') {
+      soundFX.unlock();
+      throwPlayerFrag();
+    }
+    // RB (buttons[5]): Class Skill
+    if (justPressed(5) && dropPhase === 'landed') {
+      soundFX.unlock();
+      activateClassSkill();
+    }
+    // D-Up (buttons[12]): Tactical Ping
+    if (justPressed(12)) {
+      soundFX.unlock();
+      triggerWorldPing();
+    }
+    // D-Down (buttons[13]): Emote Wheel
+    if (justPressed(13)) {
+      soundFX.unlock();
+      togglePlayerEmoteWheel();
+    }
+  } else {
+    if (gpFireHeld) {
+      gpFireHeld = false;
+      weaponSystem.setFireHeld(mouseFireHeld || touchFireHeld);
+    }
+    if (gpAimHeld) {
+      gpAimHeld = false;
+      weaponSystem.setAiming(false);
+    }
+  }
+
+  gpPrevButtons = new Array(btns.length);
+  for (let i = 0; i < btns.length; i++) {
+    gpPrevButtons[i] = isPressed(i);
+  }
+}
+
 function getPlayerTeam() {
+  if (gameMode === 'range') return 'teamA';
   if (gameMode === 'mp' && mpSubMode === 'ffa') {
     return netClient.inRoom && netClient.playerId ? `ffa_${netClient.playerId}` : 'player';
+  }
+  if (gameMode === 'br' && (brSubMode === 'squad' || netClient.roomSubMode === 'squad')) {
+    return netClient.inRoom && netClient.team ? netClient.team : 'teamA';
   }
   if (netClient.inRoom && netClient.team) {
     return netClient.team;
@@ -1081,7 +1870,12 @@ function getPlayerTeam() {
 
 function isRemotePlayerHostile(remote) {
   if (!remote) return false;
-  if (gameMode === 'br' || (gameMode === 'mp' && mpSubMode === 'ffa')) return true;
+  if (gameMode === 'range') return false;
+  if (gameMode === 'mp' && mpSubMode === 'ffa') return true;
+  if (gameMode === 'br') {
+    const isSquad = brSubMode === 'squad' || netClient.roomSubMode === 'squad';
+    return isSquad ? remote.team !== getPlayerTeam() : true;
+  }
   return remote.team !== getPlayerTeam();
 }
 
@@ -1166,10 +1960,15 @@ function spawnRemotePlayer(info) {
   if (!info || !info.id || info.id === netClient.playerId) return null;
   removeRemotePlayer(info.id);
 
+  const isBrSquad = gameMode === 'br' && (brSubMode === 'squad' || netClient.roomSubMode === 'squad');
   const isHostile =
-    gameMode === 'br' || (gameMode === 'mp' && mpSubMode === 'ffa')
-      ? true
-      : info.team !== getPlayerTeam();
+    gameMode === 'range'
+      ? false
+      : (gameMode === 'mp' && mpSubMode === 'ffa'
+        ? true
+        : (gameMode === 'br'
+          ? (isBrSquad ? info.team !== getPlayerTeam() : true)
+          : info.team !== getPlayerTeam()));
   const charId = OPERATOR_CHARACTERS.some((o) => o.id === info.charId) ? info.charId : 'ghost';
   const weaponId = info.weaponId && WEAPON_CATALOG[info.weaponId] ? info.weaponId : 'ar';
   const camoId = info.camoId || 'default';
@@ -1257,7 +2056,21 @@ function spawnRemotePlayer(info) {
     state: nestedAnimState,
     deathTimer: 0,
     shootKick: 0,
-    firingTimer: 0
+    firingTimer: 0,
+    emoteId: null,
+    emoteTimer: 0,
+    emoteDuration: 0,
+    kills: 0,
+    snapshots: [
+      {
+        t: performance.now(),
+        x: initX,
+        y: initY,
+        z: initZ,
+        yaw: initYaw,
+        pitch: initPitch
+      }
+    ]
   };
   remotePlayers.set(info.id, entry);
   return entry;
@@ -1283,15 +2096,65 @@ function clearAllRemotePlayers() {
 
 function updateRemotePlayers(dt) {
   if (remotePlayers.size === 0) return;
+  const nowMs = performance.now();
+  const renderTime = nowMs - 100; // 100ms anti-lag interpolation buffer
   const lerpAlpha = 1 - Math.exp(-14 * dt);
 
   for (const r of remotePlayers.values()) {
-    r.pos.lerp(r.targetPos, lerpAlpha);
+    const snaps = r.snapshots;
+    if (Array.isArray(snaps) && snaps.length >= 2) {
+      let a = snaps[0];
+      let b = snaps[snaps.length - 1];
 
-    let dYaw = r.targetYaw - r.yaw;
-    while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-    while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-    r.yaw += dYaw * lerpAlpha;
+      if (renderTime <= a.t) {
+        r.pos.set(a.x, a.y, a.z);
+        r.yaw = a.yaw;
+        r.pitch = a.pitch;
+      } else if (renderTime >= b.t) {
+        // Bounded extrapolation up to 120ms beyond newest snapshot
+        const prev = snaps[snaps.length - 2];
+        const span = Math.max(16, b.t - prev.t);
+        const extMs = Math.min(120, renderTime - b.t);
+        const extFrac = extMs / span;
+        r.pos.set(
+          b.x + (b.x - prev.x) * extFrac,
+          b.y + (b.y - prev.y) * extFrac,
+          b.z + (b.z - prev.z) * extFrac
+        );
+        let dYaw = b.yaw - r.yaw;
+        while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+        while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+        r.yaw += dYaw * lerpAlpha;
+        r.pitch = THREE.MathUtils.lerp(r.pitch, b.pitch, lerpAlpha);
+      } else {
+        for (let s = 0; s < snaps.length - 1; s++) {
+          if (snaps[s].t <= renderTime && snaps[s + 1].t >= renderTime) {
+            a = snaps[s];
+            b = snaps[s + 1];
+            break;
+          }
+        }
+        const span = Math.max(1, b.t - a.t);
+        const alpha = Math.max(0, Math.min(1, (renderTime - a.t) / span));
+        r.pos.set(
+          THREE.MathUtils.lerp(a.x, b.x, alpha),
+          THREE.MathUtils.lerp(a.y, b.y, alpha),
+          THREE.MathUtils.lerp(a.z, b.z, alpha)
+        );
+        let dYaw = b.yaw - a.yaw;
+        while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+        while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+        r.yaw = a.yaw + dYaw * alpha;
+        r.pitch = THREE.MathUtils.lerp(a.pitch, b.pitch, alpha);
+      }
+    } else {
+      r.pos.lerp(r.targetPos, lerpAlpha);
+
+      let dYaw = r.targetYaw - r.yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      r.yaw += dYaw * lerpAlpha;
+    }
 
     if (r.firingTimer > 0) r.firingTimer = Math.max(0, r.firingTimer - dt);
     if (r.shootKick > 0) r.shootKick = Math.max(0, r.shootKick - dt * 7.5);
@@ -1332,6 +2195,17 @@ function updateRemotePlayers(dt) {
     r.rig.group.rotation.set(0, r.yaw, 0);
 
     const st = r.state || {};
+    if (r.emoteId) {
+      r.emoteTimer += dt;
+      if (!r.alive || (st.speedNorm || 0) > 0.2 || r.firingTimer > 0 || r.emoteTimer >= (r.emoteDuration || 2.8)) {
+        r.emoteId = null;
+        r.emoteTimer = 0;
+        r.emoteDuration = 0;
+      }
+    }
+    const remoteEmoteProgress = r.emoteId && r.emoteDuration > 0
+      ? Math.min(1, r.emoteTimer / r.emoteDuration)
+      : 0;
     r.rig.updateAnimation(dt, {
       speedNorm: st.speedNorm || 0,
       isSprinting: Boolean(st.isSprinting),
@@ -1350,7 +2224,9 @@ function updateRemotePlayers(dt) {
       throwProgress: st.throwProgress || 0,
       isDead: !r.alive,
       deathTimer: r.deathTimer,
-      aimPitch: r.pitch || 0
+      aimPitch: r.pitch || 0,
+      emoteId: r.emoteId || null,
+      emoteProgress: remoteEmoteProgress
     });
   }
 }
@@ -1467,17 +2343,27 @@ function syncNetStatusHUD() {
 }
 
 function selectGameMode(mode) {
-  gameMode = mode === 'br' ? 'br' : 'mp';
-  // Authentic CODM defaults: MP -> FPP, BR -> TPP (still toggleable via [V] anytime!)
+  gameMode = mode === 'br' ? 'br' : (mode === 'range' ? 'range' : 'mp');
+  // Authentic CODM defaults: MP/Range -> FPP, BR -> TPP (still toggleable via [V] anytime!)
   viewMode = gameMode === 'br' ? 'tpp' : 'fpp';
   hud.setViewModeLabel(viewMode);
   hud.setGameMode(gameMode);
   if (gameMode === 'mp') {
     hud.setMpSubMode?.(mpSubMode);
+  } else if (gameMode === 'br') {
+    hud.setBrSubMode?.(brSubMode);
   }
   if (gameState === 'lobby') {
-    setActiveArena(gameMode === 'br' ? getOrBuildBRMap() : mpArena);
-    botManager.setMode(gameMode, gameMode === 'mp' ? { mpSubMode } : {});
+    const targetMap = gameMode === 'br'
+      ? getOrBuildBRMap()
+      : (gameMode === 'range' ? getOrBuildFiringRangeMap() : mpArena);
+    setActiveArena(targetMap);
+    botManager.setMode(
+      gameMode,
+      gameMode === 'mp'
+        ? { mpSubMode }
+        : (gameMode === 'br' ? { brSquadMode: brSubMode } : {})
+    );
     positionHeroForLobby();
   }
 }
@@ -1539,8 +2425,21 @@ function hydrateFromServerAccount(account) {
   if (Array.isArray(p.matchHistory) && p.matchHistory.length > 0) {
     playerProfile.matchHistory = p.matchHistory.slice(0, 10);
   }
+  if (Array.isArray(p.unlockedCards) && p.unlockedCards.length > 0) {
+    playerProfile.unlockedCards = sanitizeUnlockedCards([
+      ...(playerProfile.unlockedCards || ['default']),
+      ...p.unlockedCards
+    ]);
+  }
+  if (typeof p.callingCard === 'string' && STORE_CALLING_CARDS.some((c) => c.id === p.callingCard)) {
+    playerProfile.callingCard = p.callingCard;
+    if (!playerProfile.unlockedCards.includes(p.callingCard)) {
+      playerProfile.unlockedCards = sanitizeUnlockedCards([...playerProfile.unlockedCards, p.callingCard]);
+    }
+  }
   weaponSystem.setAllGunsmithLoadouts?.(playerProfile.gunsmith || {});
   renderPrimaryGunsmithUI();
+  syncCallingCardUI();
   hud.renderMatchHistory?.(playerProfile.matchHistory || []);
 
   const cleanUser = String(account.username || playerCallsign).trim().toUpperCase().slice(0, 16);
@@ -1549,12 +2448,24 @@ function hydrateFromServerAccount(account) {
     playerProfile.name = cleanUser;
   }
 
+  if (p.weaponSkins && typeof p.weaponSkins === 'object') {
+    for (const [wId, cId] of Object.entries(p.weaponSkins)) {
+      if (WEAPON_CATALOG[wId] && typeof cId === 'string' && isCamoValidForWeapon(wId, cId, serverKills)) {
+        weaponSkinsMap[wId] = cId;
+      }
+    }
+  }
+  if (!weaponSkinsMap[validPrimary] && validCamo && isCamoValidForWeapon(validPrimary, validCamo, serverKills)) {
+    weaponSkinsMap[validPrimary] = validCamo;
+  }
+  saveWeaponSkinsMap();
+
   selectedCharId = validChar;
   selectedClassId = validCls.id;
   selectedPrimaryId = validPrimary;
   selectedSecondaryId = validSecondary;
   selectedMeleeId = validCls.melee || 'knife';
-  selectedCamoId = validCamo;
+  selectedCamoId = getActiveSkinForWeapon(validPrimary);
   selectedOpticId = validOptic;
 
   saveProfile({ skipServerSync: true });
@@ -1569,7 +2480,7 @@ function hydrateFromServerAccount(account) {
   hud.updateAccountUI(account);
   cachedMissionsData = account.missions || cachedMissionsData;
   hud.updatePlayerProfile(getProfileSummary());
-  hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills());
+  renderPrimaryCamoSelector();
 }
 
 async function refreshFriendsUI() {
@@ -1615,13 +2526,15 @@ function joinRoomWithMode(roomCode, mode) {
   selectGameMode(targetMode);
 
   const cleanRoom = String(roomCode || 'CODM-1').trim().toUpperCase().slice(0, 12) || 'CODM-1';
+  const joinWId = weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId;
   netClient.joinRoom({
     room: cleanRoom,
     name: playerCallsign,
     mode: gameMode,
+    subMode: gameMode === 'br' ? brSubMode : mpSubMode,
     charId: selectedCharId,
-    weaponId: weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId,
-    camoId: selectedCamoId
+    weaponId: joinWId,
+    camoId: getActiveSkinForWeapon(joinWId)
   });
   syncNetStatusHUD();
   refreshPublicRooms();
@@ -1629,6 +2542,7 @@ function joinRoomWithMode(roomCode, mode) {
 }
 
 function isUsingTppCamera() {
+  if (activeEmote && gameState === 'playing') return true;
   if (dropPhase === 'skydive' || dropPhase === 'parachute') return true;
   if (viewMode !== 'tpp') return false;
   const overlay = weaponSystem.activeOverlayType || 'none';
@@ -1710,6 +2624,7 @@ function updateAutoFire(dt, canFire) {
   const eligible =
     playerSettings.autoFire &&
     canFire &&
+    !activeEmote &&
     !mouseFireHeld &&
     !touchFireHeld &&
     dropPhase === 'landed' &&
@@ -2012,13 +2927,15 @@ function onKillEvent(
     const prevTotalKills = getTotalLifetimeKills();
     playerKills += 1;
     if (isHeadshot) playerHeadshots += 1;
-    pendingMissionDeltas.kills += 1;
-    if (isHeadshot) pendingMissionDeltas.headshots += 1;
-    matchXpEarned += 45;
-    awardXP(45, 15);
+    if (gameMode !== 'range') {
+      pendingMissionDeltas.kills += 1;
+      if (isHeadshot) pendingMissionDeltas.headshots += 1;
+      matchXpEarned += 45;
+      awardXP(45, 15);
+      awardActiveWeaponXp(isHeadshot ? 75 : 50);
+    }
 
     const newTotalKills = getTotalLifetimeKills();
-    awardActiveWeaponXp(isHeadshot ? 75 : 50);
 
     // Mythic / Legendary Reactive Kill-Evolution (Tiers 0-3)
     const evo = weaponSystem.setReactiveKillStage?.(playerKills);
@@ -2097,6 +3014,7 @@ function showDirectionalDamageFrom(attackerPos) {
 }
 
 function finalizePlayerDeath(attackerName, attackerTeam, weaponName, attackerId = null, isHeadshot = false) {
+  cancelPlayerEmote({ closeWheel: true });
   isKnocked = false;
   knockedBleedTimer = 0;
   selfReviveProgress = 0;
@@ -2191,8 +3109,10 @@ function onDamagePlayer(
   attackerId = null,
   isHeadshot = false
 ) {
-  if (gameState !== 'playing' || !player.alive || isInvulnerableStage()) return;
+  if (gameState !== 'playing' || !player.alive || isInvulnerableStage() || gameMode === 'range') return;
   if (!bypassArmor && player.spawnProtection > 0) return;
+
+  cancelPlayerEmote();
 
   let remaining = Math.max(0, amount);
   let hitArmor = false;
@@ -2277,13 +3197,20 @@ const botManager = new BotManager(
   onDamagePlayer
 );
 
-// --- Dynamic Multi-Map Switching (MP Killhouse <-> BR Pixel Isolated) ---
+// --- Dynamic Multi-Map Switching (MP Killhouse <-> BR Pixel Isolated <-> Firing Range) ---
 function setActiveArena(targetArena) {
-  const isBrTarget = Boolean(targetArena && targetArena !== mpArena);
-  const next = isBrTarget ? getOrBuildBRMap() : mpArena;
+  let next = mpArena;
+  if (targetArena && firingRangeMap && targetArena === firingRangeMap) {
+    next = firingRangeMap;
+  } else if (targetArena && targetArena.id === 'firing_range') {
+    next = getOrBuildFiringRangeMap();
+  } else if (targetArena && targetArena !== mpArena) {
+    next = getOrBuildBRMap();
+  }
   activeArena = next;
   if (mpArena.group) mpArena.group.visible = next === mpArena;
   if (brMap && brMap.group) brMap.group.visible = next === brMap;
+  if (firingRangeMap && firingRangeMap.group) firingRangeMap.group.visible = next === firingRangeMap;
 
   botManager.setArena(activeArena);
   brMode.setArena(activeArena);
@@ -2291,14 +3218,7 @@ function setActiveArena(targetArena) {
   combatExtras.setArena(activeArena);
   vfxSystem.setArena(activeArena);
 
-  const isIsolated = Boolean(brMap && next === brMap);
-  const q = playerSettings.gfxQuality || (IS_MOBILE_DEVICE ? 'low' : 'med');
-  camera.far = isIsolated ? (q === 'low' ? 320 : (q === 'high' ? 780 : 480)) : 190;
-  camera.updateProjectionMatrix();
-  if (scene.fog) {
-    scene.fog.near = isIsolated ? (q === 'low' ? 110 : (q === 'high' ? 240 : 160)) : 28;
-    scene.fog.far = isIsolated ? (q === 'low' ? 300 : (q === 'high' ? 720 : 450)) : 115;
-  }
+  applyCameraFogQuality();
 }
 
 function updateBRPoiTracking() {
@@ -2460,7 +3380,7 @@ function applyClassAndLoadout({ resetArmor = false } = {}) {
   const cls = getSelectedClass();
   const prevIndex = weaponSystem.currentIndex;
   weaponSystem.setLoadout([selectedPrimaryId, selectedSecondaryId, selectedMeleeId]);
-  weaponSystem.applyCamo(selectedCamoId);
+  syncAllWeaponSkinsToSystem();
   if (prevIndex >= 0 && prevIndex < weaponSystem.getLoadoutConfigs().length) {
     weaponSystem.equip(prevIndex);
   }
@@ -2489,7 +3409,7 @@ function applyClassAndLoadout({ resetArmor = false } = {}) {
     selectedSecondaryId,
     studioIconResolver
   );
-  hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills(), studioIconResolver, selectedPrimaryId);
+  renderPrimaryCamoSelector();
   hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
   syncLoadoutStudioUI();
   renderPrimaryGunsmithUI();
@@ -2548,6 +3468,7 @@ function spawnWorldDamageNumber(worldPos, amount, opts = {}) {
 function activateClassSkill() {
   if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isFrozenReadyStage() || isKnocked || activeVehicle || activeZipline) return;
   if (skillActiveId !== null || skillCharge < 1.0) return;
+  cancelEmoteIfCombatReady();
 
   const cls = getSelectedClass();
 
@@ -2853,6 +3774,7 @@ function throwPlayerSmoke() {
   if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isFrozenReadyStage() || isKnocked || activeVehicle || activeZipline) return;
   if (player.smokes <= 0 || player.smokeCooldown > 0) return;
 
+  cancelEmoteIfCombatReady();
   cancelPlating();
   player.smokes -= 1;
   player.smokeCooldown = SMOKE_COOLDOWN;
@@ -2897,6 +3819,7 @@ function throwPlayerFrag() {
   if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isFrozenReadyStage() || isKnocked || activeVehicle || activeZipline) return;
   if (player.grenades <= 0 || player.grenadeCooldown > 0) return;
 
+  cancelEmoteIfCombatReady();
   cancelPlating();
   player.grenades -= 1;
   player.grenadeCooldown = GRENADE_COOLDOWN;
@@ -3099,8 +4022,8 @@ function updateBRDropPhase(dt, brStatus) {
   }
 
   // Skydive or Parachute steering
-  let inputForward = touchMoveY;
-  let inputRight = touchMoveX;
+  let inputForward = touchMoveY + gpMoveY;
+  let inputRight = touchMoveX + gpMoveX;
   if (keys.has('KeyW') || keys.has('ArrowUp')) inputForward += 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) inputForward -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) inputRight += 1;
@@ -3256,7 +4179,8 @@ function equipLootedBRWeapon(weaponId) {
     }
   }
   weaponSystem.replaceCurrentSlotWeapon(weaponId);
-  weaponSystem.applyCamo(selectedCamoId);
+  const skinForLoot = getActiveSkinForWeapon(weaponId);
+  weaponSystem.setWeaponSkin?.(weaponId, skinForLoot);
   bonusAmmoForWeapon(weaponId);
   syncPlayerRigWeapon();
 }
@@ -3527,7 +4451,8 @@ function purchaseBuyStationItem(itemId) {
     hud.showMedal('SELF-REVIVE PURCHASED!', 'HOLD [F] WHEN KNOCKED DOWN', '#4ade80');
   } else if (itemId === 'loadout') {
     equipLootedBRWeapon(selectedPrimaryId);
-    weaponSystem.applyCamo(selectedCamoId);
+    const priSkin = getActiveSkinForWeapon(selectedPrimaryId);
+    weaponSystem.setWeaponSkin?.(selectedPrimaryId, priSkin);
     weaponSystem.equipOptic(selectedOpticId);
     weaponSystem.applyMod('extmag', 'epic');
     weaponSystem.applyMod('recoil', 'epic');
@@ -3580,10 +4505,29 @@ function triggerWorldPing() {
     pt = worldHit.point;
     const nearBs = gameMode === 'br' ? worldInteractives.getNearbyBuyStation?.(pt, 5.5) : null;
     if (nearBs) {
-      kind = 'buy';
+      kind = 'loot';
       label = 'BUY STATION';
+    } else if (gameMode === 'br' && Array.isArray(brMode.lootItems)) {
+      let nearestLootItem = null;
+      let nearestLootDistSq = 4.0 * 4.0;
+      for (let i = 0; i < brMode.lootItems.length; i++) {
+        const li = brMode.lootItems[i];
+        if (!li || li.collected || !li.pos) continue;
+        const dSq = li.pos.distanceToSquared(pt);
+        if (dSq < nearestLootDistSq) {
+          nearestLootDistSq = dSq;
+          nearestLootItem = li;
+        }
+      }
+      if (nearestLootItem) {
+        kind = 'loot';
+        label = String(nearestLootItem.label || nearestLootItem.type || 'LOOT').toUpperCase().slice(0, 22);
+        pt = nearestLootItem.pos.clone();
+      } else {
+        label = `MOVE ${Math.round(worldDist)}M`;
+      }
     } else {
-      label = `PING ${Math.round(worldDist)}M`;
+      label = `MOVE ${Math.round(worldDist)}M`;
     }
   } else {
     pt = _pingRayOrigin.clone().addScaledVector(_pingRayDir, 60);
@@ -3591,71 +4535,94 @@ function triggerWorldPing() {
     label = 'MOVE 60M';
   }
 
-  worldInteractives.spawnWorldPing?.({
-    x: pt.x,
-    y: pt.y,
-    z: pt.z,
-    kind,
-    label,
-    senderName: playerCallsign
-  });
-  soundFX.playPing?.(kind);
+  if (typeof vfxSystem.spawnPing === 'function') {
+    vfxSystem.spawnPing(pt, kind, label);
+  } else {
+    worldInteractives.spawnWorldPing?.({
+      x: pt.x,
+      y: pt.y,
+      z: pt.z,
+      kind,
+      label,
+      senderName: playerCallsign
+    });
+  }
+  if (typeof soundFX.playPingMarker === 'function') {
+    soundFX.playPingMarker(kind);
+  } else {
+    soundFX.playPing?.(kind);
+  }
   hud.showLootToast(
     kind === 'enemy' ? `PINGED HOSTILE (${label})` : `PINGED: ${label}`,
-    kind === 'enemy' ? 'legendary' : (kind === 'buy' ? 'epic' : 'rare')
+    kind === 'enemy' ? 'legendary' : (kind === 'loot' ? 'epic' : 'rare')
   );
   if (netClient.inRoom) {
-    netClient.sendPing?.({ x: pt.x, y: pt.y, z: pt.z, kind, label });
+    netClient.sendPing?.({
+      pos: { x: pt.x, y: pt.y, z: pt.z },
+      x: pt.x,
+      y: pt.y,
+      z: pt.z,
+      kind,
+      label
+    });
   }
 }
 
 function buildArsenalLoadouts() {
-  const camoObj = WEAPON_CAMOS.find((c) => c.id === selectedCamoId);
-  const camoLabel = camoObj ? camoObj.name : 'DEFAULT';
+  const getCamoLabel = (wId) => {
+    const sId = getActiveSkinForWeapon(wId);
+    const cObj = WEAPON_CAMOS.find((c) => c.id === sId);
+    return { id: sId, label: cObj ? cObj.name : 'DEFAULT' };
+  };
   const optObj = WEAPON_OPTICS.find((o) => o.id === selectedOpticId);
   const optLabel = optObj ? optObj.name : 'RED DOT';
   const pCfg = WEAPON_CATALOG[selectedPrimaryId] || WEAPON_CATALOG.ar;
   const sCfg = WEAPON_CATALOG[selectedSecondaryId] || WEAPON_CATALOG.smg;
+  const pCamo = getCamoLabel(pCfg.id);
+  const sCamo = getCamoLabel(sCfg.id);
+  const snpCamo = getCamoLabel('sniper');
+  const lmgCamo = getCamoLabel('lmg');
+  const smgCamo = getCamoLabel('smg');
 
   return [
     {
       title: `CUSTOM PRIMARY: ${pCfg.name}`,
-      subtitle: `${camoLabel} CAMO • ${optLabel} • +2 PLATES • +2 EPIC MODS`,
+      subtitle: `${pCamo.label} CAMO • ${optLabel} • +2 PLATES • +2 EPIC MODS`,
       tag: 'CUSTOM #1',
       weaponId: pCfg.id,
-      camoId: selectedCamoId,
+      camoId: pCamo.id,
       opticId: selectedOpticId
     },
     {
       title: `CUSTOM SECONDARY: ${sCfg.name}`,
-      subtitle: `${camoLabel} CAMO • ${optLabel} • +2 PLATES • +2 EPIC MODS`,
+      subtitle: `${sCamo.label} CAMO • ${optLabel} • +2 PLATES • +2 EPIC MODS`,
       tag: 'CUSTOM #2',
       weaponId: sCfg.id,
-      camoId: selectedCamoId,
+      camoId: sCamo.id,
       opticId: selectedOpticId
     },
     {
       title: 'MYTHIC DLQ-PX SNIPER',
-      subtitle: `${camoLabel} CAMO • 4X ACOG • LONG BARREL + FAST ADS`,
+      subtitle: `${snpCamo.label} CAMO • 4X ACOG • LONG BARREL + FAST ADS`,
       tag: 'SNIPER',
       weaponId: 'sniper',
-      camoId: selectedCamoId,
+      camoId: snpCamo.id,
       opticId: 'x4'
     },
     {
       title: 'TACTICAL RPD-PX LMG',
-      subtitle: `${camoLabel} CAMO • HOLO SIGHT • EXT MAG + RECOIL`,
+      subtitle: `${lmgCamo.label} CAMO • HOLO SIGHT • EXT MAG + RECOIL`,
       tag: 'HEAVY',
       weaponId: 'lmg',
-      camoId: selectedCamoId,
+      camoId: lmgCamo.id,
       opticId: 'holo'
     },
     {
       title: 'SPEC-OPS MP5-PX SMG',
-      subtitle: `${camoLabel} CAMO • RED DOT • FAST RELOAD + EXT MAG`,
+      subtitle: `${smgCamo.label} CAMO • RED DOT • FAST RELOAD + EXT MAG`,
       tag: 'CQB',
       weaponId: 'smg',
-      camoId: selectedCamoId,
+      camoId: smgCamo.id,
       opticId: 'reddot'
     }
   ];
@@ -3670,7 +4637,8 @@ function claimArsenalLoadout(boxId, slotIndex) {
   }
 
   equipLootedBRWeapon(slot.weaponId);
-  weaponSystem.applyCamo(slot.camoId || selectedCamoId);
+  const arsenalSkin = slot.camoId || getActiveSkinForWeapon(slot.weaponId);
+  weaponSystem.setWeaponSkin?.(slot.weaponId, arsenalSkin);
   weaponSystem.equipOptic(slot.opticId || selectedOpticId);
   syncPlayerRigWeapon();
 
@@ -3744,6 +4712,7 @@ function deploySnowboard() {
   }
   closeDeathBoxMenu({ relock: false });
   closeArsenalMenu({ relock: false });
+  cancelPlayerEmote({ closeWheel: true });
   cancelPlating();
   cancelSlide();
   releaseAutoFire();
@@ -3751,7 +4720,7 @@ function deploySnowboard() {
   touchFireHeld = false;
   weaponSystem.setFireHeld(false);
   weaponSystem.setAiming(false);
-  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
+  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0, null);
 
   isSnowboarding = true;
   snowboardState.speed = 11.0;
@@ -3819,8 +4788,8 @@ function updateSnowboardRide(dt) {
   player.yaw -= rawLookX;
   player.pitch = Math.max(-0.55, Math.min(0.42, player.pitch - rawLookY * 0.75));
 
-  let fwdInput = touchMoveY;
-  let strafeInput = touchMoveX;
+  let fwdInput = touchMoveY + gpMoveY;
+  let strafeInput = touchMoveX + gpMoveX;
   if (keys.has('KeyW') || keys.has('ArrowUp')) fwdInput += 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) fwdInput -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) strafeInput += 1;
@@ -3916,6 +4885,7 @@ function enterVehicle(v) {
   if (isSnowboarding) stowSnowboard();
   closeDeathBoxMenu({ relock: false });
   closeArsenalMenu({ relock: false });
+  cancelPlayerEmote({ closeWheel: true });
   cancelPlating();
   cancelSlide();
   releaseAutoFire();
@@ -3923,7 +4893,7 @@ function enterVehicle(v) {
   touchFireHeld = false;
   weaponSystem.setFireHeld(false);
   weaponSystem.setAiming(false);
-  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
+  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0, null);
 
   activeVehicle = v;
   v.occupied = true;
@@ -4017,8 +4987,8 @@ function updateVehicleDriving(dt) {
   pendingGyroDY = 0;
   player.pitch = Math.max(-0.45, Math.min(0.45, player.pitch - rawLookY * 0.55));
 
-  let throttle = touchMoveY;
-  let steer = -touchMoveX;
+  let throttle = touchMoveY + gpMoveY;
+  let steer = -(touchMoveX + gpMoveX);
   if (keys.has('KeyW') || keys.has('ArrowUp')) throttle += 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) throttle -= 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) steer += 1;
@@ -4196,6 +5166,7 @@ function startZipline(zip) {
   if (isSnowboarding) stowSnowboard();
   closeDeathBoxMenu({ relock: false });
   closeArsenalMenu({ relock: false });
+  cancelPlayerEmote({ closeWheel: true });
   cancelPlating();
   cancelSlide();
   releaseAutoFire();
@@ -4882,6 +5853,7 @@ function startPlating() {
   if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isFrozenReadyStage() || isKnocked || activeVehicle || activeZipline) return;
   if (player.isPlating || player.plates <= 0 || player.armor >= player.maxArmor) return;
 
+  cancelEmoteIfCombatReady();
   player.isPlating = true;
   player.platingTimer = PLATING_DURATION;
   mouseFireHeld = false;
@@ -4900,6 +5872,7 @@ function cancelSlide() {
 function handleSlideOrCrouch() {
   if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isFrozenReadyStage() || isKnocked || activeVehicle || activeZipline) return;
 
+  cancelEmoteIfCombatReady();
   if (player.isSliding) {
     cancelSlide();
     player.isCrouching = true;
@@ -4931,23 +5904,25 @@ function handleSlideOrCrouch() {
   }
 }
 
-// --- Pixel Mode & Resize ---
+// --- Pixel Mode, Graphics Quality Presets & Resize ---
 function applyRenderResolution() {
   const w = Math.max(1, window.innerWidth);
   const h = Math.max(1, window.innerHeight);
-  const q = playerSettings.gfxQuality || 'med';
+  const tier = getEffectiveGraphicsTier();
 
   if (isRetroPixel) {
     renderer.setPixelRatio(1);
-    const scale = q === 'low' ? 3.2 : (q === 'high' ? 2.0 : PIXEL_SCALE);
+    const scale = tier === 'low'
+      ? 3.2
+      : (tier === 'high' ? 1.4 : (tier === 'auto_desktop' ? 2.2 : 2.4));
     const rw = Math.max(280, Math.floor(w / scale));
     const rh = Math.max(160, Math.floor(h / scale));
     renderer.setSize(rw, rh, false);
     canvas.style.imageRendering = 'pixelated';
   } else {
-    const maxDpr = IS_MOBILE_DEVICE
-      ? (q === 'low' ? 1.0 : (q === 'high' ? 1.5 : 1.15))
-      : (q === 'low' ? 1.0 : (q === 'high' ? 2.0 : 1.5));
+    const maxDpr = tier === 'low'
+      ? 1.0
+      : (tier === 'high' ? (IS_MOBILE_DEVICE ? 1.5 : 2.0) : (IS_MOBILE_DEVICE ? 1.15 : 1.5));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     renderer.setSize(w, h, false);
     canvas.style.imageRendering = 'auto';
@@ -5093,17 +6068,23 @@ function clearTransientInputs() {
   touchMoveX = 0;
   touchMoveY = 0;
   touchAutoSprint = false;
+  gpMoveX = 0;
+  gpMoveY = 0;
+  gpSprintHeld = false;
+  gpFireHeld = false;
+  gpAimHeld = false;
   jumpRequested = false;
   mouseFireHeld = false;
   touchFireHeld = false;
   releaseAutoFire();
+  cancelPlayerEmote({ closeWheel: true });
   cancelPlating();
   cancelSlide();
   player.isGrappling = false;
   player.grappleTimer = 0;
   weaponSystem.setFireHeld(false);
   weaponSystem.setAiming(false);
-  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
+  hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0, null);
 }
 
 function pickClearBRWarmupPlayerSpawn() {
@@ -5147,7 +6128,7 @@ function enterBRWarmupIsland() {
 
   weaponSystem.setInfiniteReserve(true);
   weaponSystem.setLoadout([selectedPrimaryId, selectedSecondaryId, selectedMeleeId]);
-  weaponSystem.applyCamo(selectedCamoId);
+  syncAllWeaponSkinsToSystem();
   weaponSystem.equipOptic(selectedOpticId);
   weaponSystem.resetAllAmmo();
   weaponSystem.equip(0);
@@ -5169,7 +6150,7 @@ function enterBRWarmupIsland() {
   }
   updatePlayerCamera(0.016);
 
-  botManager.setMode('br', { parachuteDrop: false, warmupStaging: true });
+  botManager.setMode('br', { parachuteDrop: false, warmupStaging: true, brSquadMode: brSubMode });
   const totalOps = botManager.getAliveCount() + getLivingRemoteHostileCount() + 1;
   hud.updateWarmupHud?.({
     active: true,
@@ -5218,7 +6199,7 @@ function beginLiveBRDrop() {
   weaponSystem.setReactiveKillStage?.(0);
   weaponSystem.setInfiniteReserve(false);
   weaponSystem.setLoadout(['pistol', 'pistol', 'knife']);
-  weaponSystem.applyCamo(selectedCamoId);
+  syncAllWeaponSkinsToSystem();
   weaponSystem.equipOptic('iron');
   weaponSystem.resetAllAmmo();
   weaponSystem.equip(0);
@@ -5232,7 +6213,7 @@ function beginLiveBRDrop() {
   camera.updateProjectionMatrix();
   hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
 
-  botManager.setMode('br', { parachuteDrop: true, warmupStaging: false });
+  botManager.setMode('br', { parachuteDrop: true, warmupStaging: false, brSquadMode: brSubMode });
   respawnPlayer(true);
   player.plates = Math.min(player.maxPlates, 2);
   player.grenades = 1;
@@ -5462,7 +6443,17 @@ function resetMatch() {
   hud.updateBRPoi('');
 
   // Activate the map matching the selected mode BEFORE spawning bots/player/loot
-  setActiveArena(gameMode === 'br' ? getOrBuildBRMap() : mpArena);
+  victoryShowcaseActive = false;
+  isRangeLoadoutOpen = false;
+  rangeStats.events = [];
+  rangeStats.lastHitText = '--';
+  rangeStats.shotsFired = 0;
+  rangeStats.shotsHit = 0;
+  rangeStats.hudAccum = 0;
+  const targetArena = gameMode === 'br'
+    ? getOrBuildBRMap()
+    : (gameMode === 'range' ? getOrBuildFiringRangeMap() : mpArena);
+  setActiveArena(targetArena);
   hud.setGameMode(gameMode);
   hud.setViewModeLabel(viewMode);
 
@@ -5471,11 +6462,41 @@ function resetMatch() {
   activeReactiveStage = 0;
   weaponSystem.setReactiveKillStage?.(0);
 
-  if (gameMode === 'br') {
+  if (gameMode === 'range') {
+    firingRangeMap?.clearRecoilDots?.();
+    weaponSystem.setInfiniteReserve(true);
+    applyClassAndLoadout({ resetArmor: true });
+    weaponSystem.equipOptic(selectedOpticId);
+    weaponSystem.resetAllAmmo();
+    weaponSystem.equip(0);
+    syncPlayerRigWeapon();
+    if (weaponSystem.armorPlateGroup) {
+      weaponSystem.armorPlateGroup.visible = false;
+    }
+    camera.fov = 75;
+    camera.updateProjectionMatrix();
+    hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
+
+    botManager.setMode('range');
+    botManager.setWarmupMode(false);
+    respawnPlayer(true);
+    player.pos.set(0, 0, 12);
+    player.yaw = 0;
+    player.pitch = 0;
+    updatePlayerCamera(0.016);
+
+    matchStage = 'live';
+    matchStageTimer = 0;
+    lastCountdownWhole = -1;
+    hud.updateWarmupHud?.({ active: false, phase: 'live', secondsLeft: 0, playersText: '', canSkip: false });
+    syncRangeHud();
+    hud.showMedal('FIRING RANGE', 'TEST DPS, RECOIL & MYTHICS • [L] LOADOUT', '#38bdf8');
+  } else if (gameMode === 'br') {
     // Stage 1: BR Matchmaking -> Stage 2: 15s 3D Pre-Match Warmup Staging -> Stage 3: Live C-130 Drop!
+    hud.updateRangeHud?.({ active: false, dps: 0, lastHitText: '--', accuracyPct: 100 });
     weaponSystem.setInfiniteReserve(true);
     weaponSystem.setLoadout([selectedPrimaryId, selectedSecondaryId, selectedMeleeId]);
-    weaponSystem.applyCamo(selectedCamoId);
+    syncAllWeaponSkinsToSystem();
     weaponSystem.equipOptic(selectedOpticId);
     weaponSystem.resetAllAmmo();
     weaponSystem.equip(0);
@@ -5488,7 +6509,7 @@ function resetMatch() {
     camera.updateProjectionMatrix();
     hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
 
-    botManager.setMode('br', { parachuteDrop: false, warmupStaging: true });
+    botManager.setMode('br', { parachuteDrop: false, warmupStaging: true, brSquadMode: brSubMode });
     respawnPlayer(true);
     const wp = pickClearBRWarmupPlayerSpawn();
     player.pos.set(wp.x, wp.y, wp.z);
@@ -5587,11 +6608,15 @@ function resetMatch() {
 
 function returnToLobby() {
   gameState = 'lobby';
+  victoryShowcaseActive = false;
+  isRangeLoadoutOpen = false;
   matchStage = 'idle';
   matchStageTimer = 0;
   lastCountdownWhole = -1;
   streakUavTimer = 0;
   currentPoiId = '';
+  hud.updateRangeHud?.({ active: false, dps: 0, lastHitText: '--', accuracyPct: 100 });
+  hud.hideStorePanel?.();
   closeDeathBoxMenu({ relock: false });
   closeBuyStationMenu({ relock: false });
   if (activeVehicle) exitVehicle();
@@ -5637,7 +6662,7 @@ function returnToLobby() {
   weaponSystem.setReactiveKillStage?.(0);
   weaponSystem.setInfiniteReserve(true);
   weaponSystem.setLoadout([selectedPrimaryId, selectedSecondaryId, selectedMeleeId]);
-  weaponSystem.applyCamo(selectedCamoId);
+  syncAllWeaponSkinsToSystem();
   weaponSystem.equipOptic(selectedOpticId);
   weaponSystem.resetAllAmmo();
   activeReactiveStage = 2;
@@ -5652,10 +6677,16 @@ function returnToLobby() {
   hud.updateLootPrompt(null);
   hud.updateBRPoi('');
 
-  setActiveArena(gameMode === 'br' ? getOrBuildBRMap() : mpArena);
+  setActiveArena(
+    gameMode === 'br'
+      ? getOrBuildBRMap()
+      : (gameMode === 'range' ? getOrBuildFiringRangeMap() : mpArena)
+  );
   hud.setGameMode(gameMode);
   if (gameMode === 'mp') {
     hud.setMpSubMode?.(mpSubMode);
+  } else if (gameMode === 'br') {
+    hud.setBrSubMode?.(brSubMode);
   }
 
   if (document.pointerLockElement === canvas) {
@@ -5666,11 +6697,17 @@ function returnToLobby() {
     }
   }
 
-  botManager.setMode(gameMode, gameMode === 'mp' ? { mpSubMode } : {});
+  botManager.setMode(
+    gameMode,
+    gameMode === 'mp'
+      ? { mpSubMode }
+      : (gameMode === 'br' ? { brSquadMode: brSubMode } : {})
+  );
   positionHeroForLobby();
 
   const op = getSelectedOperator();
   hud.updatePlayerProfile(getProfileSummary());
+  syncCallingCardUI();
   hud.renderCharacterSelector(OPERATOR_CHARACTERS, selectedCharId);
   hud.setSelectedOperatorLabel(op.name);
   hud.setViewModeLabel(viewMode);
@@ -5682,7 +6719,7 @@ function returnToLobby() {
     selectedSecondaryId,
     studioIconResolver
   );
-  hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills(), studioIconResolver, selectedPrimaryId);
+  renderPrimaryCamoSelector();
   hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
   syncLoadoutStudioUI();
   hud.showOverlay('lobby', {
@@ -5768,7 +6805,7 @@ function endMatch(playerWon, brPlacement = null) {
     selectedSecondaryId,
     studioIconResolver
   );
-  hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills(), studioIconResolver, selectedPrimaryId);
+  renderPrimaryCamoSelector();
   hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
   syncLoadoutStudioUI();
 
@@ -5803,6 +6840,18 @@ function endMatch(playerWon, brPlacement = null) {
   saveProfile({ immediate: true });
   hud.renderMatchHistory?.(playerProfile.matchHistory);
 
+  const podium = buildMatchPodium(Boolean(playerWon));
+  victoryShowcaseActive = Boolean(playerWon && playerRig);
+  if (victoryShowcaseActive && playerRig) {
+    const vicEmoteId = Math.random() < 0.5 ? 'groove' : 'holo_gg';
+    activeEmote = { id: vicEmoteId, timer: 0, duration: 4.0, graceTimer: 0 };
+    playerRig.group.visible = true;
+    playerRig.group.position.copy(player.pos);
+    playerRig.group.rotation.set(0, player.yaw, 0);
+    weaponSystem.weaponHolder.visible = false;
+    vfxSystem.spawnEmoteVfx?.(player.pos.clone(), vicEmoteId);
+  }
+
   hud.showOverlay(playerWon ? 'victory' : 'defeat', {
     mode: gameMode,
     playerWon,
@@ -5819,6 +6868,7 @@ function endMatch(playerWon, brPlacement = null) {
     headshotPct,
     longestKillM: Math.round(matchLongestKillM),
     isMvp,
+    podium,
     matchTimeSec,
     xpEarned: matchXpEarned
   });
@@ -5873,6 +6923,7 @@ function startOrResumeMatch({ fromHostBroadcast = false } = {}) {
   hud.hideRoomInvite?.();
   hud.hideSettingsModal?.();
   hud.hideRanksPanel?.();
+  hud.hideStorePanel?.();
   hud.hideCustomRoomPanel?.();
   hud.hideRoomLobbyPage?.();
   hud.hideRadioMenu?.();
@@ -5998,6 +7049,20 @@ function handleMeleeAttack(config, origin, direction) {
       if (hitPoint && hitNormal) {
         weaponSystem.spawnShotVFX(hitPoint, hitPoint, hitNormal, 0xffffff, 0.02);
         vfxSystem.spawnHitSparks(hitPoint, hitNormal, res.hitArmor ? 'armor' : 'blood');
+        if (res.killed) {
+          const camoInfo = weaponSystem.getActiveCamoInfo ? weaponSystem.getActiveCamoInfo() : null;
+          const bpInfo = weaponSystem.getActiveBlueprintInfo ? weaponSystem.getActiveBlueprintInfo() : null;
+          const killFx = (camoInfo && camoInfo.killEffect) || (bpInfo && bpInfo.killEffect);
+          if (killFx) {
+            const fxColor = (camoInfo && camoInfo.tracerColor) || (bpInfo && bpInfo.tracerColor) || 0xf472b6;
+            if (vfxSystem.spawnMythicKillBurst) {
+              vfxSystem.spawnMythicKillBurst(hitPoint, killFx, fxColor);
+            } else if (vfxSystem.spawnMythicKillEffect) {
+              vfxSystem.spawnMythicKillEffect(hitPoint, killFx);
+            }
+            soundFX.playMythicKillEffect?.(killFx);
+          }
+        }
         spawnWorldDamageNumber(hitPoint, meleeDmg, { isHeadshot: false, hitArmor: res.hitArmor });
       }
     }
@@ -6080,6 +7145,14 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
   const hitBotsMap = new Map();
   const hitRemotesMap = new Map();
   let firstShotEndPoint = null;
+  let rangeSteelTotalDmg = 0;
+  let rangeSteelAnyHs = false;
+  let rangeSteelPoint = null;
+  let rangeSteelNormal = null;
+  let rangeSteelLabel = '';
+  if (gameMode === 'range') {
+    rangeStats.shotsFired += 1;
+  }
 
   for (let r = 0; r < rayList.length; r++) {
     const rayDir = rayList[r].direction || direction;
@@ -6102,14 +7175,31 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
     const botDist = botHit ? botHit.distance : Infinity;
     const remoteDist = remoteHit ? remoteHit.distance : Infinity;
 
+    const dmgMultForRay = weaponSystem.getEffectiveDamageMultiplier ? weaponSystem.getEffectiveDamageMultiplier() : 1.0;
+    const maxTargetDist = Math.min(rayRange, worldDist, botDist, remoteDist);
+    const rangeTargetHit =
+      gameMode === 'range' && firingRangeMap && typeof firingRangeMap.hitTarget === 'function'
+        ? firingRangeMap.hitTarget(rayStart, rayDir, maxTargetDist, Math.round(config.damage * dmgMultForRay))
+        : null;
+
     let finalHitPoint;
     let finalNormal = null;
 
-    if (remoteHit && remoteDist <= botDist && remoteDist <= worldDist) {
+    if (rangeTargetHit && rangeTargetHit.hit) {
+      finalHitPoint = rangeTargetHit.point;
+      finalNormal = rangeTargetHit.normal;
+      const steelDmg = Math.round(config.damage * dmgMultForRay * (rangeTargetHit.isHeadshot ? config.headshotMult : 1.0));
+      rangeSteelTotalDmg += steelDmg;
+      rangeSteelAnyHs = rangeSteelAnyHs || Boolean(rangeTargetHit.isHeadshot);
+      rangeSteelPoint = rangeTargetHit.point;
+      rangeSteelNormal = rangeTargetHit.normal;
+      if (rangeTargetHit.target && rangeTargetHit.target.distanceMeters) {
+        rangeSteelLabel = `${rangeTargetHit.target.distanceMeters}M`;
+      }
+    } else if (remoteHit && remoteDist <= botDist && remoteDist <= worldDist) {
       finalHitPoint = remoteHit.point;
       finalNormal = remoteHit.normal;
-      const dmgMult = weaponSystem.getEffectiveDamageMultiplier ? weaponSystem.getEffectiveDamageMultiplier() : 1.0;
-      const pelletDmg = Math.round(config.damage * dmgMult * (remoteHit.isHeadshot ? config.headshotMult : 1.0));
+      const pelletDmg = Math.round(config.damage * dmgMultForRay * (remoteHit.isHeadshot ? config.headshotMult : 1.0));
       const prev = hitRemotesMap.get(remoteHit.remote);
       if (prev) {
         prev.totalDamage += pelletDmg;
@@ -6127,8 +7217,7 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
     } else if (botHit && botDist <= worldDist) {
       finalHitPoint = botHit.point;
       finalNormal = botHit.normal;
-      const dmgMult = weaponSystem.getEffectiveDamageMultiplier ? weaponSystem.getEffectiveDamageMultiplier() : 1.0;
-      const pelletDmg = Math.round(config.damage * dmgMult * (botHit.isHeadshot ? config.headshotMult : 1.0));
+      const pelletDmg = Math.round(config.damage * dmgMultForRay * (botHit.isHeadshot ? config.headshotMult : 1.0));
       const prev = hitBotsMap.get(botHit.bot);
       if (prev) {
         prev.totalDamage += pelletDmg;
@@ -6147,6 +7236,9 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
       finalHitPoint = worldHit.point;
       finalNormal = worldHit.normal;
       vfxSystem.spawnHitSparks(finalHitPoint, finalNormal, 'wall');
+      if (gameMode === 'range' && firingRangeMap && typeof firingRangeMap.paintRecoilDot === 'function') {
+        firingRangeMap.paintRecoilDot(finalHitPoint);
+      }
     } else {
       finalHitPoint = _missPoint.copy(rayStart).addScaledVector(rayDir, rayRange).clone();
     }
@@ -6179,6 +7271,20 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
   let anyHitArmor = false;
   let anyBrokeArmor = false;
 
+  if (rangeSteelTotalDmg > 0) {
+    anyHit = true;
+    if (rangeSteelAnyHs) anyHeadshot = true;
+    soundFX.playSteelTargetDing?.(rangeSteelAnyHs);
+    if (rangeSteelPoint) {
+      vfxSystem.spawnHitSparks(rangeSteelPoint, rangeSteelNormal, 'wall');
+      spawnWorldDamageNumber(rangeSteelPoint, rangeSteelTotalDmg, {
+        isHeadshot: rangeSteelAnyHs,
+        hitArmor: false
+      });
+    }
+    recordRangeHit(rangeSteelTotalDmg, rangeSteelAnyHs, rangeSteelLabel);
+  }
+
   for (const [bot, info] of hitBotsMap.entries()) {
     lastKillMeta = { isMelee: false, distance: info.distance };
     const res = botManager.damageBot(
@@ -6192,6 +7298,9 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
     if (res.hit) {
       anyHit = true;
       matchDamageDealt += info.totalDamage;
+      if (gameMode === 'range') {
+        recordRangeHit(info.totalDamage, info.anyHeadshot, 'BOT');
+      }
       if (res.killed) anyKilled = true;
       if (info.anyHeadshot) anyHeadshot = true;
       if (res.hitArmor) anyHitArmor = true;
@@ -6200,10 +7309,13 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
         vfxSystem.spawnHitSparks(info.hitPoint, info.hitNormal, res.hitArmor ? 'armor' : 'blood');
         if (res.killed) {
           const killFx = (camoInfo && camoInfo.killEffect) || (bpInfo && bpInfo.killEffect);
-          if (killFx && vfxSystem.spawnMythicKillBurst) {
-            vfxSystem.spawnMythicKillBurst(info.hitPoint, killFx, shotTracerColor);
-          } else if (killFx && vfxSystem.spawnMythicKillEffect) {
-            vfxSystem.spawnMythicKillEffect(info.hitPoint, killFx);
+          if (killFx) {
+            if (vfxSystem.spawnMythicKillBurst) {
+              vfxSystem.spawnMythicKillBurst(info.hitPoint, killFx, shotTracerColor);
+            } else if (vfxSystem.spawnMythicKillEffect) {
+              vfxSystem.spawnMythicKillEffect(info.hitPoint, killFx);
+            }
+            soundFX.playMythicKillEffect?.(killFx);
           }
         }
         spawnWorldDamageNumber(info.hitPoint, info.totalDamage, {
@@ -6242,6 +7354,10 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
 
   if (anyHit) {
     matchShotsHit += 1;
+    if (gameMode === 'range') {
+      rangeStats.shotsHit += 1;
+      syncRangeHud();
+    }
     hud.showHitmarker(anyKilled, anyHeadshot, anyHitArmor, anyBrokeArmor);
     soundFX.playHitmarker(anyKilled);
     if (anyBrokeArmor) {
@@ -6249,6 +7365,8 @@ function handlePlayerShot({ config, origin, direction, rays, muzzleWorldPos, isM
     } else if (anyHitArmor && !anyKilled) {
       soundFX.playArmorHit();
     }
+  } else if (gameMode === 'range') {
+    syncRangeHud();
   }
 }
 
@@ -6333,6 +7451,7 @@ hud.setCallbacks({
     }
     const isDown = Boolean(held);
     if (isDown) {
+      cancelEmoteIfCombatReady();
       if (isSnowboarding) stowSnowboard();
       cancelPlating();
       if (!touchFireHeld) {
@@ -6345,6 +7464,7 @@ hud.setCallbacks({
   onAimToggle() {
     soundFX.unlock();
     if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isKnocked || activeVehicle || activeZipline) return;
+    cancelEmoteIfCombatReady();
     if (isSnowboarding) stowSnowboard();
     if (player.isPlating) return;
     const willAim = !weaponSystem.isAiming;
@@ -6356,6 +7476,7 @@ hud.setCallbacks({
   onReload() {
     soundFX.unlock();
     if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isKnocked || activeVehicle || activeZipline) return;
+    cancelEmoteIfCombatReady();
     if (isSnowboarding) stowSnowboard();
     if (player.isPlating) return;
     weaponSystem.triggerReload();
@@ -6363,11 +7484,13 @@ hud.setCallbacks({
   onJump() {
     soundFX.unlock();
     if (gameState !== 'playing' || !player.alive || isKnocked || activeVehicle || activeZipline) return;
+    cancelEmoteIfCombatReady();
     jumpRequested = true;
   },
   onSwitchWeapon() {
     soundFX.unlock();
     if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isKnocked || activeVehicle || activeZipline) return;
+    cancelEmoteIfCombatReady();
     if (isSnowboarding) stowSnowboard();
     cancelPlating();
     weaponSystem.equipNext();
@@ -6377,6 +7500,7 @@ hud.setCallbacks({
   onSelectSlot(index) {
     soundFX.unlock();
     if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isKnocked || activeVehicle || activeZipline) return;
+    cancelEmoteIfCombatReady();
     if (isSnowboarding) stowSnowboard();
     const loadout = weaponSystem.getLoadoutConfigs();
     if (index >= 0 && index < loadout.length) {
@@ -6438,6 +7562,8 @@ hud.setCallbacks({
     playerProfile.classId = selectedClassId;
     playerProfile.primaryId = selectedPrimaryId;
     playerProfile.secondaryId = selectedSecondaryId;
+    selectedCamoId = getActiveSkinForWeapon(selectedPrimaryId);
+    playerProfile.camoId = selectedCamoId;
     saveCurrentToActivePreset();
     saveProfile();
     const shouldResetArmor = gameState === 'lobby' || gameState === 'ended';
@@ -6456,6 +7582,8 @@ hud.setCallbacks({
     if (slotIndex === 0) {
       selectedPrimaryId = weaponId;
       playerProfile.primaryId = weaponId;
+      selectedCamoId = getActiveSkinForWeapon(selectedPrimaryId);
+      playerProfile.camoId = selectedCamoId;
     } else if (slotIndex === 1) {
       selectedSecondaryId = weaponId;
       playerProfile.secondaryId = weaponId;
@@ -6469,23 +7597,26 @@ hud.setCallbacks({
   onSelectCamo(camoId) {
     soundFX.unlock();
     soundFX.playUiClick();
+    const wId = selectedPrimaryId || 'ar';
     const targetId = camoId || 'default';
     const camoDef = WEAPON_CAMOS.find((c) => c.id === targetId);
+    if (camoDef && camoDef.exclusiveWeaponId && camoDef.exclusiveWeaponId !== wId) {
+      renderPrimaryCamoSelector();
+      return;
+    }
     if (camoDef && camoDef.unlockKills) {
       const totalK = getTotalLifetimeKills();
       if (totalK < camoDef.unlockKills) {
         hud.showLootToast(`LOCKED: ${camoDef.name} NEEDS ${camoDef.unlockKills} KILLS (${totalK}/${camoDef.unlockKills})`, 'epic');
-        hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills(), studioIconResolver, selectedPrimaryId);
+        renderPrimaryCamoSelector();
         return;
       }
     }
-    selectedCamoId = targetId;
-    playerProfile.camoId = selectedCamoId;
+    setWeaponSkinForId(wId, targetId);
     saveCurrentToActivePreset();
     saveProfile();
-    weaponSystem.applyCamo(selectedCamoId);
     syncPlayerRigWeapon();
-    hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills(), studioIconResolver, selectedPrimaryId);
+    renderPrimaryCamoSelector();
     syncLoadoutStudioUI();
   },
   onSelectOptic(opticId) {
@@ -6535,6 +7666,9 @@ hud.setCallbacks({
     if (subMode && ['tdm', 'hardpoint', 'snd', 'duel', 'ffa'].includes(subMode)) {
       mpSubMode = subMode;
       hud.setMpSubMode?.(mpSubMode);
+    } else if (subMode && (subMode === 'solo' || subMode === 'squad')) {
+      brSubMode = subMode;
+      hud.setBrSubMode?.(brSubMode);
     }
     const cleanName = String(name || playerCallsign || 'GHOST-OP').trim().toUpperCase().slice(0, 16) || 'GHOST-OP';
     if (!netClient.isLoggedIn) {
@@ -6543,15 +7677,16 @@ hud.setCallbacks({
       saveProfile();
     }
     const cleanRoom = String(room || 'CODM-1').trim().toUpperCase().slice(0, 12) || 'CODM-1';
+    const joinWId = weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId;
     netClient.joinRoom({
       room: cleanRoom,
       name: playerCallsign,
-      mode: gameMode,
-      subMode: gameMode === 'mp' ? mpSubMode : undefined,
+      mode: gameMode === 'range' ? 'mp' : gameMode,
+      subMode: gameMode === 'br' ? brSubMode : mpSubMode,
       password: typeof password === 'string' ? password.trim().slice(0, 16) : '',
       charId: selectedCharId,
-      weaponId: weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId,
-      camoId: selectedCamoId
+      weaponId: joinWId,
+      camoId: getActiveSkinForWeapon(joinWId)
     });
     syncNetStatusHUD();
   },
@@ -6590,17 +7725,21 @@ hud.setCallbacks({
     if (mode === 'mp' && subMode && ['tdm', 'hardpoint', 'snd', 'duel', 'ffa'].includes(subMode)) {
       mpSubMode = subMode;
       hud.setMpSubMode?.(mpSubMode);
+    } else if (mode === 'br' && (subMode === 'solo' || subMode === 'squad')) {
+      brSubMode = subMode;
+      hud.setBrSubMode?.(brSubMode);
     }
     const cleanRoom = String(room || 'CM-1000').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 10) || 'CM-1000';
+    const createWId = weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId;
     netClient.joinRoom({
       room: cleanRoom,
       name: playerCallsign,
-      mode: gameMode,
-      subMode: gameMode === 'mp' ? mpSubMode : undefined,
+      mode: gameMode === 'range' ? 'mp' : gameMode,
+      subMode: gameMode === 'br' ? brSubMode : mpSubMode,
       password: typeof password === 'string' ? password.trim().slice(0, 16) : '',
       charId: selectedCharId,
-      weaponId: weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId,
-      camoId: selectedCamoId
+      weaponId: createWId,
+      camoId: getActiveSkinForWeapon(createWId)
     });
     syncNetStatusHUD();
   },
@@ -6745,13 +7884,14 @@ hud.setCallbacks({
       return;
     }
     if (!netClient.inRoom) {
+      const invWId = weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId;
       netClient.joinRoom({
         room: 'CODM-1',
         name: playerCallsign,
         mode: gameMode,
         charId: selectedCharId,
-        weaponId: weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId,
-        camoId: selectedCamoId
+        weaponId: invWId,
+        camoId: getActiveSkinForWeapon(invWId)
       });
       syncNetStatusHUD();
     }
@@ -7008,14 +8148,75 @@ hud.setCallbacks({
   onLoadoutDrawerToggled(isOpen) {
     const tt = ensureWeaponTurntable();
     if (isOpen) {
+      if (gameMode === 'range' && gameState === 'playing') {
+        isRangeLoadoutOpen = true;
+      }
+      renderPrimaryCamoSelector();
       syncLoadoutStudioUI();
       if (tt) {
         tt.resize?.();
         tt.start?.();
       }
-    } else if (tt) {
-      tt.stop?.();
+    } else {
+      if (tt) {
+        tt.stop?.();
+      }
+      if (isRangeLoadoutOpen) {
+        isRangeLoadoutOpen = false;
+        if (!isTouchMode && gameState === 'playing') {
+          requestDesktopPointerLock();
+        }
+      }
     }
+  },
+  onTriggerEmote(emoteId) {
+    soundFX.unlock();
+    startPlayerEmote(emoteId);
+  },
+  onSelectBrSubMode(subMode) {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    brSubMode = subMode === 'squad' ? 'squad' : 'solo';
+    hud.setBrSubMode?.(brSubMode);
+  },
+  onOpenStore() {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    openStoreDrawer();
+  },
+  onSpinStoreDraw() {
+    soundFX.unlock();
+    spinStoreSupplyDraw();
+  },
+  onEquipCallingCard(cardId) {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    equipCallingCard(cardId);
+  },
+  onPingTarget() {
+    soundFX.unlock();
+    triggerWorldPing();
+  },
+  onRangeOpenLoadout() {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    toggleRangeLoadoutDrawer(true);
+  },
+  onRangeClearBoard() {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    firingRangeMap?.clearRecoilDots?.();
+    rangeStats.events = [];
+    rangeStats.shotsFired = 0;
+    rangeStats.shotsHit = 0;
+    rangeStats.lastHitText = '--';
+    syncRangeHud();
+    hud.showLootToast('RECOIL BOARD & DPS RESET', 'common');
+  },
+  onRangeExit() {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    returnToLobby();
   },
   onGyroLook({ dx, dy }) {
     if (gameState !== 'playing' || !player.alive) return;
@@ -7036,27 +8237,29 @@ document.addEventListener('pointerlockchange', () => {
     weaponSystem.setAiming(false);
     keys.clear();
 
-    // Do NOT pause when unlocking pointer for Death Box, Arsenal, Buy Station, Tactical Map, BR Spectate, or Touch mode
-    if (isDeathBoxMenuOpen || isArsenalMenuOpen || isBuyStationOpen || isTacticalMapOpen || isSpectating || isTouchMode) return;
+    // Do NOT pause when unlocking pointer for Death Box, Arsenal, Buy Station, Tactical Map, BR Spectate, Emote Wheel, Firing Range Loadout, or Touch mode
+    if (isDeathBoxMenuOpen || isArsenalMenuOpen || isBuyStationOpen || isTacticalMapOpen || isSpectating || isTouchMode || isRangeLoadoutOpen || hud.isEmoteWheelOpen?.()) return;
 
     if (gameState === 'playing') {
       gameState = 'paused';
+      cancelPlayerEmote({ closeWheel: true });
       cancelPlating();
       cancelSlide();
       releaseAutoFire();
       hud.hideRadioMenu?.();
       player.isGrappling = false;
       player.grappleTimer = 0;
-      hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0);
+      hud.updateCrosshair(weaponSystem.spreadDeg, false, false, 'none', (weaponSystem.currentConfig && weaponSystem.currentConfig.type) || 'ar', 0, 0, null);
       hud.renderCharacterSelector(OPERATOR_CHARACTERS, selectedCharId);
       hud.renderClassSelector(
         CODM_CLASSES,
         WEAPON_CATALOG,
         selectedClassId,
         selectedPrimaryId,
-        selectedSecondaryId
+        selectedSecondaryId,
+        studioIconResolver
       );
-      hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills());
+      renderPrimaryCamoSelector();
       hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
       const score = playerKills * 100 + playerHeadshots * 50;
       hud.showOverlay('paused', {
@@ -7095,6 +8298,17 @@ canvas.addEventListener('mousedown', (e) => {
     toggleTacticalMap(false);
     return;
   }
+  if (hud.isEmoteWheelOpen?.()) {
+    hud.closeEmoteWheel?.();
+    if (!isTouchMode && !isPointerLocked) {
+      requestDesktopPointerLock();
+    }
+    return;
+  }
+  if (isRangeLoadoutOpen) {
+    toggleRangeLoadoutDrawer(false);
+    return;
+  }
 
   if (!isTouchMode && !isPointerLocked) {
     requestDesktopPointerLock();
@@ -7105,11 +8319,13 @@ canvas.addEventListener('mousedown', (e) => {
   if (isSnowboarding) stowSnowboard();
 
   if (e.button === 0) {
+    cancelEmoteIfCombatReady();
     cancelPlating();
     mouseFireHeld = true;
     weaponSystem.triggerFireOnce();
     weaponSystem.setFireHeld(true);
   } else if (e.button === 2) {
+    cancelEmoteIfCombatReady();
     if (player.isPlating) return;
     if (player.isSliding) {
       cancelSlide();
@@ -7143,6 +8359,7 @@ window.addEventListener('wheel', (e) => {
   if (gameState !== 'playing' || !player.alive || dropPhase !== 'landed' || isSpectating || isKnocked || activeVehicle || activeZipline) return;
   if (!isPointerLocked && !isTouchMode) return;
   if (isSnowboarding) stowSnowboard();
+  cancelEmoteIfCombatReady();
   cancelPlating();
   if (e.deltaY > 0) {
     weaponSystem.equipNext();
@@ -7161,17 +8378,23 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.() || hud.isRanksPanelOpen?.() || hud.isCustomRoomPanelOpen?.() || hud.isRoomLobbyOpen?.() || hud.isHudEditorOpen?.()) {
+  if (hud.isAuthModalOpen?.() || hud.isFriendsPanelOpen?.() || hud.isSettingsModalOpen?.() || hud.isRanksPanelOpen?.() || hud.isStorePanelOpen?.() || hud.isCustomRoomPanelOpen?.() || hud.isRoomLobbyOpen?.() || hud.isHudEditorOpen?.()) {
     if (e.code === 'Escape') {
       hud.hideAuthModal?.();
       hud.hideFriendsPanel?.();
       hud.hideSettingsModal?.();
       hud.hideRanksPanel?.();
+      hud.hideStorePanel?.();
       hud.hideCustomRoomPanel?.();
       hud.hideRoomLobbyPage?.();
       hud.hideRadioMenu?.();
       hud.closeHudEditor?.(true);
     }
+    return;
+  }
+
+  if (e.code === 'Escape' && isRangeLoadoutOpen) {
+    toggleRangeLoadoutDrawer(false);
     return;
   }
 
@@ -7191,10 +8414,33 @@ window.addEventListener('keydown', (e) => {
     toggleTacticalMap(false);
     return;
   }
+  if (e.code === 'Escape' && hud.isEmoteWheelOpen?.()) {
+    hud.closeEmoteWheel?.();
+    if (!isTouchMode && gameState === 'playing') {
+      requestDesktopPointerLock();
+    }
+    return;
+  }
 
   if (e.code === 'KeyP') {
     togglePixelMode();
     return;
+  }
+
+  if (e.code === 'KeyB' && !e.repeat && (gameState === 'playing' || gameState === 'lobby')) {
+    soundFX.unlock();
+    togglePlayerEmoteWheel();
+    return;
+  }
+
+  if (hud.isEmoteWheelOpen?.() && !e.repeat && (gameState === 'playing' || gameState === 'lobby')) {
+    const emoteKeyMap = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5 };
+    const eIdx = emoteKeyMap[e.code];
+    if (eIdx !== undefined && Array.isArray(EMOTE_CATALOG) && EMOTE_CATALOG[eIdx]) {
+      soundFX.unlock();
+      startPlayerEmote(EMOTE_CATALOG[eIdx].id);
+      return;
+    }
   }
 
   if (e.code === 'KeyV' && !e.repeat && (gameState === 'playing' || gameState === 'lobby')) {
@@ -7214,9 +8460,10 @@ window.addEventListener('keydown', (e) => {
       WEAPON_CATALOG,
       selectedClassId,
       selectedPrimaryId,
-      selectedSecondaryId
+      selectedSecondaryId,
+      studioIconResolver
     );
-    hud.renderCamoSelector(WEAPON_CAMOS, selectedCamoId, getTotalLifetimeKills());
+    renderPrimaryCamoSelector();
     hud.renderOpticSelector(WEAPON_OPTICS, selectedOpticId);
     const score = playerKills * 100 + playerHeadshots * 50;
     hud.showOverlay('paused', {
@@ -7270,9 +8517,16 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (e.code === 'KeyB' && !e.repeat && gameMode === 'br') {
+  if (e.code === 'KeyN' && !e.repeat && gameMode === 'br') {
     soundFX.unlock();
     toggleSnowboard();
+    return;
+  }
+
+  if (e.code === 'KeyL' && !e.repeat && gameMode === 'range') {
+    soundFX.unlock();
+    soundFX.playUiClick?.();
+    toggleRangeLoadoutDrawer();
     return;
   }
 
@@ -7325,24 +8579,28 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'Digit7' && !e.repeat) {
     useScorestreak(2);
   } else if (e.code === 'KeyR' && !e.repeat) {
+    cancelEmoteIfCombatReady();
     if (!player.isPlating) {
       weaponSystem.triggerReload();
     }
   } else if (e.code === 'KeyI' && !e.repeat) {
     triggerPlayerInspect();
   } else if (e.code === 'Digit1') {
+    cancelEmoteIfCombatReady();
     if (isSnowboarding) stowSnowboard();
     cancelPlating();
     weaponSystem.equip(0);
     syncPlayerRigWeapon();
     hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
   } else if (e.code === 'Digit2') {
+    cancelEmoteIfCombatReady();
     if (isSnowboarding) stowSnowboard();
     cancelPlating();
     weaponSystem.equip(1);
     syncPlayerRigWeapon();
     hud.updateLoadoutSlots(weaponSystem.getLoadoutConfigs(), weaponSystem.currentIndex);
   } else if (e.code === 'Digit3') {
+    cancelEmoteIfCombatReady();
     if (isSnowboarding) stowSnowboard();
     cancelPlating();
     weaponSystem.equip(2);
@@ -7407,11 +8665,12 @@ function updatePlayerCamera(dt) {
     : player.pos.y + 1.10;
   _tppAnchor.set(player.pos.x, anchorY, player.pos.z);
 
+  const isEmotingCam = Boolean(activeEmote && player.alive);
   const desiredBack = !player.alive
     ? 3.85
-    : (weaponSystem.isAiming ? 1.85 : (player.isSliding ? 3.55 : 3.25));
-  const rightOffset = !player.alive ? 0.30 : (weaponSystem.isAiming ? 0.52 : 0.56);
-  const upOffset = !player.alive ? 0.45 : 0.18;
+    : (isEmotingCam ? 3.65 : (weaponSystem.isAiming ? 1.85 : (player.isSliding ? 3.55 : 3.25)));
+  const rightOffset = !player.alive ? 0.30 : (isEmotingCam ? 0.0 : (weaponSystem.isAiming ? 0.52 : 0.56));
+  const upOffset = !player.alive ? 0.45 : (isEmotingCam ? 0.34 : 0.18);
 
   _tppDesiredPos
     .copy(_tppAnchor)
@@ -7584,9 +8843,9 @@ function updatePlayer(dt) {
     };
   }
 
-  // Movement input (WASD + Touch Joystick)
-  let inputForward = touchMoveY;
-  let inputRight = touchMoveX;
+  // Movement input (WASD + Touch Joystick + Gamepad Left Stick)
+  let inputForward = touchMoveY + gpMoveY;
+  let inputRight = touchMoveX + gpMoveX;
   if (keys.has('KeyW') || keys.has('ArrowUp')) inputForward += 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) inputForward -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) inputRight += 1;
@@ -7598,7 +8857,12 @@ function updatePlayer(dt) {
     inputRight /= inputLen;
   }
 
-  const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  // Instant combat safety: cancel active emote after 160ms mobile grace window on ANY movement or jump
+  if (activeEmote && activeEmote.graceTimer <= 0 && (inputLen > 0.12 || jumpRequested || player.isSliding)) {
+    activeEmote = null;
+  }
+
+  const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight') || gpSprintHeld;
   if (shiftHeld && inputForward > 0.35 && player.isCrouching) {
     player.isCrouching = false;
   }
@@ -7919,6 +9183,10 @@ function syncWeaponHUD() {
   const scopeAlpha = isLanded
     ? (typeof weaponSystem.scopeOverlayAlpha === 'number' ? weaponSystem.scopeOverlayAlpha : (weaponSystem.isScoped ? 1 : 0))
     : 0;
+  const activeCamoInfo = weaponSystem.getActiveCamoInfo ? weaponSystem.getActiveCamoInfo() : null;
+  const mythicScopeStyle = isLanded && activeCamoInfo && activeCamoInfo.mythicScopeStyle
+    ? activeCamoInfo.mythicScopeStyle
+    : null;
   hud.updateCrosshair(
     weaponSystem.spreadDeg * crouchSpreadScale,
     isLanded && weaponSystem.isScoped,
@@ -7926,7 +9194,8 @@ function syncWeaponHUD() {
     overlayType,
     weaponType,
     adsProgress,
-    scopeAlpha
+    scopeAlpha,
+    mythicScopeStyle
   );
 }
 
@@ -7957,6 +9226,9 @@ netClient.setHandlers({
     if (msg && msg.subMode && ['tdm', 'hardpoint', 'snd', 'duel', 'ffa'].includes(msg.subMode)) {
       mpSubMode = msg.subMode;
       hud.setMpSubMode?.(mpSubMode);
+    } else if (msg && msg.mode === 'br' && (msg.subMode === 'solo' || msg.subMode === 'squad')) {
+      brSubMode = msg.subMode;
+      hud.setBrSubMode?.(brSubMode);
     }
     clearAllRemotePlayers();
     roomTakenLootIds.clear();
@@ -8011,7 +9283,22 @@ netClient.setHandlers({
       if (!r) return;
     }
     if (typeof msg.x === 'number' && typeof msg.z === 'number') {
-      r.targetPos.set(msg.x, typeof msg.y === 'number' ? msg.y : getGroundY(msg.x, msg.z), msg.z);
+      const nextY = typeof msg.y === 'number' ? msg.y : getGroundY(msg.x, msg.z);
+      const prevDistSq = r.targetPos.distanceToSquared(new THREE.Vector3(msg.x, nextY, msg.z));
+      r.targetPos.set(msg.x, nextY, msg.z);
+      const nextYaw = typeof msg.yaw === 'number' ? msg.yaw : r.targetYaw;
+      const nextPitch = typeof msg.pitch === 'number' ? msg.pitch : r.pitch;
+      const nowSnap = performance.now();
+      const prevSnap = Array.isArray(r.snapshots) && r.snapshots.length > 0 ? r.snapshots[r.snapshots.length - 1] : null;
+      const snapTime = prevSnap && nowSnap <= prevSnap.t ? prevSnap.t + 1 : nowSnap;
+      const snap = { t: snapTime, x: msg.x, y: nextY, z: msg.z, yaw: nextYaw, pitch: nextPitch };
+      if (!Array.isArray(r.snapshots) || prevDistSq > 18 * 18) {
+        r.snapshots = [snap];
+        r.pos.set(msg.x, nextY, msg.z);
+      } else {
+        r.snapshots.push(snap);
+        if (r.snapshots.length > 10) r.snapshots.shift();
+      }
     }
     if (typeof msg.yaw === 'number') r.targetYaw = msg.yaw;
     if (typeof msg.pitch === 'number') r.pitch = msg.pitch;
@@ -8088,6 +9375,12 @@ netClient.setHandlers({
     if (victimRemote) {
       victimRemote.alive = false;
       victimRemote.hp = 0;
+    }
+    if (msg.killerId && msg.killerId !== netClient.playerId) {
+      const killerRemote = remotePlayers.get(msg.killerId);
+      if (killerRemote) {
+        killerRemote.kills = (killerRemote.kills || 0) + 1;
+      }
     }
 
     hud.addKillfeed(
@@ -8179,6 +9472,7 @@ netClient.setHandlers({
           } else if (vfxSystem.spawnMythicKillEffect) {
             vfxSystem.spawnMythicKillEffect(burstPos, killFx);
           }
+          soundFX.playMythicKillEffect?.(killFx);
         }
       }
       for (let c = 0; c < WEAPON_CAMOS.length; c++) {
@@ -8341,6 +9635,9 @@ netClient.setHandlers({
     if (msg && msg.subMode && ['tdm', 'hardpoint', 'snd', 'duel', 'ffa'].includes(msg.subMode)) {
       mpSubMode = msg.subMode;
       hud.setMpSubMode?.(mpSubMode);
+    } else if (msg && msg.mode === 'br' && (msg.subMode === 'solo' || msg.subMode === 'squad')) {
+      brSubMode = msg.subMode;
+      hud.setBrSubMode?.(brSubMode);
     }
     syncRoomLobbyUI();
     hud.showLootToast('HOST STARTED THE MATCH — DEPLOYING!', 'legendary');
@@ -8409,16 +9706,53 @@ netClient.setHandlers({
   },
   onWorldPing(msg) {
     if (!msg || gameState !== 'playing') return;
-    worldInteractives.spawnWorldPing?.({
-      x: Number(msg.x) || 0,
-      y: Number(msg.y) || 0,
-      z: Number(msg.z) || 0,
-      kind: msg.kind || 'move',
-      label: msg.label || 'PING',
-      senderName: msg.senderName || 'ALLY'
-    });
-    soundFX.playPing?.(msg.kind || 'move');
-    hud.showLootToast(`${msg.senderName || 'ALLY'} PINGED: ${msg.label || 'LOCATION'}`, msg.kind === 'enemy' ? 'legendary' : 'rare');
+    const px = Number(msg.pos ? msg.pos.x : msg.x) || 0;
+    const py = Number(msg.pos ? msg.pos.y : msg.y) || 0;
+    const pz = Number(msg.pos ? msg.pos.z : msg.z) || 0;
+    const kind = msg.kind || 'move';
+    const label = msg.label || 'PING';
+    if (typeof vfxSystem.spawnPing === 'function') {
+      vfxSystem.spawnPing(new THREE.Vector3(px, py, pz), kind, label);
+    } else {
+      worldInteractives.spawnWorldPing?.({
+        x: px,
+        y: py,
+        z: pz,
+        kind,
+        label,
+        senderName: msg.senderName || msg.name || 'ALLY'
+      });
+    }
+    if (typeof soundFX.playPingMarker === 'function') {
+      soundFX.playPingMarker(kind);
+    } else {
+      soundFX.playPing?.(kind);
+    }
+    hud.showLootToast(`${msg.senderName || msg.name || 'ALLY'} PINGED: ${label}`, kind === 'enemy' ? 'legendary' : 'rare');
+  },
+  onPlayerPing(msg) {
+    if (!msg || gameState !== 'playing') return;
+    if (msg.id && msg.id === netClient.playerId) return;
+    const p = msg.pos || {};
+    const px = Number(p.x !== undefined ? p.x : msg.x) || 0;
+    const py = Number(p.y !== undefined ? p.y : msg.y) || 0;
+    const pz = Number(p.z !== undefined ? p.z : msg.z) || 0;
+    const kind = msg.kind || 'move';
+    const label = msg.label || (kind === 'enemy' ? 'ENEMY' : (kind === 'loot' ? 'LOOT' : 'MOVE'));
+    vfxSystem.spawnPing?.(new THREE.Vector3(px, py, pz), kind, label);
+    soundFX.playPingMarker?.(kind);
+    hud.showLootToast(`${msg.name || 'SQUAD'} PINGED: ${label}`, kind === 'enemy' ? 'legendary' : (kind === 'loot' ? 'epic' : 'rare'));
+  },
+  onPlayerEmote(msg) {
+    if (!msg || !msg.id || msg.id === netClient.playerId || !msg.emoteId) return;
+    const r = remotePlayers.get(msg.id);
+    if (!r || !r.alive) return;
+    const def = getEmoteDef(msg.emoteId);
+    if (!def) return;
+    r.emoteId = def.id;
+    r.emoteTimer = 0;
+    r.emoteDuration = def.duration || 2.8;
+    vfxSystem.spawnEmoteVfx?.(r.pos.clone(), def.id);
   }
 });
 
@@ -8434,7 +9768,11 @@ hud.updatePlayerProfile(getProfileSummary());
 hud.updateAccountUI(null);
 hud.setGameMode(gameMode);
 hud.setMpSubMode?.(mpSubMode);
+hud.setBrSubMode?.(brSubMode);
 hud.setViewModeLabel(viewMode);
+hud.renderEmoteWheel?.(EMOTE_CATALOG);
+syncCallingCardUI();
+pushPerfHudUpdate();
 rebuildPlayerRig();
 applyClassAndLoadout({ resetArmor: true });
 hud.updateGrenades(player.grenades, player.maxGrenades);
@@ -8491,6 +9829,15 @@ function animate(now) {
   lastTime = now;
   const dt = Math.min(Math.max(delta, 0.0001), 0.05);
 
+  perfFrameCount += 1;
+  perfAccumSec += Math.min(Math.max(delta, 0.0001), 0.5);
+  if (perfAccumSec >= 0.5) {
+    currentFps = Math.max(1, Math.round(perfFrameCount / perfAccumSec));
+    perfFrameCount = 0;
+    perfAccumSec = 0;
+    pushPerfHudUpdate();
+  }
+
   try {
     stepFrame(dt);
   } catch (err) {
@@ -8506,7 +9853,16 @@ function animate(now) {
 function stepFrame(dt) {
 
   if (gameState === 'playing') {
+    pollGamepad(dt);
     worldInteractives.update(dt);
+    if (gameMode === 'range' && firingRangeMap) {
+      firingRangeMap.updateRange?.(dt);
+      rangeStats.hudAccum += dt;
+      if (rangeStats.hudAccum >= 0.2) {
+        rangeStats.hudAccum = 0;
+        syncRangeHud();
+      }
+    }
 
     // --- BR Spectate Mode (follows killer / living operators live!) ---
     if (isSpectating && gameMode === 'br') {
@@ -8606,7 +9962,7 @@ function stepFrame(dt) {
           dropPhase,
           charId: selectedCharId,
           weaponId: weaponSystem.currentConfig ? weaponSystem.currentConfig.id : 'pistol',
-          camoId: selectedCamoId
+          camoId: getActiveSkinForWeapon(weaponSystem.currentConfig ? weaponSystem.currentConfig.id : 'pistol')
         });
       }
 
@@ -8691,11 +10047,15 @@ function stepFrame(dt) {
       !isSnowboarding &&
       !isFrozenReadyStage() &&
       !player.isPlating &&
+      !activeEmote &&
       !isDeathBoxMenuOpen &&
       !isArsenalMenuOpen &&
+      !isBuyStationOpen &&
       !isTacticalMapOpen &&
+      !isRangeLoadoutOpen &&
+      !hud.isEmoteWheelOpen?.() &&
       skillActiveId !== 'purifier' &&
-      (isPointerLocked || isTouchMode);
+      (isPointerLocked || isTouchMode || isGamepadConnected);
 
     updateAutoFire(dt, canFire);
 
@@ -8717,6 +10077,16 @@ function stepFrame(dt) {
       }
     });
 
+    if (activeEmote) {
+      activeEmote.timer += dt;
+      if (activeEmote.graceTimer > 0) {
+        activeEmote.graceTimer = Math.max(0, activeEmote.graceTimer - dt);
+      }
+      if (activeEmote.timer >= activeEmote.duration) {
+        activeEmote = null;
+      }
+    }
+
     const inTpp = isUsingTppCamera();
     if (activeVehicle || activeZipline || isSnowboarding) {
       weaponSystem.weaponHolder.visible = false;
@@ -8732,6 +10102,9 @@ function stepFrame(dt) {
         playerRig.group.visible = true;
         playerRig.group.position.copy(player.pos);
         playerRig.group.rotation.set(0, player.yaw, 0);
+        const localEmoteProgress = activeEmote && activeEmote.duration > 0
+          ? Math.min(1, activeEmote.timer / activeEmote.duration)
+          : 0;
         playerRig.updateAnimation(dt, {
           speedNorm: player.moveSpeedNorm,
           isSprinting: player.isSprinting,
@@ -8750,7 +10123,9 @@ function stepFrame(dt) {
           throwProgress: player.throwTimer > 0 ? 1 - player.throwTimer / THROW_ANIM_DURATION : 0,
           isDead: !player.alive,
           deathTimer: player.deathTimer,
-          aimPitch: player.pitch
+          aimPitch: player.pitch,
+          emoteId: activeEmote ? activeEmote.id : null,
+          emoteProgress: localEmoteProgress
         });
       }
     } else {
@@ -8941,7 +10316,7 @@ function stepFrame(dt) {
         dropPhase,
         charId: selectedCharId,
         weaponId: weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId,
-        camoId: selectedCamoId
+        camoId: getActiveSkinForWeapon(weaponSystem.currentConfig ? weaponSystem.currentConfig.id : selectedPrimaryId)
       });
     }
 
@@ -8998,10 +10373,24 @@ function stepFrame(dt) {
 
     const pose = getLobbyShowcasePose();
 
+    if (activeEmote) {
+      activeEmote.timer += dt;
+      if (activeEmote.graceTimer > 0) {
+        activeEmote.graceTimer = Math.max(0, activeEmote.graceTimer - dt);
+      }
+      if (activeEmote.timer >= activeEmote.duration) {
+        activeEmote = null;
+      }
+    }
+    vfxSystem.update(dt);
+
     if (playerRig) {
       playerRig.group.visible = true;
       playerRig.group.position.set(pose.heroX, pose.heroY, pose.heroZ);
       playerRig.group.rotation.set(0, pose.heroYaw + Math.sin(lobbyCamAngle * 0.5) * 0.12, 0);
+      const lobbyEmoteProgress = activeEmote && activeEmote.duration > 0
+        ? Math.min(1, activeEmote.timer / activeEmote.duration)
+        : 0;
       playerRig.updateAnimation(dt, {
         speedNorm: 0,
         isSprinting: false,
@@ -9020,7 +10409,9 @@ function stepFrame(dt) {
         throwProgress: 0,
         isDead: false,
         deathTimer: 0,
-        aimPitch: 0
+        aimPitch: 0,
+        emoteId: activeEmote ? activeEmote.id : null,
+        emoteProgress: lobbyEmoteProgress
       });
     }
 
@@ -9038,6 +10429,42 @@ function stepFrame(dt) {
       refreshPublicRooms();
     }
   } else {
+    if (gameState === 'ended' && victoryShowcaseActive && playerRig) {
+      weaponSystem.weaponHolder.visible = false;
+      if (weaponSystem.armorPlateGroup) {
+        weaponSystem.armorPlateGroup.visible = false;
+      }
+      if (!activeEmote) {
+        activeEmote = { id: 'groove', timer: 0, duration: 4.0, graceTimer: 0 };
+      }
+      activeEmote.timer += dt;
+      if (activeEmote.timer >= activeEmote.duration) {
+        activeEmote.timer = 0;
+        vfxSystem.spawnEmoteVfx?.(player.pos.clone(), activeEmote.id);
+      }
+      const vicProg = Math.min(1, activeEmote.timer / Math.max(0.01, activeEmote.duration));
+      playerRig.group.visible = true;
+      playerRig.group.position.copy(player.pos);
+      playerRig.group.rotation.set(0, player.yaw, 0);
+      playerRig.updateAnimation(dt, {
+        speedNorm: 0,
+        isGrounded: true,
+        isDead: false,
+        deathTimer: 0,
+        emoteId: activeEmote.id,
+        emoteProgress: vicProg
+      });
+      const fwdX = -Math.sin(player.yaw);
+      const fwdZ = -Math.cos(player.yaw);
+      _victoryCamPos.set(player.pos.x + fwdX * 3.3, player.pos.y + 1.55, player.pos.z + fwdZ * 3.3);
+      _victoryCamPos.y = Math.max(getGroundY(_victoryCamPos.x, _victoryCamPos.z) + 0.6, _victoryCamPos.y);
+      camera.position.lerp(_victoryCamPos, 1 - Math.exp(-5 * dt));
+      _victoryLookPos.set(player.pos.x, player.pos.y + 1.15, player.pos.z);
+      camera.lookAt(_victoryLookPos);
+      vfxSystem.update(dt);
+      return;
+    }
+
     weaponSystem.update(dt, {
       lookDeltaX: 0,
       lookDeltaY: 0,

@@ -8,6 +8,7 @@ const BOT_EYE_HEIGHT = 1.56;
 const BOT_MAX_HP = 100;
 const BOT_MAX_ARMOR = 50;
 const BOT_RESPAWN_TIME = 3.5;
+const BOT_RANGE_RESPAWN_TIME = 2.0;
 const BOT_DEATH_ANIM_DUR = 0.65;
 const DETECT_RANGE_SMALL = 42.0;
 const DETECT_RANGE_BIG = 64.0;
@@ -170,8 +171,9 @@ export class BotManager {
     this.onKillCallback = onKillCallback;
     this.onDamagePlayerCallback = onDamagePlayerCallback;
 
-    this.mode = 'mp'; // 'mp' | 'br'
+    this.mode = 'mp'; // 'mp' | 'br' | 'range'
     this.mpSubMode = 'tdm'; // 'tdm' | 'hardpoint' | 'duel' | 'ffa'
+    this.brSquadMode = 'solo'; // 'solo' | 'squad'
     this.playerTeam = 'teamA';
     this.warmupMode = false;
     this.bots = [];
@@ -437,10 +439,12 @@ export class BotManager {
         dropSwayPhase: Math.random() * Math.PI * 2,
 
         lane,
+        rangeLane: null,
         waypointIndex: 0,
         patrolDir: mpTeam === 'teamA' ? 1 : -1,
         laneJitterX: (Math.random() - 0.5) * 1.4,
         laneJitterZ: (Math.random() - 0.5) * 1.0,
+        kills: 0,
 
         target: null,
         scanTimer: Math.random() * 0.2,
@@ -512,11 +516,15 @@ export class BotManager {
   }
 
   setMode(mode, opts = {}) {
-    this.mode = mode === 'br' ? 'br' : 'mp';
+    this.mode = mode === 'br' ? 'br' : (mode === 'range' ? 'range' : 'mp');
     if (opts && typeof opts.mpSubMode === 'string') {
       this.mpSubMode = opts.mpSubMode;
     } else if (this.mode === 'mp' && !this.mpSubMode) {
       this.mpSubMode = 'tdm';
+    }
+    if (this.mode === 'br') {
+      const sq = opts && (opts.brSquadMode || opts.subMode);
+      this.brSquadMode = sq === 'squad' ? 'squad' : 'solo';
     }
     this.warmupMode = Boolean(opts && opts.warmupStaging);
     this.resetAll(opts);
@@ -542,7 +550,7 @@ export class BotManager {
     for (let i = 0; i < this.bots.length; i++) {
       const bot = this.bots[i];
       if (!bot.activeInMode) continue;
-      const isHostile = this.mode === 'br' || this.mpSubMode === 'ffa' ? true : bot.team !== this.playerTeam;
+      const isHostile = this.mode === 'br' || this.mode === 'range' || this.mpSubMode === 'ffa' ? true : bot.team !== this.playerTeam;
       if (isHostile) {
         bot.rig.setRim(RIM_TEAM_B, this.uavRevealActive ? RIM_INTENSITY_UAV : RIM_INTENSITY_HOSTILE);
       }
@@ -739,7 +747,14 @@ export class BotManager {
   _assignLane(bot, forcedLane = null) {
     const lane = forcedLane || LANE_NAMES[Math.floor(Math.random() * LANE_NAMES.length)];
     bot.lane = lane;
-    const waypoints = this.arena.lanes[lane] || [];
+    const waypoints = (this.arena && this.arena.lanes && this.arena.lanes[lane]) || [];
+    if (this.mode === 'range') {
+      bot.patrolDir = 1;
+      bot.waypointIndex = waypoints.length > 1 ? 1 : 0;
+      bot.laneJitterX = 0;
+      bot.laneJitterZ = 0;
+      return;
+    }
     if (bot.team === 'teamA') {
       bot.patrolDir = 1;
       bot.waypointIndex = 0;
@@ -766,8 +781,27 @@ export class BotManager {
     bot.laneJitterZ = (Math.random() - 0.5) * 0.9;
   }
 
+  _getRangeSpawnForLane(laneName, fallbackIndex = 0) {
+    const wps = (this.arena && this.arena.lanes && this.arena.lanes[laneName]) || [];
+    if (wps.length > 0) {
+      const wp = wps[0];
+      return { x: wp.x, y: this._groundY(wp.x, wp.z), z: wp.z, yaw: 0 };
+    }
+    const teamBSpawns = (this.arena && this.arena.spawns && this.arena.spawns.teamB) || [];
+    if (teamBSpawns.length > 0) {
+      return teamBSpawns[fallbackIndex % teamBSpawns.length];
+    }
+    const defaultZ = fallbackIndex === 0 ? -16 : (fallbackIndex === 1 ? -26 : -34);
+    const defaultX = (fallbackIndex - 1) * 6;
+    return { x: defaultX, y: this._groundY(defaultX, defaultZ), z: defaultZ, yaw: 0 };
+  }
+
   _spawnBot(bot, playerPos = null, initialIndex = -1, explicitSpawn = null, parachuteDrop = false) {
-    const sp = explicitSpawn || this._pickSafeSpawn(bot.team, playerPos, initialIndex);
+    const sp = explicitSpawn || (
+      this.mode === 'range'
+        ? this._getRangeSpawnForLane(bot.rangeLane || LANE_NAMES[Math.max(0, initialIndex) % LANE_NAMES.length], Math.max(0, initialIndex))
+        : this._pickSafeSpawn(bot.team, playerPos, initialIndex)
+    );
     const groundY = this._groundY(sp.x, sp.z);
     if (parachuteDrop && this.mode === 'br') {
       bot.dropAlt = 28 + Math.random() * 18;
@@ -795,7 +829,9 @@ export class BotManager {
     bot.nudgeTimer = 0;
     bot.lastCheckPos.copy(bot.pos);
 
-    const forcedLane = initialIndex >= 0 ? LANE_NAMES[initialIndex % LANE_NAMES.length] : null;
+    const forcedLane = this.mode === 'range'
+      ? (bot.rangeLane || LANE_NAMES[Math.max(0, initialIndex) % LANE_NAMES.length])
+      : (initialIndex >= 0 ? LANE_NAMES[initialIndex % LANE_NAMES.length] : null);
     this._assignLane(bot, forcedLane);
 
     bot.hpBarGroup.visible = false;
@@ -814,8 +850,41 @@ export class BotManager {
       this.particles[i].life = 0;
       this.particles[i].mesh.visible = false;
     }
+    for (let i = 0; i < this.bots.length; i++) {
+      this.bots[i].kills = 0;
+      this.bots[i].rangeLane = null;
+    }
 
-    if (this.mode === 'br') {
+    if (this.mode === 'range') {
+      // Firing Range: 3 passive armored moving practice targets across left / mid / right lanes
+      let rangeSlot = 0;
+      for (let i = 0; i < this.bots.length; i++) {
+        const bot = this.bots[i];
+        const isPracticeTarget = bot.mpTeam === 'teamB' && rangeSlot < 3;
+        bot.activeInMode = isPracticeTarget;
+        if (isPracticeTarget) {
+          const laneName = LANE_NAMES[rangeSlot % LANE_NAMES.length];
+          bot.rangeLane = laneName;
+          bot.team = 'range_target';
+          bot.maxHp = BOT_MAX_HP;
+          bot.maxArmor = BOT_MAX_ARMOR;
+          this._applyTeamRim(bot, 'teamB');
+          const sp = this._getRangeSpawnForLane(laneName, rangeSlot);
+          this._spawnBot(bot, null, rangeSlot, sp, false);
+          rangeSlot++;
+        } else {
+          bot.alive = false;
+          bot.hp = 0;
+          bot.armor = 0;
+          bot.deathAnimTimer = 0;
+          bot.dropAlt = 0;
+          bot.chuteGroup.visible = false;
+          bot.target = null;
+          bot.rig.group.visible = false;
+          bot.hpBarGroup.visible = false;
+        }
+      }
+    } else if (this.mode === 'br') {
       const brSpawns = warmupStaging ? this._buildBRWarmupSpawns(this.bots.length) : this._buildBRSpawnPoints();
       for (let i = 0; i < this.bots.length; i++) {
         const bot = this.bots[i];
@@ -905,7 +974,7 @@ export class BotManager {
       return { hit: false, killed: false, hitArmor: false, brokeArmor: false };
     }
 
-    if (this.warmupMode) {
+    if (this.warmupMode && this.mode !== 'range') {
       if (!bypassArmor) {
         bot.rig.flashHit(0.085);
       }
@@ -941,7 +1010,9 @@ export class BotManager {
       bot.hp = 0;
       bot.armor = 0;
       bot.alive = false;
-      bot.respawnTimer = this.mode === 'br' ? Infinity : BOT_RESPAWN_TIME;
+      bot.respawnTimer = this.mode === 'br'
+        ? Infinity
+        : (this.mode === 'range' ? BOT_RANGE_RESPAWN_TIME : BOT_RESPAWN_TIME);
       bot.deathAnimTimer = 0.001;
       bot.target = null;
       bot.firingTimer = 0;
@@ -1275,7 +1346,10 @@ export class BotManager {
       finalNormal = botHit.normal;
       const isHead = botHit.isHeadshot || Math.random() < 0.12;
       const dmg = Math.round(bot.botDamage * (isHead ? 1.45 : 1.0));
-      this.damageBot(botHit.bot, dmg, bot.name, bot.team, bot.weaponLabel, isHead);
+      const bRes = this.damageBot(botHit.bot, dmg, bot.name, bot.team, bot.weaponLabel, isHead);
+      if (bRes && bRes.killed) {
+        bot.kills = (bot.kills || 0) + 1;
+      }
     } else if (worldHit) {
       finalPoint = worldHit.point;
       finalNormal = worldHit.normal;
@@ -1354,7 +1428,7 @@ export class BotManager {
             bot.rig.group.visible = false;
           }
         }
-        if (isRoundActive && this.mode === 'mp' && this.mpSubMode !== 'snd') {
+        if (isRoundActive && ((this.mode === 'mp' && this.mpSubMode !== 'snd') || this.mode === 'range')) {
           bot.respawnTimer -= dt;
           if (bot.respawnTimer <= 0) {
             this._spawnBot(bot, playerPos, -1);
@@ -1450,26 +1524,30 @@ export class BotManager {
         }
       }
 
-      // Periodic target scan (staggered)
-      bot.scanTimer -= dt;
-      if (bot.scanTimer <= 0) {
-        bot.scanTimer = 0.16 + Math.random() * 0.10;
-        const prevTarget = bot.target;
-        bot.target = this._acquireTarget(bot, playerPos, playerAlive, playerTeam, smokeCheckFn, playerCloaked);
-        if (bot.target && (!prevTarget || prevTarget.type !== bot.target.type || prevTarget.bot !== bot.target.bot)) {
-          bot.reactionTimer = 0.22 + Math.random() * 0.18;
-        }
-      } else if (bot.target) {
-        if (bot.target.type === 'bot' && (!bot.target.bot.alive || !bot.target.bot.activeInMode)) {
-          bot.target = null;
-        } else if (bot.target.type === 'player' && (!playerAlive || playerCloaked)) {
-          bot.target = null;
-        } else if (smokeCheckFn) {
-          _botEye.set(bot.pos.x, bot.pos.y + BOT_EYE_HEIGHT, bot.pos.z);
-          const ty = bot.target.type === 'player' ? bot.target.pos.y + 1.35 : bot.target.pos.y + 1.25;
-          _targetEye.set(bot.target.pos.x, ty, bot.target.pos.z);
-          if (smokeCheckFn(_botEye, _targetEye)) {
+      // Periodic target scan (staggered) — Firing Range bots are strictly passive moving targets!
+      if (this.mode === 'range') {
+        bot.target = null;
+      } else {
+        bot.scanTimer -= dt;
+        if (bot.scanTimer <= 0) {
+          bot.scanTimer = 0.16 + Math.random() * 0.10;
+          const prevTarget = bot.target;
+          bot.target = this._acquireTarget(bot, playerPos, playerAlive, playerTeam, smokeCheckFn, playerCloaked);
+          if (bot.target && (!prevTarget || prevTarget.type !== bot.target.type || prevTarget.bot !== bot.target.bot)) {
+            bot.reactionTimer = 0.22 + Math.random() * 0.18;
+          }
+        } else if (bot.target) {
+          if (bot.target.type === 'bot' && (!bot.target.bot.alive || !bot.target.bot.activeInMode)) {
             bot.target = null;
+          } else if (bot.target.type === 'player' && (!playerAlive || playerCloaked)) {
+            bot.target = null;
+          } else if (smokeCheckFn) {
+            _botEye.set(bot.pos.x, bot.pos.y + BOT_EYE_HEIGHT, bot.pos.z);
+            const ty = bot.target.type === 'player' ? bot.target.pos.y + 1.35 : bot.target.pos.y + 1.25;
+            _targetEye.set(bot.target.pos.x, ty, bot.target.pos.z);
+            if (smokeCheckFn(_botEye, _targetEye)) {
+              bot.target = null;
+            }
           }
         }
       }
@@ -1700,12 +1778,28 @@ export class BotManager {
     return count;
   }
 
+  getBotScoreboard() {
+    const out = [];
+    for (let i = 0; i < this.bots.length; i++) {
+      const b = this.bots[i];
+      if (!b.activeInMode) continue;
+      out.push({
+        id: b.id,
+        name: b.name,
+        team: b.team,
+        kills: b.kills || 0,
+        alive: b.alive
+      });
+    }
+    return out;
+  }
+
   getMinimapEntities() {
     const out = [];
     for (let i = 0; i < this.bots.length; i++) {
       const b = this.bots[i];
       if (!b.activeInMode) continue;
-      const isHostile = this.mode === 'br' || this.mpSubMode === 'ffa' ? true : b.team !== this.playerTeam;
+      const isHostile = this.mode === 'br' || this.mode === 'range' || this.mpSubMode === 'ffa' ? true : b.team !== this.playerTeam;
       out.push({
         x: b.pos.x,
         z: b.pos.z,

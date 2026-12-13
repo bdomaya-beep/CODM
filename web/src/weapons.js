@@ -538,19 +538,243 @@ export const CODM_CLASSES = [
 ];
 
 /**
- * 18 Original Tactical & Sci-Fi Weapon Skins (Mythic / Legendary / Epic / Rare / Completionist).
- * All existing camo IDs are preserved for 100% Supabase/localStorage account compatibility.
+ * 24 Original Tactical & Sci-Fi Weapon Skins:
+ * - 12 Weapon-Exclusive Signature Mythic Blueprints (1 bespoke Mythic per weapon in WEAPON_CATALOG!)
+ * - 12 Universal Camos (Common / Rare / Epic / Completionist Legendary)
+ * All legacy camo IDs are preserved 100% for Supabase/localStorage account compatibility.
  */
 export const WEAPON_CAMOS = [
-  { id: 'default',        name: 'TACTICAL',          rarity: 'common',    primary: null,     accent: null,     swatch: '#4a5568', pattern: null },
-  // Mythic & Legendary Reactive 3D Blueprints (Orbiting Energy Cores + Custom Tracers + Kill Bursts!)
-  { id: 'lotus_flames',   name: 'SOLARIS SOVEREIGN', rarity: 'mythic',    primary: 0x2a0f18, accent: 0xff8c1a, swatch: 'linear-gradient(135deg,#3b0a18,#ff5e1a,#fde047)', pattern: 'lotus',    blueprint3D: 'lotus_flames',   tracerColor: 0xffa629, killEffect: 'lotus_flames' },
-  { id: 'glorious_blaze', name: 'INFERNO VANGUARD',  rarity: 'legendary', primary: 0x24120e, accent: 0xff4500, swatch: 'linear-gradient(135deg,#1c0e0c,#ea580c,#facc15)', pattern: 'molten',   blueprint3D: 'glorious_blaze', tracerColor: 0xff5a1f, killEffect: 'glorious_blaze' },
-  { id: 'morningstar',    name: 'CRIMSON ECLIPSE',   rarity: 'mythic',    primary: 0x1a141c, accent: 0xff3b5c, swatch: 'linear-gradient(135deg,#141118,#ef4444,#fde047)', pattern: 'molten',   blueprint3D: 'morningstar',    tracerColor: 0xff4d6d, killEffect: 'morningstar' },
-  { id: 'radiance',       name: 'NEON PHANTOM',      rarity: 'mythic',    primary: 0x10253b, accent: 0x22e5ff, swatch: 'linear-gradient(135deg,#0c1b2e,#06b6d4,#e0f2fe)', pattern: 'circuit',  blueprint3D: 'radiance',       tracerColor: 0x38f2ff, killEffect: 'radiance' },
-  { id: 'zealot',         name: 'VENOM ZEALOT',      rarity: 'legendary', primary: 0x11241a, accent: 0x4ade80, swatch: 'linear-gradient(135deg,#0a1f14,#22c55e,#bef264)', pattern: 'hazard',   blueprint3D: 'zealot',         tracerColor: 0x4ade80, killEffect: 'zealot' },
-  { id: 'darkmatter',     name: 'ASTRAL RAIL',       rarity: 'mythic',    primary: 0x1f0c36, accent: 0xc084fc, swatch: 'linear-gradient(135deg,#120524,#9333ea,#f472b6)', pattern: 'nebula',   blueprint3D: 'darkmatter',     tracerColor: 0xd946ef, killEffect: 'darkmatter' },
-  // Textured Epic, Rare & Completionist Skins
+  { id: 'default',               name: 'TACTICAL',          rarity: 'common',    primary: null,     accent: null,     swatch: '#4a5568', pattern: null },
+  // --- 12 Weapon-Exclusive Signature Mythic Blueprints ---
+  {
+    id: 'lotus_flames',
+    name: 'SOLARIS SOVEREIGN',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'ar',
+    primary: 0x2a0f18,
+    accent: 0xff8c1a,
+    swatch: 'linear-gradient(135deg,#3b0a18,#ff5e1a,#fde047)',
+    pattern: 'lotus',
+    blueprint3D: 'lotus_flames',
+    tracerColor: 0xffa629,
+    muzzleStyle: 'starburst',
+    fireSoundProfile: 'solar_cannon',
+    killSoundProfile: 'solar_nova',
+    killEffect: 'solar_nova',
+    mythicScopeStyle: 'solaris',
+    holoStyle: 2,
+    holoColor: 0xffb32c,
+  },
+  {
+    id: 'morningstar',
+    name: 'CRIMSON ECLIPSE',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'ak47',
+    primary: 0x1a141c,
+    accent: 0xff3b5c,
+    swatch: 'linear-gradient(135deg,#141118,#ef4444,#fde047)',
+    pattern: 'molten',
+    blueprint3D: 'morningstar',
+    tracerColor: 0xff4d6d,
+    muzzleStyle: 'dragon_flame',
+    fireSoundProfile: 'dragon_roar',
+    killSoundProfile: 'dragon_pyre',
+    killEffect: 'dragon_pyre',
+    mythicScopeStyle: 'eclipse',
+    holoStyle: 2,
+    holoColor: 0xff3b5c,
+  },
+  {
+    id: 'mythic_m13_seraph',
+    name: 'ASTRAL SERAPH',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'm13',
+    primary: 0x1d1138,
+    accent: 0xfde047,
+    swatch: 'linear-gradient(135deg,#1d1138,#e879f9,#fde047)',
+    pattern: 'nebula',
+    blueprint3D: 'seraph',
+    tracerColor: 0xf0abfc,
+    muzzleStyle: 'crystal_prism',
+    fireSoundProfile: 'astral_pulse',
+    killSoundProfile: 'astral_pillar',
+    killEffect: 'astral_pillar',
+    mythicScopeStyle: 'seraph',
+    holoStyle: 2,
+    holoColor: 0xe879f9,
+  },
+  {
+    id: 'radiance',
+    name: 'NEON PHANTOM',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'smg',
+    primary: 0x10253b,
+    accent: 0x22e5ff,
+    swatch: 'linear-gradient(135deg,#0c1b2e,#06b6d4,#e0f2fe)',
+    pattern: 'circuit',
+    blueprint3D: 'radiance',
+    tracerColor: 0x38f2ff,
+    muzzleStyle: 'plasma_ring',
+    fireSoundProfile: 'plasma_coil',
+    killSoundProfile: 'cyber_derez',
+    killEffect: 'cyber_derez',
+    mythicScopeStyle: 'phantom',
+    holoStyle: 2,
+    holoColor: 0x22e5ff,
+  },
+  {
+    id: 'mythic_fennec_vortex',
+    name: 'VORTEX VIPER',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'fennec',
+    primary: 0x0b241d,
+    accent: 0x10f5a0,
+    swatch: 'linear-gradient(135deg,#071a14,#10f5a0,#38bdf8)',
+    pattern: 'circuit',
+    blueprint3D: 'vortex',
+    tracerColor: 0x34f5b5,
+    muzzleStyle: 'plasma_ring',
+    fireSoundProfile: 'turbine_shred',
+    killSoundProfile: 'plasma_storm',
+    killEffect: 'plasma_storm',
+    mythicScopeStyle: 'vortex',
+    holoStyle: 2,
+    holoColor: 0x34d399,
+  },
+  {
+    id: 'mythic_cbr4_abyss',
+    name: 'ABYSSAL HORIZON',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'cbr4',
+    primary: 0x120a29,
+    accent: 0x9333ea,
+    swatch: 'linear-gradient(135deg,#0d0521,#9333ea,#38bdf8)',
+    pattern: 'nebula',
+    blueprint3D: 'abyss',
+    tracerColor: 0xc084fc,
+    muzzleStyle: 'void_vortex',
+    fireSoundProfile: 'void_pulse',
+    killSoundProfile: 'void_implosion',
+    killEffect: 'void_implosion',
+    mythicScopeStyle: 'abyss',
+    holoStyle: 2,
+    holoColor: 0xa855f7,
+  },
+  {
+    id: 'darkmatter',
+    name: 'HYPERION RAIL',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'sniper',
+    primary: 0x1f0c36,
+    accent: 0xc084fc,
+    swatch: 'linear-gradient(135deg,#120524,#9333ea,#f472b6)',
+    pattern: 'nebula',
+    blueprint3D: 'darkmatter',
+    tracerColor: 0xd946ef,
+    muzzleStyle: 'crystal_prism',
+    fireSoundProfile: 'railgun_blast',
+    killSoundProfile: 'astral_pillar',
+    killEffect: 'astral_pillar',
+    mythicScopeStyle: 'hyperion',
+    holoStyle: 2,
+    holoColor: 0xd946ef,
+  },
+  {
+    id: 'mythic_locus_valkyrie',
+    name: 'GLACIAL VALKYRIE',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'locus',
+    primary: 0x0e2a42,
+    accent: 0x7dd3fc,
+    swatch: 'linear-gradient(135deg,#082036,#38bdf8,#e0f2fe)',
+    pattern: 'glacier',
+    blueprint3D: 'valkyrie',
+    tracerColor: 0xbae6fd,
+    muzzleStyle: 'crystal_prism',
+    fireSoundProfile: 'cryo_crack',
+    killSoundProfile: 'cryo_shatter',
+    killEffect: 'cryo_shatter',
+    mythicScopeStyle: 'valkyrie',
+    holoStyle: 2,
+    holoColor: 0x7dd3fc,
+  },
+  {
+    id: 'glorious_blaze',
+    name: 'TITAN HELLFORGE',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'shotgun',
+    primary: 0x24120e,
+    accent: 0xff4500,
+    swatch: 'linear-gradient(135deg,#1c0e0c,#ea580c,#facc15)',
+    pattern: 'molten',
+    blueprint3D: 'glorious_blaze',
+    tracerColor: 0xff5a1f,
+    muzzleStyle: 'dragon_flame',
+    fireSoundProfile: 'hellforge_boom',
+    killSoundProfile: 'solar_nova',
+    killEffect: 'solar_nova',
+    mythicScopeStyle: 'hellforge',
+    holoStyle: 2,
+    holoColor: 0xff6b1a,
+  },
+  {
+    id: 'zealot',
+    name: 'TOXIC LEVIATHAN',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'lmg',
+    primary: 0x11241a,
+    accent: 0x4ade80,
+    swatch: 'linear-gradient(135deg,#0a1f14,#22c55e,#bef264)',
+    pattern: 'hazard',
+    blueprint3D: 'zealot',
+    tracerColor: 0x4ade80,
+    muzzleStyle: 'bio_acid',
+    fireSoundProfile: 'acid_cannon',
+    killSoundProfile: 'toxic_melt',
+    killEffect: 'toxic_melt',
+    mythicScopeStyle: 'leviathan',
+    holoStyle: 2,
+    holoColor: 0x84cc16,
+  },
+  {
+    id: 'mythic_pistol_aegis',
+    name: 'GILDED AEGIS',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'pistol',
+    primary: 0x1c1917,
+    accent: 0xfacc15,
+    swatch: 'linear-gradient(135deg,#1c1917,#eab308,#fef08a)',
+    pattern: 'gold',
+    blueprint3D: 'aegis',
+    tracerColor: 0xfef08a,
+    muzzleStyle: 'starburst',
+    fireSoundProfile: 'aegis_crack',
+    killSoundProfile: 'solar_nova',
+    killEffect: 'solar_nova',
+    mythicScopeStyle: 'aegis',
+    holoStyle: 2,
+    holoColor: 0xfde047,
+  },
+  {
+    id: 'mythic_knife_ronin',
+    name: 'SPECTRAL RONIN',
+    rarity: 'mythic',
+    exclusiveWeaponId: 'knife',
+    primary: 0x1e0e2b,
+    accent: 0xf472b6,
+    swatch: 'linear-gradient(135deg,#1e0e2b,#ec4899,#38bdf8)',
+    pattern: 'samurai',
+    blueprint3D: 'ronin',
+    tracerColor: 0xf472b6,
+    muzzleStyle: 'plasma_ring',
+    fireSoundProfile: 'spectral_slash',
+    killSoundProfile: 'cyber_derez',
+    killEffect: 'cyber_derez',
+    mythicScopeStyle: null,
+    holoStyle: 2,
+    holoColor: 0xf472b6,
+  },
+  // --- Universal Textured Epic, Rare & Completionist Skins ---
   { id: 'carbon',         name: 'CARBON FIBER',      rarity: 'rare',      primary: 0x1c222c, accent: 0x64748b, swatch: 'linear-gradient(135deg,#181e27,#475569)', pattern: 'carbon' },
   { id: 'glacier',        name: 'GLACIER',           rarity: 'rare',      primary: 0x1e4e6e, accent: 0x7dd3fc, swatch: 'linear-gradient(135deg,#0c4a6e,#7dd3fc)', pattern: 'glacier' },
   { id: 'desert',         name: 'DESERT DIGI',       rarity: 'rare',      primary: 0x9a7b4f, accent: 0xd6bfa0, swatch: 'linear-gradient(135deg,#785c38,#d6bfa0)', pattern: 'digital' },
@@ -563,6 +787,25 @@ export const WEAPON_CAMOS = [
   { id: 'diamond',        name: 'DIAMOND',           rarity: 'legendary', primary: 0xdbeafe, accent: 0x38bdf8, swatch: 'linear-gradient(135deg,#e0f2fe,#38bdf8,#f8fafc)', pattern: 'diamond', unlockKills: 25 },
   { id: 'damascus',       name: 'DAMASCUS',          rarity: 'legendary', primary: 0x1e3a8a, accent: 0xf43f5e, swatch: 'linear-gradient(135deg,#1e3a8a,#ec4899,#38bdf8)', pattern: 'damascus', unlockKills: 60 },
 ];
+
+/**
+ * Returns the weapon's own Signature Mythic skin FIRST, followed by all universal camos.
+ * Cleanly hides other weapons' exclusive Mythics so every gun showcases its bespoke blueprint.
+ */
+export function getCamosForWeapon(weaponId = 'ar') {
+  const id = weaponId && WEAPON_CATALOG[weaponId] ? weaponId : 'ar';
+  const exclusive = [];
+  const universal = [];
+  for (let i = 0; i < WEAPON_CAMOS.length; i++) {
+    const c = WEAPON_CAMOS[i];
+    if (c.exclusiveWeaponId) {
+      if (c.exclusiveWeaponId === id) exclusive.push(c);
+    } else {
+      universal.push(c);
+    }
+  }
+  return [...exclusive, ...universal];
+}
 
 const REACTIVE_TIER_NAMES = [
   'BASE',
@@ -1063,33 +1306,123 @@ function addPart(group, w, h, d, x, y, z, mat, rx = 0, ry = 0, rz = 0, camoPart 
   return mesh;
 }
 
-function buildMuzzleFlash(colorHex) {
+function buildMuzzleFlash(colorHex, style = 'starburst') {
   const flash = new THREE.Group();
   const coreMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.95,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const outerMat = new THREE.MeshBasicMaterial({
     color: colorHex,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
 
-  const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.036, 0.036), outerMat);
-  const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.16, 0.036), outerMat);
-  const d1 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.028), outerMat);
-  d1.rotation.z = Math.PI * 0.25;
-  const d2 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.028), outerMat);
-  d2.rotation.z = -Math.PI * 0.25;
-  const cone = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.14), coreMat);
-  cone.position.z = -0.05;
+  if (style === 'plasma_ring') {
+    // Glowing hexagonal plasma halo ring + electric core
+    const segGeo = new THREE.BoxGeometry(0.068, 0.018, 0.022);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const seg = new THREE.Mesh(segGeo, outerMat);
+      seg.position.set(Math.cos(a) * 0.078, Math.sin(a) * 0.078, -0.02);
+      seg.rotation.z = a + Math.PI * 0.5;
+      flash.add(seg);
+    }
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 0), coreMat);
+    core.position.z = -0.03;
+    flash.add(core);
+  } else if (style === 'dragon_flame') {
+    // Wide flaring volcanic / dragon flame plumes
+    const plumeGeo = new THREE.BoxGeometry(0.055, 0.055, 0.22);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+      const plume = new THREE.Mesh(plumeGeo, outerMat);
+      plume.position.set(Math.cos(a) * 0.048, Math.sin(a) * 0.048, -0.08);
+      plume.rotation.set(Math.sin(a) * 0.32, -Math.cos(a) * 0.32, a);
+      flash.add(plume);
+    }
+    const flare = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.04), outerMat);
+    flare.rotation.z = Math.PI * 0.25;
+    const core = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.065, 0.18), coreMat);
+    core.position.z = -0.06;
+    flash.add(flare, core);
+  } else if (style === 'crystal_prism') {
+    // Sharp crystalline diamond prism rays
+    const shardGeo = new THREE.OctahedronGeometry(0.032, 0);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const shard = new THREE.Mesh(shardGeo, outerMat);
+      shard.scale.set(0.7, 2.4, 0.7);
+      shard.position.set(Math.cos(a) * 0.062, Math.sin(a) * 0.062, -0.03);
+      shard.rotation.z = a - Math.PI * 0.5;
+      flash.add(shard);
+    }
+    const prismCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), coreMat);
+    prismCore.scale.set(1, 1, 2.2);
+    prismCore.position.z = -0.06;
+    flash.add(prismCore);
+  } else if (style === 'void_vortex') {
+    // Swirling dark-violet singularity halo + bright core
+    const darkMat = new THREE.MeshBasicMaterial({
+      color: 0x3b0764,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const vortexBox = new THREE.Mesh(new THREE.OctahedronGeometry(0.072, 0), darkMat);
+    vortexBox.position.z = -0.03;
+    flash.add(vortexBox);
+    const armGeo = new THREE.BoxGeometry(0.16, 0.022, 0.024);
+    for (let i = 0; i < 3; i++) {
+      const arm = new THREE.Mesh(armGeo, outerMat);
+      arm.rotation.z = (i / 3) * Math.PI;
+      arm.position.z = -0.025;
+      flash.add(arm);
+    }
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.034, 0), coreMat);
+    core.position.z = -0.045;
+    flash.add(core);
+  } else if (style === 'bio_acid') {
+    // Clustered corrosive neon bio-plasma splash
+    const dropGeo = new THREE.BoxGeometry(0.044, 0.044, 0.044);
+    const offsets = [
+      [0.075, 0.02, -0.03],
+      [-0.072, -0.025, -0.04],
+      [0.02, 0.078, -0.05],
+      [-0.025, -0.074, -0.02],
+      [0.05, -0.05, -0.07],
+    ];
+    for (let i = 0; i < offsets.length; i++) {
+      const [ox, oy, oz] = offsets[i];
+      const drop = new THREE.Mesh(dropGeo, outerMat);
+      drop.position.set(ox, oy, oz);
+      drop.rotation.set(i, i * 0.7, 0);
+      flash.add(drop);
+    }
+    const core = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.14), coreMat);
+    core.position.z = -0.05;
+    flash.add(core);
+  } else {
+    // Default 'starburst' sharp pixel cross + core
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.036, 0.036), outerMat);
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.16, 0.036), outerMat);
+    const d1 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.028), outerMat);
+    d1.rotation.z = Math.PI * 0.25;
+    const d2 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.028), outerMat);
+    d2.rotation.z = -Math.PI * 0.25;
+    const cone = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.14), coreMat);
+    cone.position.z = -0.05;
+    flash.add(hBar, vBar, d1, d2, cone);
+  }
 
-  flash.add(hBar, vBar, d1, d2, cone);
   flash.userData.outerMat = outerMat;
   flash.userData.defaultColor = colorHex;
+  flash.userData.muzzleStyle = style;
   flash.visible = false;
   return flash;
 }
@@ -1351,13 +1684,12 @@ export class WeaponSystem {
     this._inspectDuration = 3.2;
     for (const id of Object.keys(this.modelsById)) {
       const m = this.modelsById[id];
-      if (id !== 'knife') {
-        const coreGroup = buildEnergyCoreGroup();
-        m.group.add(coreGroup);
-        m.energyCoreGroup = coreGroup;
-      } else {
-        m.energyCoreGroup = null;
+      const coreGroup = buildEnergyCoreGroup();
+      if (id === 'knife') {
+        coreGroup.position.set(0, 0.15, -0.07);
       }
+      m.group.add(coreGroup);
+      m.energyCoreGroup = coreGroup;
       m.group.visible = false;
       this.weaponPivot.add(m.group);
     }
@@ -1366,6 +1698,7 @@ export class WeaponSystem {
     this._loadoutIds = ['ar', 'pistol', 'knife'];
     this._currentIndex = 0;
     this._currentCamoId = 'default';
+    this._camoByWeaponId = {};
     this._activeOpticId = 'iron';
     this._activeMods = [];
 
@@ -2291,11 +2624,16 @@ export class WeaponSystem {
 
   /**
    * Builds real animated 3D Mythic / Legendary geometry kits mounted onto any weapon model!
-   * Supports: lotus_flames, glorious_blaze, morningstar, radiance, zealot, darkmatter.
+   * Supports all 12 Signature Mythic blueprints:
+   * lotus_flames, glorious_blaze, morningstar, radiance, zealot, darkmatter,
+   * seraph, vortex, abyss, valkyrie, aegis, ronin.
    */
-  _buildBlueprintKit(style) {
+  _buildBlueprintKit(style, camoObj = null) {
     const kit = new THREE.Group();
     kit.name = `BlueprintKit_${style}`;
+    const wingsGroup = new THREE.Group();
+    wingsGroup.name = 'BlueprintWings';
+    kit.add(wingsGroup);
     const animParts = [];
 
     const glowMat = (hex, opacity = 0.92) => new THREE.MeshBasicMaterial({
@@ -2306,7 +2644,7 @@ export class WeaponSystem {
     const metalMat = (hex, emHex = 0x000000, emInt = 0.2) => voxelMat(hex, emHex, emInt);
 
     if (style === 'lotus_flames') {
-      // DL Q33 — Lotus Flames MYTHIC: Sculpted flaming lotus petal fins + orbiting solar core!
+      // M4-PX — Solaris Sovereign MYTHIC: Sculpted flaming solar petal fins + orbiting solar core!
       const petalOuter = metalMat(0x521222, 0xff5a1a, 0.45);
       const petalGold = glowMat(0xfde047, 0.94);
       const emberGlow = glowMat(0xff5e1a, 0.9);
@@ -2316,30 +2654,29 @@ export class WeaponSystem {
         addPart(fin, 0.014, 0.052, 0.22, side * 0.018, 0.016, 0, petalOuter, 0.1, side * 0.18, side * -0.45);
         addPart(fin, 0.008, 0.022, 0.24, side * 0.032, 0.032, -0.02, petalGold, 0.1, side * 0.22, side * -0.55);
         addPart(fin, 0.01, 0.036, 0.16, side * 0.016, -0.022, -0.12, emberGlow, -0.08, side * 0.15, side * 0.35);
-        kit.add(fin);
+        wingsGroup.add(fin);
         animParts.push({ obj: fin, kind: 'wing', side, baseRotZ: 0 });
       }
       const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), petalGold);
       core.position.set(0, 0.215, -0.22);
-      kit.add(core);
+      wingsGroup.add(core);
       animParts.push({ obj: core, kind: 'spinFloat', baseY: 0.215, speed: 3.2 });
     } else if (style === 'glorious_blaze') {
-      // KRM-262 — Glorious Blaze LEGENDARY: Molten thermal ribs + pulsing plasma furnace coils!
+      // KRM-262 — Titan Hellforge MYTHIC: Molten thermal ribs + pulsing plasma furnace coils!
       const shroud = metalMat(0x211412, 0x991b1b, 0.35);
       const magma = glowMat(0xff5a1f, 0.95);
       const solar = glowMat(0xfacc15, 0.95);
       for (const side of [-1, 1]) {
-        addPart(kit, 0.016, 0.044, 0.3, side * 0.052, 0.095, -0.2, shroud);
+        addPart(wingsGroup, 0.016, 0.044, 0.3, side * 0.052, 0.095, -0.2, shroud);
         for (let r = 0; r < 4; r++) {
-          const rib = addPart(kit, 0.012, 0.024, 0.032, side * 0.06, 0.1, -0.08 - r * 0.08, r % 2 === 0 ? magma : solar);
+          const rib = addPart(wingsGroup, 0.012, 0.024, 0.032, side * 0.06, 0.1, -0.08 - r * 0.08, r % 2 === 0 ? magma : solar);
           animParts.push({ obj: rib, kind: 'pulse', phase: r * 0.9 });
         }
       }
-      // Blazing muzzle furnace ring
-      const ring = addPart(kit, 0.064, 0.064, 0.026, 0, 0.095, -0.44, magma);
+      const ring = addPart(wingsGroup, 0.064, 0.064, 0.026, 0, 0.095, -0.44, magma);
       animParts.push({ obj: ring, kind: 'pulse', phase: 0 });
     } else if (style === 'morningstar') {
-      // M13 — Morningstar MYTHIC: Obsidian Azrael angel wing blades + 4 hovering celestial shards!
+      // AK-47 — Crimson Eclipse MYTHIC: Obsidian dragon wing blades + 4 hovering celestial shards!
       const obsidian = metalMat(0x16121b, 0x7f1d1d, 0.35);
       const crimson = glowMat(0xff2e55, 0.95);
       const gold = glowMat(0xfde047, 0.95);
@@ -2348,7 +2685,7 @@ export class WeaponSystem {
         wing.position.set(side * 0.052, 0.125, -0.06);
         addPart(wing, 0.012, 0.058, 0.26, side * 0.022, 0.022, 0.02, obsidian, 0.15, side * -0.14, side * -0.52);
         addPart(wing, 0.008, 0.014, 0.28, side * 0.034, 0.044, 0.02, crimson, 0.15, side * -0.14, side * -0.52);
-        kit.add(wing);
+        wingsGroup.add(wing);
         animParts.push({ obj: wing, kind: 'wing', side, baseRotZ: 0 });
       }
       for (let i = 0; i < 4; i++) {
@@ -2358,11 +2695,29 @@ export class WeaponSystem {
         const sz = -0.1 - i * 0.065;
         shard.position.set(sx, sy, sz);
         shard.rotation.set(0.35, 0.5, 0.4);
-        kit.add(shard);
+        wingsGroup.add(shard);
         animParts.push({ obj: shard, kind: 'spinFloat', baseY: sy, speed: 2.6 + i * 0.4 });
       }
+    } else if (style === 'seraph') {
+      // M13 — Astral Seraph MYTHIC: Celestial feathered wing plates + golden halo crown!
+      const royal = metalMat(0x28134d, 0xe879f9, 0.45);
+      const haloGold = glowMat(0xfde047, 0.96);
+      const starPink = glowMat(0xf0abfc, 0.92);
+      for (const side of [-1, 1]) {
+        const wing = new THREE.Group();
+        wing.position.set(side * 0.05, 0.125, -0.1);
+        addPart(wing, 0.01, 0.048, 0.26, side * 0.02, 0.024, 0, royal, 0.08, side * 0.16, side * -0.58);
+        addPart(wing, 0.007, 0.02, 0.28, side * 0.035, 0.042, -0.02, haloGold, 0.08, side * 0.2, side * -0.64);
+        addPart(wing, 0.008, 0.022, 0.18, side * 0.024, -0.01, -0.08, starPink, -0.08, side * 0.15, side * -0.35);
+        wingsGroup.add(wing);
+        animParts.push({ obj: wing, kind: 'wing', side, baseRotZ: 0 });
+      }
+      const halo = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.008, 0.066), haloGold);
+      halo.position.set(0, 0.215, -0.22);
+      wingsGroup.add(halo);
+      animParts.push({ obj: halo, kind: 'spinFloat', baseY: 0.215, speed: 3.4 });
     } else if (style === 'radiance') {
-      // AK-47 — Radiance MYTHIC: Floating decoupled magnetic alloy plates + spinning cyan arc core!
+      // MP5-PX — Neon Phantom MYTHIC: Floating decoupled magnetic alloy plates + spinning cyan arc core!
       const alloy = metalMat(0x162b42, 0x06b6d4, 0.4);
       const cyan = glowMat(0x38f2ff, 0.96);
       for (const side of [-1, 1]) {
@@ -2370,59 +2725,147 @@ export class WeaponSystem {
         plate.position.set(side * 0.062, 0.105, -0.2);
         addPart(plate, 0.014, 0.048, 0.24, 0, 0, 0, alloy);
         addPart(plate, 0.016, 0.01, 0.26, 0, 0.024, 0, cyan);
-        kit.add(plate);
+        wingsGroup.add(plate);
         animParts.push({ obj: plate, kind: 'levitate', side, baseX: side * 0.062 });
       }
       const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), cyan);
       core.position.set(0, 0.205, -0.18);
-      kit.add(core);
+      wingsGroup.add(core);
       animParts.push({ obj: core, kind: 'spinFloat', baseY: 0.205, speed: 4.0 });
+    } else if (style === 'vortex') {
+      // Fennec — Vortex Viper MYTHIC: Dual neon-emerald plasma turbine conduits + pulsing speed coils!
+      const hull = metalMat(0x0b261d, 0x10f5a0, 0.4);
+      const emerald = glowMat(0x34f5b5, 0.96);
+      const cyan = glowMat(0x38bdf8, 0.92);
+      for (const side of [-1, 1]) {
+        const pod = new THREE.Group();
+        pod.position.set(side * 0.056, 0.102, -0.15);
+        addPart(pod, 0.014, 0.038, 0.22, 0, 0, 0, hull);
+        addPart(pod, 0.016, 0.012, 0.24, 0, 0.02, 0, emerald);
+        wingsGroup.add(pod);
+        animParts.push({ obj: pod, kind: 'levitate', side, baseX: side * 0.056 });
+      }
+      const rotor = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), cyan);
+      rotor.position.set(0, 0.195, -0.19);
+      wingsGroup.add(rotor);
+      animParts.push({ obj: rotor, kind: 'spinFloat', baseY: 0.195, speed: 6.2 });
+    } else if (style === 'abyss') {
+      // CBR4 — Abyssal Horizon MYTHIC: Dark void rift rails + hovering violet horizon ring!
+      const voidMetal = metalMat(0x140a2e, 0x9333ea, 0.45);
+      const violet = glowMat(0xc084fc, 0.95);
+      const indigo = glowMat(0x6366f1, 0.9);
+      for (const side of [-1, 1]) {
+        addPart(wingsGroup, 0.012, 0.044, 0.3, side * 0.054, 0.1, -0.12, voidMetal);
+        const rail = addPart(wingsGroup, 0.01, 0.01, 0.34, side * 0.06, 0.12, -0.12, violet);
+        animParts.push({ obj: rail, kind: 'pulse', phase: side * 0.8 });
+      }
+      const singularity = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), violet);
+      singularity.position.set(0, 0.215, -0.16);
+      wingsGroup.add(singularity);
+      animParts.push({ obj: singularity, kind: 'spinFloat', baseY: 0.215, speed: -4.2 });
+      const horizon = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.007, 0.064), indigo);
+      horizon.position.set(0, 0.215, -0.16);
+      wingsGroup.add(horizon);
+      animParts.push({ obj: horizon, kind: 'spinFloat', baseY: 0.215, speed: 3.1 });
     } else if (style === 'zealot') {
-      // DL Q33 — Zealot LEGENDARY: Toxic bio-plasma tubes & emerald predator shroud!
+      // RPD-PX — Toxic Leviathan MYTHIC: Bio-plasma acid tubes & pulsing emerald canisters!
       const darkBio = metalMat(0x12221a, 0x166534, 0.35);
       const acid = glowMat(0x4ade80, 0.95);
       for (const side of [-1, 1]) {
-        addPart(kit, 0.018, 0.02, 0.32, side * 0.052, 0.11, -0.22, acid);
-        addPart(kit, 0.024, 0.036, 0.05, side * 0.052, 0.11, -0.1, darkBio);
-        addPart(kit, 0.024, 0.036, 0.05, side * 0.052, 0.11, -0.32, darkBio);
+        addPart(wingsGroup, 0.018, 0.02, 0.32, side * 0.056, 0.11, -0.22, acid);
+        addPart(wingsGroup, 0.024, 0.036, 0.05, side * 0.056, 0.11, -0.1, darkBio);
+        addPart(wingsGroup, 0.024, 0.036, 0.05, side * 0.056, 0.11, -0.32, darkBio);
       }
-      const vial = addPart(kit, 0.034, 0.034, 0.09, 0, 0.168, -0.28, acid);
+      const vial = addPart(wingsGroup, 0.034, 0.034, 0.09, 0, 0.168, -0.28, acid);
       animParts.push({ obj: vial, kind: 'pulse', phase: 0.4 });
     } else if (style === 'darkmatter') {
-      // Dark Matter MYTHIC: Orbiting cosmic singularity crystal + glowing nebula rails!
+      // DL Q33 — Hyperion Rail MYTHIC: Orbiting cosmic singularity crystal + glowing railgun coils!
       const violet = glowMat(0xd946ef, 0.95);
       const neon = glowMat(0x818cf8, 0.9);
       for (const side of [-1, 1]) {
-        addPart(kit, 0.012, 0.012, 0.34, side * 0.05, 0.11, -0.18, violet);
+        addPart(wingsGroup, 0.012, 0.012, 0.44, side * 0.052, 0.11, -0.26, violet);
       }
       const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), violet);
-      orb.position.set(0, 0.21, -0.2);
-      kit.add(orb);
-      animParts.push({ obj: orb, kind: 'spinFloat', baseY: 0.21, speed: 3.5 });
+      orb.position.set(0, 0.22, -0.24);
+      wingsGroup.add(orb);
+      animParts.push({ obj: orb, kind: 'spinFloat', baseY: 0.22, speed: 3.5 });
       const ring = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.008, 0.068), neon);
-      ring.position.set(0, 0.21, -0.2);
-      kit.add(ring);
-      animParts.push({ obj: ring, kind: 'spinFloat', baseY: 0.21, speed: -2.8 });
+      ring.position.set(0, 0.22, -0.24);
+      wingsGroup.add(ring);
+      animParts.push({ obj: ring, kind: 'spinFloat', baseY: 0.22, speed: -2.8 });
+    } else if (style === 'valkyrie') {
+      // Locus — Glacial Valkyrie MYTHIC: Jagged frost-crystal dorsal wings + ice prism core!
+      const frost = metalMat(0x0c3454, 0x7dd3fc, 0.48);
+      const iceGlow = glowMat(0xbae6fd, 0.95);
+      const cryoBlue = glowMat(0x38bdf8, 0.92);
+      for (const side of [-1, 1]) {
+        const wing = new THREE.Group();
+        wing.position.set(side * 0.05, 0.115, -0.22);
+        addPart(wing, 0.012, 0.048, 0.3, side * 0.02, 0.018, 0, frost, 0.12, side * 0.18, side * -0.5);
+        addPart(wing, 0.008, 0.02, 0.34, side * 0.032, 0.036, -0.04, iceGlow, 0.12, side * 0.2, side * -0.56);
+        wingsGroup.add(wing);
+        animParts.push({ obj: wing, kind: 'wing', side, baseRotZ: 0 });
+      }
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.028, 0), cryoBlue);
+      crystal.scale.set(0.85, 1.45, 0.85);
+      crystal.position.set(0, 0.22, -0.26);
+      wingsGroup.add(crystal);
+      animParts.push({ obj: crystal, kind: 'spinFloat', baseY: 0.22, speed: 3.0 });
+    } else if (style === 'aegis') {
+      // Deagle — Gilded Aegis MYTHIC: Royal obsidian-gold crest fins + radiant golden signet!
+      const obsidian = metalMat(0x1c1917, 0xd97706, 0.35);
+      const gold = glowMat(0xfde047, 0.96);
+      for (const side of [-1, 1]) {
+        const fin = new THREE.Group();
+        fin.position.set(side * 0.038, 0.132, -0.07);
+        addPart(fin, 0.009, 0.032, 0.16, side * 0.01, 0.008, 0, obsidian, 0.1, side * 0.15, side * -0.45);
+        addPart(fin, 0.006, 0.012, 0.18, side * 0.018, 0.02, -0.01, gold, 0.1, side * 0.18, side * -0.52);
+        wingsGroup.add(fin);
+        animParts.push({ obj: fin, kind: 'wing', side, baseRotZ: 0 });
+      }
+      const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.018, 0), gold);
+      crest.position.set(0, 0.195, -0.1);
+      wingsGroup.add(crest);
+      animParts.push({ obj: crest, kind: 'spinFloat', baseY: 0.195, speed: 3.6 });
+    } else if (style === 'ronin') {
+      // Knife — Spectral Ronin MYTHIC: Neon cyber-katana plasma edge + orbiting holographic rune rings!
+      const magenta = glowMat(0xf472b6, 0.96);
+      const cyan = glowMat(0x38bdf8, 0.92);
+      const runeRing1 = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.008, 0.082), magenta);
+      runeRing1.position.set(0, 0.15, -0.07);
+      wingsGroup.add(runeRing1);
+      animParts.push({ obj: runeRing1, kind: 'spinFloat', baseY: 0.15, speed: 3.6 });
+      const runeRing2 = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.008, 0.062), cyan);
+      runeRing2.position.set(0, 0.19, -0.08);
+      wingsGroup.add(runeRing2);
+      animParts.push({ obj: runeRing2, kind: 'spinFloat', baseY: 0.19, speed: -4.4 });
     }
 
-    // Mythic open-frame holographic reticle glass (additive parallax, never blocks center target)
-    if (style === 'lotus_flames' || style === 'morningstar' || style === 'radiance' || style === 'darkmatter') {
-      const holoTint = style === 'lotus_flames'
-        ? 0xffa629
-        : style === 'morningstar'
-          ? 0xff4d6d
-          : style === 'radiance'
-            ? 0x38f2ff
-            : 0xd946ef;
+    // Built-in Mythic open-frame holographic reticle glass (for all non-knife, non-sniper Mythic kits!)
+    const isKnifeKit = style === 'ronin';
+    const isSniperKit = style === 'darkmatter' || style === 'valkyrie';
+    if (!isKnifeKit && !isSniperKit) {
+      const holoTint = (camoObj && camoObj.holoColor)
+        || (camoObj && camoObj.tracerColor)
+        || (style === 'lotus_flames' ? 0xffb32c
+          : style === 'morningstar' ? 0xff3b5c
+            : style === 'radiance' ? 0x22e5ff
+              : style === 'glorious_blaze' ? 0xff6b1a
+                : style === 'zealot' ? 0x84cc16
+                  : style === 'seraph' ? 0xe879f9
+                    : style === 'vortex' ? 0x34d399
+                      : style === 'abyss' ? 0xa855f7
+                        : 0xfde047);
+      const holoStyle = (camoObj && camoObj.holoStyle != null) ? camoObj.holoStyle : 2;
       const openFrame = new THREE.Group();
-      openFrame.position.set(0, 0.174, -0.045);
-      const frameMat = metalMat(0x161b26, holoTint, 0.35);
-      addPart(openFrame, 0.005, 0.036, 0.012, -0.025, 0, 0, frameMat);
-      addPart(openFrame, 0.005, 0.036, 0.012, 0.025, 0, 0, frameMat);
-      addPart(openFrame, 0.054, 0.005, 0.012, 0, -0.018, 0, frameMat);
+      openFrame.position.set(0, style === 'aegis' ? 0.168 : 0.175, style === 'aegis' ? -0.04 : -0.045);
+      const frameMat = metalMat(0x161b26, holoTint, 0.4);
+      addPart(openFrame, 0.004, 0.036, 0.012, -0.025, 0, 0, frameMat);
+      addPart(openFrame, 0.004, 0.036, 0.012, 0.025, 0, 0, frameMat);
+      addPart(openFrame, 0.054, 0.004, 0.012, 0, -0.018, 0, frameMat);
       const holoPlane = new THREE.Mesh(
         new THREE.PlaneGeometry(0.044, 0.036),
-        createHoloReticleMaterial(2, holoTint)
+        createHoloReticleMaterial(holoStyle, holoTint)
       );
       holoPlane.userData.isHoloReticle = true;
       openFrame.add(holoPlane);
@@ -2430,6 +2873,7 @@ export class WeaponSystem {
       kit.userData.openHoloFrame = openFrame;
     }
 
+    kit.userData.wingsGroup = wingsGroup;
     kit.userData.animParts = animParts;
     return kit;
   }
@@ -2516,11 +2960,13 @@ export class WeaponSystem {
     const changed = nextStage !== prevStage;
     this._reactiveStage = nextStage;
 
-    const camo = WEAPON_CAMOS.find((c) => c.id === this._currentCamoId) || WEAPON_CAMOS[0];
-    const isReactive = camo.rarity === 'mythic' || camo.rarity === 'legendary';
-    if (isReactive && changed) {
+    const activeCamo = this._getCamoObjectForWeapon(this.currentConfig?.id);
+    const isReactive = activeCamo.rarity === 'mythic' || activeCamo.rarity === 'legendary';
+    if (changed) {
       const stageBoost = nextStage * 0.15;
       for (const id of Object.keys(this.modelsById)) {
+        const c = this._getCamoObjectForWeapon(id);
+        if (c.rarity !== 'mythic' && c.rarity !== 'legendary') continue;
         const model = this.modelsById[id];
         if (!model || !model.group) continue;
         model.group.traverse((obj) => {
@@ -2563,17 +3009,35 @@ export class WeaponSystem {
     this._inspectTimer = 0;
   }
 
-  getActiveCamoInfo() {
-    const camo = WEAPON_CAMOS.find((c) => c.id === this._currentCamoId) || WEAPON_CAMOS[0];
+  _getCamoObjectForWeapon(weaponId = this.currentConfig?.id) {
+    const id = weaponId || this.currentConfig?.id || 'ar';
+    const skinId = (this._camoByWeaponId && this._camoByWeaponId[id]) || this._currentCamoId || 'default';
+    return WEAPON_CAMOS.find((c) => c.id === skinId) || WEAPON_CAMOS[0];
+  }
+
+  _syncActiveCamoTex() {
+    const camo = this._getCamoObjectForWeapon(this.currentConfig?.id);
+    this._activeCamoTex = getWeaponCamoTexture(camo);
+  }
+
+  getActiveCamoInfo(weaponId = this.currentConfig?.id) {
+    const camo = this._getCamoObjectForWeapon(weaponId);
     const isReactive = camo.rarity === 'mythic' || camo.rarity === 'legendary';
     const stage = this._reactiveStage || 0;
     return {
       id: camo.id,
       name: camo.name,
       rarity: camo.rarity || 'common',
+      exclusiveWeaponId: camo.exclusiveWeaponId || null,
       blueprint3D: camo.blueprint3D || null,
-      tracerColor: camo.tracerColor || null,
+      muzzleStyle: camo.muzzleStyle || 'starburst',
+      fireSoundProfile: camo.fireSoundProfile || null,
+      killSoundProfile: camo.killSoundProfile || null,
       killEffect: camo.killEffect || null,
+      mythicScopeStyle: camo.mythicScopeStyle || null,
+      holoStyle: camo.holoStyle != null ? camo.holoStyle : 2,
+      holoColor: camo.holoColor || camo.tracerColor || null,
+      tracerColor: camo.tracerColor || null,
       reactiveStage: stage,
       isReactive,
       tierName: REACTIVE_TIER_NAMES[stage] || REACTIVE_TIER_NAMES[0],
@@ -2862,6 +3326,7 @@ export class WeaponSystem {
       activeModel.group.visible = true;
     }
     this._syncAmmoByIndex();
+    this._syncActiveCamoTex();
   }
 
   getLoadoutConfigs() {
@@ -3051,87 +3516,146 @@ export class WeaponSystem {
     return this._reserveAmmo[cfg.ammoType] ?? 0;
   }
 
-  /**
-   * Applies a Gunsmith Lite camo across all 7 built weapon models.
-   * Restores exact original colors when camoId === 'default'.
-   */
-  applyCamo(camoId = 'default') {
-    const camo = WEAPON_CAMOS.find((c) => c.id === camoId) || WEAPON_CAMOS[0];
-    this._currentCamoId = camo.id;
+  _applyCamoToSingleModel(id, camo) {
+    const model = this.modelsById[id];
+    if (!model || !model.group || !camo) return;
+
     const camoTex = getWeaponCamoTexture(camo);
-    this._activeCamoTex = camoTex;
-    const isMythic = camo.rarity === 'mythic' || camo.rarity === 'legendary';
-    const stageBoost = isMythic ? (this._reactiveStage || 0) * 0.14 : 0;
+    const isReactive = camo.rarity === 'mythic' || camo.rarity === 'legendary';
+    const stageBoost = isReactive ? (this._reactiveStage || 0) * 0.15 : 0;
 
-    for (const id of Object.keys(this.modelsById)) {
-      const model = this.modelsById[id];
-      if (!model || !model.group) continue;
-      model.group.traverse((obj) => {
-        if (!obj.isMesh || !obj.material || !obj.userData || !obj.userData.camoPart) return;
-        const part = obj.userData.camoPart;
-        const mat = obj.material;
-        const targetHex = part === 'accent' ? camo.accent : camo.primary;
+    model.group.traverse((obj) => {
+      if (!obj.isMesh || !obj.material || !obj.userData || !obj.userData.camoPart) return;
+      const part = obj.userData.camoPart;
+      const mat = obj.material;
+      const targetHex = part === 'accent' ? camo.accent : camo.primary;
 
-        if (camo.id === 'default' || targetHex == null) {
-          mat.map = null;
-          mat.color.setHex(obj.userData.baseColor);
-          if (mat.emissive) {
-            mat.emissive.setHex(obj.userData.baseEmissive);
-            mat.emissiveIntensity = obj.userData.baseEmissiveIntensity;
-          }
-          mat.needsUpdate = true;
-        } else {
-          if (part === 'primary' && camoTex) {
-            mat.map = camoTex;
-            mat.color.setHex(0xffffff);
-          } else {
-            mat.map = null;
-            mat.color.setHex(targetHex);
-          }
-          if (mat.emissive) {
-            mat.emissive.setHex(targetHex);
-            if (part === 'accent') {
-              mat.emissiveIntensity = (camo.id === 'carbon' ? 0.14 : (isMythic ? 0.42 : 0.28)) + stageBoost;
-            } else {
-              mat.emissiveIntensity = (camo.id === 'carbon' ? 0.08 : (isMythic ? 0.22 : 0.14)) + stageBoost;
-            }
-          }
-          mat.needsUpdate = true;
+      if (camo.id === 'default' || targetHex == null) {
+        mat.map = null;
+        mat.color.setHex(obj.userData.baseColor);
+        if (mat.emissive) {
+          mat.emissive.setHex(obj.userData.baseEmissive);
+          mat.emissiveIntensity = obj.userData.baseEmissiveIntensity;
         }
-      });
+        mat.needsUpdate = true;
+      } else {
+        if (part === 'primary' && camoTex) {
+          mat.map = camoTex;
+          mat.color.setHex(0xffffff);
+        } else {
+          mat.map = null;
+          mat.color.setHex(targetHex);
+        }
+        if (mat.emissive) {
+          mat.emissive.setHex(targetHex);
+          if (part === 'accent') {
+            mat.emissiveIntensity = (camo.id === 'carbon' ? 0.14 : (isReactive ? 0.42 : 0.28)) + stageBoost;
+          } else {
+            mat.emissiveIntensity = (camo.id === 'carbon' ? 0.08 : (isReactive ? 0.22 : 0.14)) + stageBoost;
+          }
+        }
+        mat.needsUpdate = true;
+      }
+    });
 
-      // Tint muzzle flash outer ring to match Mythic/Legendary skin energy!
-      if (model.muzzleFlash && model.muzzleFlash.userData && model.muzzleFlash.userData.outerMat) {
-        const flashHex = camo.tracerColor != null
-          ? camo.tracerColor
-          : (model.muzzleFlash.userData.defaultColor ?? 0xffe066);
+    // Swap or tint muzzle flash shape & color to match skin's bespoke muzzleStyle (skip knife)
+    if (id !== 'knife' && model.muzzlePoint) {
+      const cfg = WEAPON_CATALOG[id];
+      const defaultHex = (cfg && cfg.tracerColor) || 0xffe066;
+      const flashHex = camo.tracerColor != null ? camo.tracerColor : defaultHex;
+      const targetStyle = camo.muzzleStyle || 'starburst';
+      const curStyle = model.muzzleFlash && model.muzzleFlash.userData ? model.muzzleFlash.userData.muzzleStyle : null;
+
+      if (!model.muzzleFlash || curStyle !== targetStyle) {
+        if (model.muzzleFlash) {
+          model.muzzlePoint.remove(model.muzzleFlash);
+          disposeTempGroup(model.muzzleFlash);
+        }
+        const nextFlash = buildMuzzleFlash(flashHex, targetStyle);
+        model.muzzlePoint.add(nextFlash);
+        model.muzzleFlash = nextFlash;
+      } else if (model.muzzleFlash.userData && model.muzzleFlash.userData.outerMat) {
         model.muzzleFlash.userData.outerMat.color.setHex(flashHex);
       }
+    }
 
-      // Attach or swap real 3D Mythic / Legendary Blueprint geometry kit (skip knife)
-      if (model.blueprintKit) {
-        model.group.remove(model.blueprintKit);
-        disposeTempGroup(model.blueprintKit);
-        model.blueprintKit = null;
-      }
-      if (camo.blueprint3D && id !== 'knife') {
-        const kit = this._buildBlueprintKit(camo.blueprint3D);
-        model.group.add(kit);
-        model.blueprintKit = kit;
-      }
+    // Attach or swap real 3D Mythic / Legendary Blueprint geometry kit (now supports knife too!)
+    if (model.blueprintKit) {
+      model.group.remove(model.blueprintKit);
+      disposeTempGroup(model.blueprintKit);
+      model.blueprintKit = null;
+    }
+    if (camo.blueprint3D) {
+      const kit = this._buildBlueprintKit(camo.blueprint3D, camo);
+      model.group.add(kit);
+      model.blueprintKit = kit;
+    }
 
-      // Toggle & tint orbiting EnergyCore shards for Mythic / Legendary skins
-      if (model.energyCoreGroup) {
-        model.energyCoreGroup.visible = isMythic && id !== 'knife';
-        const shards = model.energyCoreGroup.userData && model.energyCoreGroup.userData.coreShards;
-        if (shards && isMythic) {
-          const coreHex = camo.tracerColor || camo.accent || 0x38f2ff;
-          for (let s = 0; s < shards.length; s++) {
-            shards[s].mat.color.setHex(coreHex);
-          }
+    // Toggle & tint orbiting EnergyCore shards for Mythic / Legendary skins (including knife!)
+    if (model.energyCoreGroup) {
+      model.energyCoreGroup.visible = isReactive;
+      const shards = model.energyCoreGroup.userData && model.energyCoreGroup.userData.coreShards;
+      if (shards && isReactive) {
+        const coreHex = camo.tracerColor || camo.accent || 0x38f2ff;
+        for (let s = 0; s < shards.length; s++) {
+          shards[s].mat.color.setHex(coreHex);
         }
       }
     }
+  }
+
+  /**
+   * Assigns a specific camo/Mythic skin to a single weapon ID cleanly.
+   */
+  setWeaponSkin(weaponId, camoId = 'default') {
+    if (!weaponId || !WEAPON_CATALOG[weaponId]) return;
+    const camo = WEAPON_CAMOS.find((c) => c.id === camoId) || WEAPON_CAMOS[0];
+    this._camoByWeaponId[weaponId] = camo.id;
+    this._applyCamoToSingleModel(weaponId, camo);
+    if (this.currentConfig && this.currentConfig.id === weaponId) {
+      this._currentCamoId = camo.id;
+      this._syncActiveCamoTex();
+    }
+  }
+
+  /**
+   * Returns the equipped camo ID for the given weapon (or current active weapon).
+   */
+  getWeaponSkin(weaponId = this.currentConfig?.id) {
+    const id = weaponId || this.currentConfig?.id || 'ar';
+    return (this._camoByWeaponId && this._camoByWeaponId[id]) || this._currentCamoId || 'default';
+  }
+
+  /**
+   * Applies a camo to the currently active weapon (and universal fallback for unconfigured weapons).
+   * Respects weapon-exclusive Mythics so equipping one gun's Signature Mythic won't overwrite other guns!
+   */
+  applyCamo(camoId = 'default') {
+    const camo = WEAPON_CAMOS.find((c) => c.id === camoId) || WEAPON_CAMOS[0];
+    const activeId = this.currentConfig ? this.currentConfig.id : 'ar';
+
+    if (camo.exclusiveWeaponId) {
+      const targetId = WEAPON_CATALOG[camo.exclusiveWeaponId] ? camo.exclusiveWeaponId : activeId;
+      this.setWeaponSkin(targetId, camo.id);
+      if (targetId !== activeId) {
+        this.setWeaponSkin(activeId, camo.id);
+      }
+      return;
+    }
+
+    this._currentCamoId = camo.id;
+    this._camoByWeaponId[activeId] = camo.id;
+    for (const id of Object.keys(this.modelsById)) {
+      const existing = this._camoByWeaponId[id];
+      const existingObj = existing ? WEAPON_CAMOS.find((c) => c.id === existing) : null;
+      // Preserve other weapons' explicitly assigned exclusive Mythics when changing active weapon's universal camo
+      if (id !== activeId && existingObj && existingObj.exclusiveWeaponId) {
+        continue;
+      }
+      this._camoByWeaponId[id] = camo.id;
+      this._applyCamoToSingleModel(id, camo);
+    }
+    this._syncActiveCamoTex();
   }
 
   /**
@@ -3187,6 +3711,7 @@ export class WeaponSystem {
       this._resetModelSubParts(nextModel);
       nextModel.group.visible = true;
     }
+    this._syncActiveCamoTex();
     return true;
   }
 
@@ -3225,6 +3750,7 @@ export class WeaponSystem {
       this._resetModelSubParts(nextModel);
       nextModel.group.visible = true;
     }
+    this._syncActiveCamoTex();
 
     this._equipAnim = 1.0;
     this._fireCooldown = Math.max(this._fireCooldown, 0.16);
@@ -3469,24 +3995,33 @@ export class WeaponSystem {
     const hideForScope = this._isScopedOpticActive() && this._adsBlend >= 0.85;
     this.weaponHolder.visible = !hideForScope;
 
-    // Keep 3D gun + parallax holo sight visible during iron/reddot/holo ADS; hide big wings & cores when zoomed!
+    // Keep 3D gun + parallax holo sight (and Mythic built-in open-frame holo on iron!) visible during reflex/iron ADS
     if (activeModel) {
+      const activeCamo = this._getCamoObjectForWeapon(cfg.id);
+      const isReactive = activeCamo.rarity === 'mythic' || activeCamo.rarity === 'legendary';
+      const has3DOptic =
+        this._activeOpticId !== 'iron' &&
+        Boolean(activeModel.opticMount?.variants?.[this._activeOpticId]);
+
+      let hasBuiltInMythicHolo = false;
       if (activeModel.blueprintKit) {
-        activeModel.blueprintKit.visible = this._adsBlend < 0.25;
+        activeModel.blueprintKit.visible = true;
+        if (activeModel.blueprintKit.userData && activeModel.blueprintKit.userData.wingsGroup) {
+          activeModel.blueprintKit.userData.wingsGroup.visible = this._adsBlend < 0.25;
+        }
+        if (activeModel.blueprintKit.userData && activeModel.blueprintKit.userData.openHoloFrame) {
+          hasBuiltInMythicHolo = !has3DOptic && !hideForScope;
+          activeModel.blueprintKit.userData.openHoloFrame.visible = hasBuiltInMythicHolo;
+        }
       }
       if (activeModel.energyCoreGroup) {
-        const camo = WEAPON_CAMOS.find((c) => c.id === this._currentCamoId) || WEAPON_CAMOS[0];
-        const isReactive = camo.rarity === 'mythic' || camo.rarity === 'legendary';
-        activeModel.energyCoreGroup.visible = isReactive && cfg.id !== 'knife' && this._adsBlend < 0.35;
+        activeModel.energyCoreGroup.visible = isReactive && this._adsBlend < 0.35;
       }
       if (activeModel.opticMount && activeModel.opticMount.group) {
         activeModel.opticMount.group.visible = !hideForScope;
       }
       if (activeModel.ironSightGroup) {
-        const has3DOptic =
-          this._activeOpticId !== 'iron' &&
-          Boolean(activeModel.opticMount?.variants?.[this._activeOpticId]);
-        activeModel.ironSightGroup.visible = !has3DOptic && !hideForScope;
+        activeModel.ironSightGroup.visible = !has3DOptic && !hasBuiltInMythicHolo && !hideForScope;
       }
     }
 
@@ -3562,7 +4097,7 @@ export class WeaponSystem {
 
     const emitMythicReloadCell = () => {
       if (typeof onReloadCellEject !== 'function') return;
-      const camo = WEAPON_CAMOS.find((c) => c.id === this._currentCamoId) || WEAPON_CAMOS[0];
+      const camo = this._getCamoObjectForWeapon(cfg.id);
       if (camo.rarity !== 'mythic' && camo.rarity !== 'legendary') return;
       this.camera.updateMatrixWorld(true);
       const ejectPos = new THREE.Vector3();
@@ -3897,7 +4432,8 @@ export class WeaponSystem {
     this._meleeAnim = 1.0;
 
     if (this.soundFX && typeof this.soundFX.playShoot === 'function') {
-      this.soundFX.playShoot('knife');
+      const camo = this._getCamoObjectForWeapon(cfg.id);
+      this.soundFX.playShoot('knife', camo.fireSoundProfile || null);
     }
 
     this.camera.updateMatrixWorld(true);
@@ -3962,9 +4498,10 @@ export class WeaponSystem {
       this._muzzleFlashTimer = cfg.type === 'sniper' || cfg.type === 'shotgun' ? 0.065 : 0.04;
     }
 
-    // Gunshot audio
+    // Gunshot audio (supports bespoke per-gun Mythic firing sound profiles!)
     if (this.soundFX && typeof this.soundFX.playShoot === 'function') {
-      this.soundFX.playShoot(cfg.type);
+      const camo = this._getCamoObjectForWeapon(cfg.id);
+      this.soundFX.playShoot(cfg.type, camo.fireSoundProfile || null);
     }
 
     // Compute world-space rays (supports multi-pellet shotgun!)
@@ -4435,24 +4972,29 @@ export function createWeaponPreviewModel(
   });
 
   let blueprintKit = null;
-  if (camo.blueprint3D && safeId !== 'knife') {
-    blueprintKit = WeaponSystem.prototype._buildBlueprintKit(camo.blueprint3D);
+  if (camo.blueprint3D) {
+    blueprintKit = WeaponSystem.prototype._buildBlueprintKit(camo.blueprint3D, camo);
+    if (blueprintKit.userData && blueprintKit.userData.openHoloFrame && optic.id !== 'iron') {
+      blueprintKit.userData.openHoloFrame.visible = false;
+    } else if (blueprintKit.userData && blueprintKit.userData.openHoloFrame && model.ironSightGroup) {
+      model.ironSightGroup.visible = false;
+    }
     model.group.add(blueprintKit);
   }
 
-  let energyCoreGroup = null;
-  if (safeId !== 'knife') {
-    energyCoreGroup = buildEnergyCoreGroup();
-    energyCoreGroup.visible = isReactive;
-    const shards = energyCoreGroup.userData && energyCoreGroup.userData.coreShards;
-    if (shards && isReactive) {
-      const coreHex = camo.tracerColor || camo.accent || 0x38f2ff;
-      for (let i = 0; i < shards.length; i++) {
-        shards[i].mat.color.setHex(coreHex);
-      }
-    }
-    model.group.add(energyCoreGroup);
+  const energyCoreGroup = buildEnergyCoreGroup();
+  if (safeId === 'knife') {
+    energyCoreGroup.position.set(0, 0.15, -0.07);
   }
+  energyCoreGroup.visible = isReactive;
+  const shards = energyCoreGroup.userData && energyCoreGroup.userData.coreShards;
+  if (shards && isReactive) {
+    const coreHex = camo.tracerColor || camo.accent || 0x38f2ff;
+    for (let i = 0; i < shards.length; i++) {
+      shards[i].mat.color.setHex(coreHex);
+    }
+  }
+  model.group.add(energyCoreGroup);
 
   // Center the weapon cleanly at its Box3 center (keeping native -Z barrel forward for +X Armory side-profile)
   model.group.updateMatrixWorld(true);

@@ -33,6 +33,8 @@ const MAX_WS_CONCURRENT_PER_IP = 8;
 const MIN_DAMAGE_INTERVAL_MS = 55;
 const MIN_KILLED_COOLDOWN_MS = 1500;
 const MIN_QUICK_CHAT_INTERVAL_MS = 1500;
+const MIN_EMOTE_INTERVAL_MS = 1200;
+const MIN_PING_MARKER_INTERVAL_MS = 1000;
 const STAT_SYNC_BUDGET_WINDOW_MS = 10000;
 const STAT_SYNC_BUDGET_LIMITS = {
   xp: 800,
@@ -46,6 +48,9 @@ const STAT_SYNC_BUDGET_LIMITS = {
 const VALID_DROP_PHASES = new Set(['none', 'plane', 'skydive', 'parachute', 'wingsuit', 'landed']);
 const VALID_WEAPON_IDS = new Set(['ar', 'ak47', 'm13', 'smg', 'fennec', 'cbr4', 'sniper', 'locus', 'shotgun', 'lmg', 'pistol', 'knife']);
 const VALID_MP_SUBMODES = new Set(['tdm', 'hardpoint', 'duel', 'ffa', 'snd']);
+const VALID_BR_SUBMODES = new Set(['solo', 'squad']);
+const VALID_EMOTE_IDS = new Set(['salute', 'groove', 'mic_drop', 'katana_spin', 'backflip', 'holo_gg']);
+const VALID_PING_KINDS = new Set(['enemy', 'loot', 'move']);
 const POS_HISTORY_MAX = 6;
 const POS_HISTORY_LAG_MS = 250;
 
@@ -312,9 +317,12 @@ function defaultProfile() {
     secondaryId: 'pistol',
     camoId: 'default',
     opticId: 'reddot',
+    weaponSkins: {},
     weaponXp: { ar: 0, ak47: 0, m13: 0, smg: 0, fennec: 0, cbr4: 0, sniper: 0, locus: 0, shotgun: 0, lmg: 0, pistol: 0 },
     gunsmith: {},
     matchHistory: [],
+    callingCard: 'default',
+    unlockedCards: ['default'],
   };
 }
 
@@ -377,10 +385,46 @@ function cleanInt(val, fallback, min = 0, max = 100000000) {
   return Math.max(min, Math.min(max, Math.floor(n)));
 }
 
+function sanitizeWeaponSkins(raw, prev = {}) {
+  const base = prev && typeof prev === 'object' ? prev : {};
+  const src = raw && typeof raw === 'object' ? raw : base;
+  const out = {};
+  for (const wid of VALID_WEAPON_IDS) {
+    const val = typeof src[wid] === 'string' ? src[wid] : base[wid];
+    if (typeof val === 'string') {
+      const cleaned = cleanId(val, '');
+      if (cleaned) out[wid] = cleaned;
+    }
+  }
+  return out;
+}
+
 function cleanId(val, fallback) {
   if (typeof val !== 'string') return fallback;
-  const trimmed = val.trim().slice(0, 24);
+  const trimmed = val.trim().slice(0, 32);
   return /^[A-Za-z0-9_-]+$/.test(trimmed) ? trimmed : fallback;
+}
+
+function sanitizeUnlockedCards(raw, prev = ['default'], mergeWithPrev = false) {
+  const seen = new Set();
+  const out = [];
+  const addId = (val) => {
+    if (out.length >= 32) return;
+    const cleaned = cleanId(val, '');
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+    }
+  };
+  addId('default');
+  if (mergeWithPrev && Array.isArray(prev)) {
+    for (let i = 0; i < prev.length; i++) addId(prev[i]);
+  }
+  const source = Array.isArray(raw) ? raw : Array.isArray(prev) ? prev : ['default'];
+  for (let i = 0; i < source.length; i++) {
+    addId(source[i]);
+  }
+  return out;
 }
 
 function sanitizeProfile(raw, base = null) {
@@ -405,9 +449,12 @@ function sanitizeProfile(raw, base = null) {
     secondaryId: cleanId(raw.secondaryId, prev.secondaryId),
     camoId: cleanId(raw.camoId, prev.camoId),
     opticId: cleanId(raw.opticId, prev.opticId),
+    weaponSkins: sanitizeWeaponSkins(raw.weaponSkins, prev.weaponSkins),
     weaponXp: sanitizeWeaponXp(raw.weaponXp, prev.weaponXp),
     gunsmith: sanitizeGunsmith(raw.gunsmith, prev.gunsmith),
     matchHistory: sanitizeMatchHistory(raw.matchHistory, prev.matchHistory),
+    callingCard: cleanId(raw.callingCard, prev.callingCard || 'default'),
+    unlockedCards: sanitizeUnlockedCards(raw.unlockedCards, prev.unlockedCards),
   };
 }
 
@@ -435,9 +482,12 @@ function applyBoundedProfileSync(uid, incoming, current) {
   next.secondaryId = cleanId(incoming.secondaryId, prev.secondaryId);
   next.camoId = cleanId(incoming.camoId, prev.camoId);
   next.opticId = cleanId(incoming.opticId, prev.opticId);
+  next.weaponSkins = sanitizeWeaponSkins(incoming.weaponSkins, prev.weaponSkins);
   next.weaponXp = sanitizeWeaponXp(incoming.weaponXp, prev.weaponXp);
   next.gunsmith = sanitizeGunsmith(incoming.gunsmith, prev.gunsmith);
   next.matchHistory = sanitizeMatchHistory(incoming.matchHistory, prev.matchHistory);
+  next.callingCard = cleanId(incoming.callingCard, prev.callingCard || 'default');
+  next.unlockedCards = sanitizeUnlockedCards(incoming.unlockedCards, prev.unlockedCards, true);
 
   // Per-UID 10s rolling delta budget so rapid kill -> match-end bursts save reliably while capping tampering
   const now = Date.now();
@@ -1059,7 +1109,7 @@ function getRoomSummaries() {
     list.push({
       code: r.code,
       mode: r.mode,
-      subMode: r.subMode || 'tdm',
+      subMode: r.subMode || (r.mode === 'br' ? 'solo' : 'tdm'),
       hasPassword: Boolean(r.password),
       hostId: r.hostId || null,
       players: r.players.size,
@@ -1127,8 +1177,25 @@ function sanitizeRoomCode(raw) {
 }
 
 function handleClientMessage(client, rawText) {
-  // Per-socket sliding 1s rate limit
   const now = Date.now();
+  let msg;
+  try {
+    msg = JSON.parse(rawText);
+  } catch (_) {
+    msg = null;
+  }
+
+  // Exempt lightweight RTT ping echo from heavy spam penalty
+  if (msg && typeof msg === 'object' && msg.type === 'ping') {
+    const tVal = Number(msg.t);
+    wsSendJson(client, {
+      type: 'pong',
+      t: Number.isFinite(tVal) ? tVal : 0,
+    });
+    return;
+  }
+
+  // Per-socket sliding 1s rate limit
   if (now - client.msgWindowStart >= 1000) {
     client.msgWindowStart = now;
     client.msgCount = 0;
@@ -1143,12 +1210,6 @@ function handleClientMessage(client, rawText) {
     return;
   }
 
-  let msg;
-  try {
-    msg = JSON.parse(rawText);
-  } catch (_) {
-    return;
-  }
   if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
 
   if (msg.type === 'auth') {
@@ -1204,9 +1265,13 @@ function handleClientMessage(client, rawText) {
     const code = sanitizeRoomCode(msg.room);
     const reqMode = msg.mode === 'br' ? 'br' : 'mp';
     const reqSubMode =
-      reqMode === 'mp' && typeof msg.subMode === 'string' && VALID_MP_SUBMODES.has(msg.subMode)
-        ? msg.subMode
-        : 'tdm';
+      reqMode === 'br'
+        ? typeof msg.subMode === 'string' && VALID_BR_SUBMODES.has(msg.subMode)
+          ? msg.subMode
+          : 'solo'
+        : typeof msg.subMode === 'string' && VALID_MP_SUBMODES.has(msg.subMode)
+          ? msg.subMode
+          : 'tdm';
     const reqPassword =
       typeof msg.password === 'string' ? msg.password.trim().slice(0, 16) : '';
 
@@ -1245,7 +1310,7 @@ function handleClientMessage(client, rawText) {
 
     let team;
     if (room.mode === 'br') {
-      team = `br_p_${playerId}`;
+      team = room.subMode === 'squad' ? 'teamA' : `br_p_${playerId}`;
     } else if (room.subMode === 'ffa') {
       team = `ffa_p_${playerId}`;
     } else {
@@ -1300,7 +1365,7 @@ function handleClientMessage(client, rawText) {
       team,
       room: room.code,
       mode: room.mode,
-      subMode: room.subMode || 'tdm',
+      subMode: room.subMode || (room.mode === 'br' ? 'solo' : 'tdm'),
       hasPassword: Boolean(room.password),
       hostId: room.hostId,
       seed: room.seed,
@@ -1411,7 +1476,7 @@ function handleClientMessage(client, rawText) {
       fromId: sender.id,
       room: room.code,
       mode: room.mode,
-      subMode: room.subMode || 'tdm',
+      subMode: room.subMode || (room.mode === 'br' ? 'solo' : 'tdm'),
     });
     return;
   }
@@ -1488,7 +1553,13 @@ function handleClientMessage(client, rawText) {
 
     const target = room.players.get(targetId);
     if (!target || !target.client) return;
-    if (room.mode === 'mp' && room.subMode !== 'ffa' && target.team === sender.team) return;
+    if (
+      ((room.mode === 'mp' && room.subMode !== 'ffa') ||
+        (room.mode === 'br' && room.subMode === 'squad')) &&
+      target.team === sender.team
+    ) {
+      return;
+    }
 
     const weaponName = String(msg.weaponName || '').trim().slice(0, 32);
     const rawAmount = Number(msg.amount);
@@ -1604,6 +1675,46 @@ function handleClientMessage(client, rawText) {
         x: cleanFiniteNum(msg.x, 0, -500, 500),
         y: cleanFiniteNum(msg.y, 0, -50, 250),
         z: cleanFiniteNum(msg.z, 0, -500, 500),
+      },
+      sender.id
+    );
+    return;
+  }
+
+  if (msg.type === 'ping_marker') {
+    if (now - (client.lastPingMarkerAt || 0) < MIN_PING_MARKER_INTERVAL_MS) return;
+    const pos = cleanVec3(msg.pos);
+    if (!pos) return;
+    const kind = VALID_PING_KINDS.has(msg.kind) ? msg.kind : 'move';
+    const label = sanitizeCallsignOrText(String(msg.label || '').trim()).slice(0, 24);
+    client.lastPingMarkerAt = now;
+    broadcastRoom(
+      room,
+      {
+        type: 'player_ping',
+        id: sender.id,
+        name: sender.name,
+        team: sender.team,
+        pos,
+        kind,
+        label,
+      },
+      sender.id
+    );
+    return;
+  }
+
+  if (msg.type === 'emote') {
+    if (now - client.lastEmoteAt < MIN_EMOTE_INTERVAL_MS) return;
+    const emoteId = typeof msg.emoteId === 'string' ? msg.emoteId.trim() : '';
+    if (!VALID_EMOTE_IDS.has(emoteId)) return;
+    client.lastEmoteAt = now;
+    broadcastRoom(
+      room,
+      {
+        type: 'player_emote',
+        id: sender.id,
+        emoteId,
       },
       sender.id
     );
@@ -1820,6 +1931,8 @@ function handleUpgrade(req, socket, head) {
     rateStrikes: 0,
     lastDamageSentAt: 0,
     lastQuickChatAt: 0,
+    lastEmoteAt: 0,
+    lastPingMarkerAt: 0,
   };
   wsClients.add(client);
 

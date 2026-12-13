@@ -190,6 +190,7 @@ export class HUDController {
     this.profileXpTextEl = document.getElementById('profile-xp-text');
     this.profileXpFillEl = document.getElementById('profile-xp-fill');
     this.profileCreditsEl = document.getElementById('profile-credits');
+    this.profileCallingCardEl = document.getElementById('profile-calling-card');
     this.mpNetPanelEl = document.getElementById('mp-net-panel');
     this.netStatusDotEl = document.getElementById('net-status-dot');
     this.netStatusTextEl = document.getElementById('net-status-text');
@@ -197,6 +198,8 @@ export class HUDController {
     this.netLanUrlEl = document.getElementById('net-lan-url');
     this.mpSubModeBarEl = document.getElementById('mp-submode-bar');
     this.subModeBtns = Array.from(document.querySelectorAll('#mp-submode-bar .submode-pill'));
+    this.brSubModeBarEl = document.getElementById('br-submode-bar');
+    this.brSubModeBtns = Array.from(document.querySelectorAll('#br-submode-bar [data-brsub]'));
     this.playerNameInputEl = document.getElementById('player-name-input');
     this.roomCodeInputEl = document.getElementById('room-code-input');
     this.roomPasswordInputEl = document.getElementById('room-password-input');
@@ -209,7 +212,13 @@ export class HUDController {
     this.lobbyModeBannerEl = document.getElementById('lobby-mode-banner');
     this.btnModeMp = document.getElementById('btn-mode-mp');
     this.btnModeBr = document.getElementById('btn-mode-br');
+    this.btnModeRange = document.getElementById('btn-mode-range');
     this.btnLobbyLoadout = document.getElementById('btn-lobby-loadout');
+    this.btnOpenStore = document.getElementById('btn-open-store');
+    this.btnLobbyEmote = document.getElementById('btn-lobby-emote');
+    this.emoteWheelEl = document.getElementById('emote-wheel');
+    this.emoteWheelSlotsEl = document.getElementById('emote-wheel-slots');
+    this.btnEmoteClose = document.getElementById('btn-emote-close');
     this.btnOpenFriends = document.getElementById('btn-open-friends');
     this.friendsNotifBadgeEl = document.getElementById('friends-notif-badge');
     this.btnOpenRanks = document.getElementById('btn-open-ranks');
@@ -321,7 +330,19 @@ export class HUDController {
     this.setGyroSensValEl = document.getElementById('set-gyro-sens-val');
     this.setHudLayoutBtn = document.getElementById('set-hud-layout');
     this.btnCustomizeHud = document.getElementById('btn-customize-hud');
-    this.setGfxQualityBtn = document.getElementById('set-gfx-quality');
+    this.setGraphicsQualityBtn = document.getElementById('set-graphics-quality') || document.getElementById('set-gfx-quality');
+    this.setGfxQualityBtn = this.setGraphicsQualityBtn;
+    this.setShowPerfBtn = document.getElementById('set-show-perf');
+    this.setGamepadStatusEl = document.getElementById('set-gamepad-status');
+
+    // CP Store & Duplicate-Protected Supply Draw Modal
+    this.storePanelEl = document.getElementById('store-panel');
+    this.storeCpBalanceEl = document.getElementById('store-cp-balance');
+    this.btnStoreClose = document.getElementById('btn-store-close');
+    this.btnStoreSpin = document.getElementById('btn-store-spin');
+    this.storeDrawResultEl = document.getElementById('store-draw-result');
+    this.storeDrawGridEl = document.getElementById('store-draw-grid');
+    this.storeCardsGridEl = document.getElementById('store-cards-grid');
     this.setTouchSensEl = document.getElementById('set-touch-sens');
     this.setTouchSensValEl = document.getElementById('set-touch-sens-val');
     this.setAdsSensEl = document.getElementById('set-ads-sens');
@@ -441,6 +462,7 @@ export class HUDController {
     this.statPlayerKD = document.getElementById('stat-player-kd');
     this.mvpBadgeRowEl = document.getElementById('mvp-badge-row');
     this.mvpBadgeSubEl = document.getElementById('mvp-badge-sub');
+    this.podiumGridEl = document.getElementById('podium-grid');
     this.mvpCombatGridEl = document.getElementById('mvp-combat-grid');
     this.statMvpDamageEl = document.getElementById('stat-mvp-damage');
     this.statMvpAccuracyEl = document.getElementById('stat-mvp-accuracy');
@@ -459,6 +481,14 @@ export class HUDController {
     this.hudChatBtn = document.getElementById('hud-chat-btn');
     this.hudSettingsBtn = document.getElementById('hud-settings-btn');
     this.hudFullscreenBtn = document.getElementById('hud-fullscreen-btn');
+    this.perfHudEl = document.getElementById('perf-hud');
+    this.rangeHudEl = document.getElementById('range-hud');
+    this.rangeDpsEl = document.getElementById('range-dps');
+    this.rangeLastHitEl = document.getElementById('range-last-hit');
+    this.rangeAccEl = document.getElementById('range-acc');
+    this.btnRangeLoadout = document.getElementById('btn-range-loadout');
+    this.btnRangeClear = document.getElementById('btn-range-clear');
+    this.btnRangeExit = document.getElementById('btn-range-exit');
     this.radioChatBarEl = document.getElementById('radio-chat-bar');
     this.radioOptBtns = Array.from(document.querySelectorAll('#radio-chat-bar .radio-opt-btn'));
     this.radioChatFeedEl = document.getElementById('radio-chat-feed');
@@ -617,6 +647,7 @@ export class HUDController {
     this.btnTouchSkill = document.getElementById('btn-touch-skill');
     this.btnTouchView = document.getElementById('btn-view');
     this.btnTouchInspect = document.getElementById('btn-touch-inspect');
+    this.btnTouchEmote = document.getElementById('btn-touch-emote');
     this.btnTouchBoard = document.getElementById('btn-touch-board');
     this.btnTouchChat = document.getElementById('btn-touch-chat');
     this.btnTouchPing = document.getElementById('btn-touch-ping');
@@ -707,11 +738,26 @@ export class HUDController {
       onTurntableInspect: null,
       onTurntableCycleTier: null,
       onLoadoutDrawerToggled: null,
+      onTriggerEmote: null,
+      onSelectBrSubMode: null,
+      onOpenStore: null,
+      onSpinStoreDraw: null,
+      onEquipCallingCard: null,
+      onPingTarget: null,
+      onRangeOpenLoadout: null,
+      onRangeClearBoard: null,
+      onRangeExit: null,
     };
 
     // Runtime UI caches & timers
     this._gameMode = 'mp';
     this._mpSubMode = 'tdm';
+    this._brSubMode = 'solo';
+    this._storeDrawTimer = null;
+    this._storeSpinning = false;
+    this._storeCatalog = [];
+    this._lastPerfSig = '';
+    this._lastRangeSig = '';
     this._lastRecoveryCode = '';
     this._hitmarkerTimer = null;
     this._damageTimer = null;
@@ -751,6 +797,9 @@ export class HUDController {
       gyroMode: 'off',
       gyroSens: 1.0,
       hudLayout: 'thumbs',
+      graphicsQuality: 'auto',
+      gfxQuality: 'med',
+      showPerf: true,
       touchSens: 1.0,
       adsSens: 0.55,
       btnScale: 1.0,
@@ -893,6 +942,15 @@ export class HUDController {
       'onTurntableInspect',
       'onTurntableCycleTier',
       'onLoadoutDrawerToggled',
+      'onTriggerEmote',
+      'onSelectBrSubMode',
+      'onOpenStore',
+      'onSpinStoreDraw',
+      'onEquipCallingCard',
+      'onPingTarget',
+      'onRangeOpenLoadout',
+      'onRangeClearBoard',
+      'onRangeExit',
     ];
     for (const key of keys) {
       if (key in callbacks) {
@@ -939,6 +997,9 @@ export class HUDController {
     const currentlyHidden = this.loadoutDrawerEl.classList.contains('hidden');
     const shouldShow = typeof forceState === 'boolean' ? forceState : currentlyHidden;
     const changed = shouldShow !== !currentlyHidden;
+    if (shouldShow) {
+      this.hideStorePanel();
+    }
     this.loadoutDrawerEl.classList.toggle('hidden', !shouldShow);
     if (this.btnLobbyLoadout) {
       this.btnLobbyLoadout.classList.toggle('active', shouldShow);
@@ -956,6 +1017,7 @@ export class HUDController {
     const firePlay = (e) => {
       e.stopPropagation();
       this._toggleLoadoutDrawer(false);
+      this.hideStorePanel();
       for (const cb of this._playListeners) cb();
     };
 
@@ -999,7 +1061,24 @@ export class HUDController {
     if (this.btnLobbyLoadout) {
       this.btnLobbyLoadout.addEventListener('click', (e) => {
         e.stopPropagation();
+        this.closeEmoteWheel();
         this._toggleLoadoutDrawer();
+      });
+    }
+
+    if (this.btnLobbyEmote) {
+      this.btnLobbyEmote.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.btnLobbyEmote.blur();
+        this.toggleEmoteWheel();
+      });
+    }
+
+    if (this.btnEmoteClose) {
+      this.btnEmoteClose.addEventListener('pointerdown', stopEvent);
+      this.btnEmoteClose.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.closeEmoteWheel();
       });
     }
 
@@ -1051,6 +1130,86 @@ export class HUDController {
         e.stopPropagation();
         this.setGameMode('br');
         if (this._callbacks.onSelectMode) this._callbacks.onSelectMode('br');
+      });
+    }
+
+    if (this.btnModeRange) {
+      this.btnModeRange.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.setGameMode('range');
+        if (this._callbacks.onSelectMode) this._callbacks.onSelectMode('range');
+      });
+    }
+
+    // BR Sub-Mode selector pills (Solo FFA vs Squad Co-Op)
+    for (const pill of this.brSubModeBtns) {
+      const sub = pill.dataset.brsub === 'squad' ? 'squad' : 'solo';
+      pill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pill.blur();
+        this.setBrSubMode(sub);
+        if (this._callbacks.onSelectBrSubMode) this._callbacks.onSelectBrSubMode(sub);
+      });
+    }
+
+    // CP Store & Supply Draw Modal bindings
+    if (this.btnOpenStore) {
+      this.btnOpenStore.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.btnOpenStore.blur();
+        if (this.isStorePanelOpen()) {
+          this.hideStorePanel();
+        } else {
+          this.showStorePanel();
+          if (this._callbacks.onOpenStore) this._callbacks.onOpenStore();
+        }
+      });
+    }
+    if (this.btnStoreClose) {
+      this.btnStoreClose.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.hideStorePanel();
+      });
+    }
+    if (this.btnStoreSpin) {
+      this.btnStoreSpin.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this._storeSpinning) return;
+        if (this._callbacks.onSpinStoreDraw) this._callbacks.onSpinStoreDraw();
+      });
+    }
+
+    // Firing Range HUD quick action buttons
+    if (this.btnRangeLoadout) {
+      this.btnRangeLoadout.addEventListener('pointerdown', stopEvent);
+      this.btnRangeLoadout.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.btnRangeLoadout.blur();
+        if (this._callbacks.onRangeOpenLoadout) {
+          this._callbacks.onRangeOpenLoadout();
+        } else {
+          this._toggleLoadoutDrawer(true);
+        }
+      });
+    }
+    if (this.btnRangeClear) {
+      this.btnRangeClear.addEventListener('pointerdown', stopEvent);
+      this.btnRangeClear.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.btnRangeClear.blur();
+        if (this._callbacks.onRangeClearBoard) this._callbacks.onRangeClearBoard();
+      });
+    }
+    if (this.btnRangeExit) {
+      this.btnRangeExit.addEventListener('pointerdown', stopEvent);
+      this.btnRangeExit.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.btnRangeExit.blur();
+        if (this._callbacks.onRangeExit) {
+          this._callbacks.onRangeExit();
+        } else if (this._callbacks.onBackToLobby) {
+          this._callbacks.onBackToLobby();
+        }
       });
     }
 
@@ -1850,6 +2009,7 @@ export class HUDController {
         e.stopPropagation();
         btn.blur();
         this.hideRadioMenu();
+        this.closeEmoteWheel();
         if (this._callbacks.onSendQuickChat && msg) {
           this._callbacks.onSendQuickChat(msg);
         }
@@ -1944,12 +2104,22 @@ export class HUDController {
         this.openHudEditor();
       });
     }
-    if (this.setGfxQualityBtn) {
-      this.setGfxQualityBtn.addEventListener('click', (e) => {
+    if (this.setGraphicsQualityBtn) {
+      this.setGraphicsQualityBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const order = ['low', 'med', 'high'];
-        const curIdx = order.indexOf(this._settings.gfxQuality || 'med');
-        this._settings.gfxQuality = order[(curIdx + 1) % order.length];
+        const order = ['auto', 'low', 'medium', 'high'];
+        const cur = this._settings.graphicsQuality || 'auto';
+        const curIdx = order.indexOf(cur);
+        const nextQ = order[(curIdx + 1) % order.length];
+        this._settings.graphicsQuality = nextQ;
+        this._settings.gfxQuality = nextQ === 'low' ? 'low' : (nextQ === 'high' ? 'high' : 'med');
+        emitSettings();
+      });
+    }
+    if (this.setShowPerfBtn) {
+      this.setShowPerfBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._settings.showPerf = !this._settings.showPerf;
         emitSettings();
       });
     }
@@ -2345,6 +2515,14 @@ export class HUDController {
     bindTapButton(this.btnTouchSkill, 'onUseSkill');
     bindTapButton(this.btnTouchView, 'onToggleViewMode');
     bindTapButton(this.btnTouchInspect, 'onInspectWeapon');
+    if (this.btnTouchEmote) {
+      this.btnTouchEmote.addEventListener('pointerdown', (e) => {
+        if (this._hudEditing) return;
+        e.stopPropagation();
+        e.preventDefault();
+        this.toggleEmoteWheel();
+      });
+    }
     if (this.btnTouchChat) {
       this.btnTouchChat.addEventListener('pointerdown', (e) => {
         if (this._hudEditing) return;
@@ -2353,7 +2531,26 @@ export class HUDController {
         this.toggleRadioMenu();
       });
     }
-    bindTapButton(this.btnTouchPing, 'onPingWorld');
+    if (this.btnTouchPing) {
+      this.btnTouchPing.addEventListener('pointerdown', (e) => {
+        if (this._hudEditing) return;
+        e.stopPropagation();
+        e.preventDefault();
+        this.btnTouchPing.classList.add('pressed');
+        if (this._callbacks.onPingTarget) {
+          this._callbacks.onPingTarget();
+        } else if (this._callbacks.onPingWorld) {
+          this._callbacks.onPingWorld();
+        }
+      });
+      const clearPingPressed = (e) => {
+        e.stopPropagation();
+        this.btnTouchPing.classList.remove('pressed');
+      };
+      this.btnTouchPing.addEventListener('pointerup', clearPingPressed);
+      this.btnTouchPing.addEventListener('pointercancel', clearPingPressed);
+      this.btnTouchPing.addEventListener('pointerleave', clearPingPressed);
+    }
     bindTapButton(this.btnTouchLoot, 'onPickupLoot');
 
     if (this.btnTouchBomb) {
@@ -2402,6 +2599,7 @@ export class HUDController {
       { id: 'btn-touch-skill', label: 'CLASS SKILL',   el: this.btnTouchSkill },
       { id: 'btn-view',        label: 'TPP / FPP',     el: this.btnTouchView },
       { id: 'btn-touch-inspect', label: 'INSPECT',     el: this.btnTouchInspect },
+      { id: 'btn-touch-emote', label: 'EMOTE WHEEL',   el: this.btnTouchEmote },
       { id: 'btn-touch-board', label: 'SNOWBOARD',     el: this.btnTouchBoard },
       { id: 'btn-touch-chat',  label: 'RADIO CHAT',    el: this.btnTouchChat },
       { id: 'btn-touch-ping',  label: '3D PING',       el: this.btnTouchPing },
@@ -2688,6 +2886,7 @@ export class HUDController {
     if (this.knockedHudEl) this.knockedHudEl.classList.add('hidden');
     this.setSkillUpgraded(false);
     this.hideRadioMenu();
+    this.closeEmoteWheel();
     for (const timer of this._radioTimers) {
       clearTimeout(timer);
     }
@@ -2713,28 +2912,38 @@ export class HUDController {
   // --------------------------------------------------------------------------
 
   setGameMode(mode) {
-    const isBR = mode === 'br';
-    this._gameMode = isBR ? 'br' : 'mp';
+    const norm = mode === 'br' ? 'br' : (mode === 'range' ? 'range' : 'mp');
+    const isBR = norm === 'br';
+    const isRange = norm === 'range';
+    const isMP = norm === 'mp';
+    this._gameMode = norm;
 
-    if (this.btnModeMp) this.btnModeMp.classList.toggle('selected', !isBR);
+    if (this.btnModeMp) this.btnModeMp.classList.toggle('selected', isMP);
     if (this.btnModeBr) this.btnModeBr.classList.toggle('selected', isBR);
+    if (this.btnModeRange) this.btnModeRange.classList.toggle('selected', isRange);
+
     if (this.lobbyModeBannerEl) {
       if (isBR) {
-        this.lobbyModeBannerEl.textContent = 'BATTLE ROYALE \u2022 8KM ISOLATED \u2022 12 POIs \u2022 CHOPPER & ARSENAL';
+        const subTag = this._brSubMode === 'squad' ? 'SQUAD CO-OP' : 'SOLO FFA';
+        this.lobbyModeBannerEl.textContent = `BATTLE ROYALE \u2022 ${subTag} \u2022 8KM ISOLATED \u2022 CHOPPER & ARSENAL`;
+      } else if (isRange) {
+        this.lobbyModeBannerEl.textContent = 'FIRING RANGE \u2022 LIVE DPS METER \u2022 10M\u201365M TARGETS \u2022 RECOIL WALL';
       } else {
         this.setMpSubMode(this._mpSubMode);
       }
     }
 
-    if (this.mpScoreboardWrap) this.mpScoreboardWrap.classList.toggle('hidden', isBR);
-    if (this.mpSubModeBarEl) this.mpSubModeBarEl.classList.toggle('hidden', isBR);
-    if (this.scorestreakBarEl) this.scorestreakBarEl.classList.toggle('hidden', isBR);
+    if (this.mpScoreboardWrap) this.mpScoreboardWrap.classList.toggle('hidden', !isMP);
+    if (this.mpSubModeBarEl) this.mpSubModeBarEl.classList.toggle('hidden', !isMP);
+    if (this.brSubModeBarEl) this.brSubModeBarEl.classList.toggle('hidden', !isBR);
+    if (this.scorestreakBarEl) this.scorestreakBarEl.classList.toggle('hidden', !isMP);
     if (this.brCompassWrap) this.brCompassWrap.classList.toggle('hidden', !isBR);
     if (this.brStatusBarEl) this.brStatusBarEl.classList.toggle('hidden', !isBR);
     if (this.btnTouchBoard) this.btnTouchBoard.classList.toggle('hidden', !isBR);
+    if (this.rangeHudEl && !isRange) this.rangeHudEl.classList.add('hidden');
 
     if (this.minimapModeSubEl) {
-      this.minimapModeSubEl.textContent = isBR ? '8KM ISOLATED' : '3-LANE';
+      this.minimapModeSubEl.textContent = isBR ? '8KM ISOLATED' : (isRange ? 'FIRING RANGE' : '3-LANE');
     }
 
     if (!isBR) {
@@ -2745,6 +2954,53 @@ export class HUDController {
       this._lastPoiName = null;
       this.updateLootPrompt(null);
     }
+  }
+
+  setBrSubMode(subMode) {
+    const norm = String(subMode || 'solo').toLowerCase() === 'squad' ? 'squad' : 'solo';
+    this._brSubMode = norm;
+    for (const btn of this.brSubModeBtns) {
+      const btnSub = btn.dataset.brsub === 'squad' ? 'squad' : 'solo';
+      btn.classList.toggle('active', btnSub === norm);
+    }
+    if (this._gameMode === 'br' && this.lobbyModeBannerEl) {
+      const subTag = norm === 'squad' ? 'SQUAD CO-OP' : 'SOLO FFA';
+      this.lobbyModeBannerEl.textContent = `BATTLE ROYALE \u2022 ${subTag} \u2022 8KM ISOLATED \u2022 CHOPPER & ARSENAL`;
+    }
+  }
+
+  setCallingCard(cardObj) {
+    if (!this.profileCallingCardEl) return;
+    const card = cardObj && typeof cardObj === 'object' ? cardObj : {};
+    const title = String(card.name || card.title || card.id || 'TACTICAL STANDARD').toUpperCase();
+    const rarity = String(card.rarity || 'common').toLowerCase();
+    const bg = card.gradient || card.bg || card.swatch || '';
+    const accent = card.accent || '';
+    const tag = String(card.tag || (rarity !== 'common' ? rarity : 'CALLING CARD')).toUpperCase();
+
+    this.profileCallingCardEl.classList.remove(
+      'rarity-common',
+      'rarity-rare',
+      'rarity-epic',
+      'rarity-legendary',
+      'rarity-mythic',
+    );
+    this.profileCallingCardEl.classList.add(`rarity-${rarity}`);
+    if (bg) {
+      this.profileCallingCardEl.style.setProperty('--cc-bg', bg);
+    } else {
+      this.profileCallingCardEl.style.removeProperty('--cc-bg');
+    }
+    if (accent) {
+      this.profileCallingCardEl.style.setProperty('--cc-accent', accent);
+    } else {
+      this.profileCallingCardEl.style.removeProperty('--cc-accent');
+    }
+
+    const titleEl = this.profileCallingCardEl.querySelector('.cc-title');
+    const tagEl = this.profileCallingCardEl.querySelector('.cc-tag');
+    if (titleEl) titleEl.textContent = title;
+    if (tagEl) tagEl.textContent = tag;
   }
 
   updatePlayerProfile(profile = {}) {
@@ -2761,6 +3017,10 @@ export class HUDController {
     if (this.profileXpTextEl) this.profileXpTextEl.textContent = `${xp} / ${xpNext} XP`;
     if (this.profileXpFillEl) this.profileXpFillEl.style.width = `${pct.toFixed(1)}%`;
     if (this.profileCreditsEl) this.profileCreditsEl.textContent = `${credits} CP`;
+    if (this.storeCpBalanceEl) this.storeCpBalanceEl.textContent = `${credits} CP`;
+    if (profile.callingCard && typeof profile.callingCard === 'object') {
+      this.setCallingCard(profile.callingCard);
+    }
     if (profile.name) {
       const cleanName = String(profile.name).trim().toUpperCase().slice(0, 16);
       if (cleanName) {
@@ -2874,10 +3134,12 @@ export class HUDController {
   showSettingsModal() {
     if (!this.settingsModalEl) return;
     this._toggleLoadoutDrawer(false);
+    this.closeEmoteWheel();
     this.hideAuthModal();
     this.hideFriendsPanel();
     this.hideRanksPanel();
     this.hideCustomRoomPanel();
+    this.hideStorePanel();
     this.settingsModalEl.classList.remove('hidden');
   }
 
@@ -2940,14 +3202,28 @@ export class HUDController {
       this.setHudLayoutBtn.textContent = isClaw ? '4-FINGER CLAW' : '2-FINGER THUMBS';
       this.setHudLayoutBtn.classList.toggle('active', isClaw);
     }
-    if (this.setGfxQualityBtn) {
-      const q = ['low', 'med', 'high'].includes(settings.gfxQuality || this._settings.gfxQuality)
-        ? (settings.gfxQuality || this._settings.gfxQuality)
-        : 'med';
-      this._settings.gfxQuality = q;
-      const labels = { low: 'LOW (60 FPS)', med: 'MEDIUM', high: 'HIGH (ULTRA)' };
-      this.setGfxQualityBtn.textContent = labels[q];
-      this.setGfxQualityBtn.classList.toggle('active', q !== 'low');
+    if (this.setGraphicsQualityBtn) {
+      const incoming = settings.graphicsQuality ?? (settings.gfxQuality === 'med' ? 'medium' : settings.gfxQuality);
+      const valid = ['auto', 'low', 'medium', 'high'];
+      const q = valid.includes(incoming)
+        ? incoming
+        : (valid.includes(this._settings.graphicsQuality) ? this._settings.graphicsQuality : 'auto');
+      this._settings.graphicsQuality = q;
+      this._settings.gfxQuality = q === 'low' ? 'low' : (q === 'high' ? 'high' : 'med');
+      const labels = { auto: 'AUTO', low: 'LOW (60 FPS)', medium: 'MEDIUM', high: 'HIGH (ULTRA)' };
+      this.setGraphicsQualityBtn.textContent = labels[q] || 'AUTO';
+      this.setGraphicsQualityBtn.classList.toggle('active', q !== 'low');
+    }
+    if (typeof settings.showPerf === 'boolean') {
+      this._settings.showPerf = settings.showPerf;
+    }
+    if (this.setShowPerfBtn) {
+      const showPerf = this._settings.showPerf !== false;
+      this.setShowPerfBtn.textContent = showPerf ? 'ON' : 'OFF';
+      this.setShowPerfBtn.classList.toggle('active', showPerf);
+    }
+    if (this.perfHudEl && this._settings.showPerf === false) {
+      this.perfHudEl.classList.add('hidden');
     }
     if (this.setTouchSensEl) this.setTouchSensEl.value = String(this._settings.touchSens);
     if (this.setTouchSensValEl) this.setTouchSensValEl.textContent = `${this._settings.touchSens.toFixed(2)}X`;
@@ -2967,6 +3243,264 @@ export class HUDController {
       this.touchControlsEl.style.setProperty('--touch-scale', String(this._settings.btnScale));
       this.touchControlsEl.style.setProperty('--touch-opacity', String(this._settings.btnOpacity));
     }
+  }
+
+  updatePerfHud({ fps, pingMs, visible, gamepadConnected } = {}) {
+    if (typeof gamepadConnected === 'boolean' && this.setGamepadStatusEl) {
+      this.setGamepadStatusEl.textContent = gamepadConnected ? 'GAMEPAD CONNECTED' : 'NO CONTROLLER';
+      this.setGamepadStatusEl.classList.toggle('connected', gamepadConnected);
+    }
+    if (!this.perfHudEl) return;
+
+    const show = typeof visible === 'boolean' ? visible : (this._settings.showPerf !== false);
+    if (!show) {
+      if (this._lastPerfSig !== 'hidden') {
+        this._lastPerfSig = 'hidden';
+        this.perfHudEl.classList.add('hidden');
+      }
+      return;
+    }
+
+    const fpsInt = Number.isFinite(Number(fps)) ? Math.max(0, Math.round(Number(fps))) : 60;
+    const hasPing = Number.isFinite(Number(pingMs)) && Number(pingMs) >= 0;
+    const pingInt = hasPing ? Math.round(Number(pingMs)) : -1;
+    const padTag = gamepadConnected ? ' \u2022 PAD' : '';
+    const tier = (fpsInt < 30 || (hasPing && pingInt > 160))
+      ? 'bad'
+      : ((fpsInt < 50 || (hasPing && pingInt > 80)) ? 'warn' : 'good');
+    const sig = `${fpsInt}|${pingInt}|${tier}|${gamepadConnected ? 1 : 0}`;
+    if (sig === this._lastPerfSig) return;
+    this._lastPerfSig = sig;
+
+    const pingText = hasPing ? `${pingInt}ms` : 'OFFLINE';
+    this.perfHudEl.textContent = `${fpsInt} FPS \u2022 ${pingText}${padTag}`;
+    this.perfHudEl.classList.remove('hidden', 'perf-good', 'perf-warn', 'perf-bad');
+    this.perfHudEl.classList.add(`perf-${tier}`);
+  }
+
+  updateRangeHud({ active, dps, lastHitText, accuracyPct } = {}) {
+    if (!this.rangeHudEl) return;
+    const isOn = Boolean(active);
+    if (!isOn) {
+      if (this._lastRangeSig !== 'hidden') {
+        this._lastRangeSig = 'hidden';
+        this.rangeHudEl.classList.add('hidden');
+      }
+      return;
+    }
+    const safeDps = Math.max(0, Math.round(Number(dps) || 0));
+    const safeLast = String(lastHitText || '--').toUpperCase();
+    const safeAcc = clamp(Math.round(Number(accuracyPct ?? 100)), 0, 100);
+    const sig = `${safeDps}|${safeLast}|${safeAcc}`;
+    if (sig === this._lastRangeSig) return;
+    this._lastRangeSig = sig;
+
+    this.rangeHudEl.classList.remove('hidden');
+    if (this.rangeDpsEl) this.rangeDpsEl.textContent = `DPS: ${safeDps}`;
+    if (this.rangeLastHitEl) this.rangeLastHitEl.textContent = `LAST: ${safeLast}`;
+    if (this.rangeAccEl) this.rangeAccEl.textContent = `ACC: ${safeAcc}%`;
+  }
+
+  // --------------------------------------------------------------------------
+  // CP Store & Duplicate-Protected Tactical Supply Draw Modal
+  // --------------------------------------------------------------------------
+
+  showStorePanel() {
+    if (!this.storePanelEl) return;
+    this._toggleLoadoutDrawer(false);
+    this.closeEmoteWheel();
+    this.hideAuthModal();
+    this.hideFriendsPanel();
+    this.hideRanksPanel();
+    this.hideSettingsModal();
+    this.hideCustomRoomPanel();
+    this.hideRoomLobbyPage();
+    this.storePanelEl.classList.remove('hidden');
+  }
+
+  hideStorePanel() {
+    if (this._storeDrawTimer !== null) {
+      clearTimeout(this._storeDrawTimer);
+      this._storeDrawTimer = null;
+    }
+    this._storeSpinning = false;
+    if (this.storePanelEl) this.storePanelEl.classList.add('hidden');
+  }
+
+  isStorePanelOpen() {
+    return Boolean(this.storePanelEl && !this.storePanelEl.classList.contains('hidden'));
+  }
+
+  renderStoreData({ credits = 0, catalog = [], unlockedIds = [], equippedCardId = 'default', drawCost = 150 } = {}) {
+    const safeCredits = Math.max(0, Math.floor(Number(credits) || 0));
+    const list = Array.isArray(catalog) ? catalog : [];
+    this._storeCatalog = list;
+    const unlockedSet = new Set(Array.isArray(unlockedIds) ? unlockedIds : []);
+    unlockedSet.add('default');
+
+    if (this.storeCpBalanceEl) this.storeCpBalanceEl.textContent = `${safeCredits} CP`;
+    if (this.profileCreditsEl) this.profileCreditsEl.textContent = `${safeCredits} CP`;
+
+    const drawPool = list.filter((c) => c && c.id !== 'default').slice(0, 8);
+    const effectivePool = drawPool.length > 0 ? drawPool : list.slice(0, 8);
+    const remaining = effectivePool.filter((c) => !unlockedSet.has(c.id));
+
+    if (this.btnStoreSpin) {
+      if (remaining.length === 0 && effectivePool.length > 0) {
+        this.btnStoreSpin.textContent = 'ALL CARDS COLLECTED';
+        this.btnStoreSpin.disabled = true;
+      } else {
+        this.btnStoreSpin.textContent = `SPIN DRAW (${drawCost} CP)`;
+        this.btnStoreSpin.disabled = this._storeSpinning || safeCredits < drawCost;
+      }
+    }
+
+    if (this.storeDrawGridEl) {
+      this.storeDrawGridEl.textContent = '';
+      for (const item of effectivePool) {
+        if (!item) continue;
+        const owned = unlockedSet.has(item.id);
+        const rarity = String(item.rarity || 'common').toLowerCase();
+        const card = document.createElement('div');
+        card.className = `store-draw-card rarity-${rarity}${owned ? ' owned' : ''}`;
+        card.dataset.cardId = item.id;
+        const bg = item.gradient || item.bg || item.swatch || '';
+        if (bg) card.style.setProperty('--cc-bg', bg);
+        if (item.accent) card.style.setProperty('--cc-accent', item.accent);
+
+        const top = document.createElement('div');
+        top.className = 'store-draw-card-top';
+        const rTag = document.createElement('span');
+        rTag.className = 'store-rarity-tag';
+        rTag.textContent = rarity.toUpperCase();
+        top.appendChild(rTag);
+        if (owned) {
+          const ownTag = document.createElement('span');
+          ownTag.className = 'store-owned-tag';
+          ownTag.textContent = 'OWNED';
+          top.appendChild(ownTag);
+        }
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'store-draw-card-name';
+        nameEl.textContent = String(item.name || item.title || item.id).toUpperCase();
+
+        card.appendChild(top);
+        card.appendChild(nameEl);
+        this.storeDrawGridEl.appendChild(card);
+      }
+    }
+
+    if (this.storeCardsGridEl) {
+      this.storeCardsGridEl.textContent = '';
+      for (const item of list) {
+        if (!item) continue;
+        const owned = unlockedSet.has(item.id);
+        const equipped = item.id === equippedCardId;
+        const rarity = String(item.rarity || 'common').toLowerCase();
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `store-card-tile rarity-${rarity}${equipped ? ' equipped' : ''}${owned ? '' : ' locked'}`;
+        btn.disabled = !owned;
+        const bg = item.gradient || item.bg || item.swatch || '';
+        if (bg) btn.style.setProperty('--cc-bg', bg);
+        if (item.accent) btn.style.setProperty('--cc-accent', item.accent);
+
+        const head = document.createElement('div');
+        head.className = 'store-card-tile-head';
+        const rTag = document.createElement('span');
+        rTag.className = 'store-rarity-tag';
+        rTag.textContent = rarity.toUpperCase();
+        const stTag = document.createElement('span');
+        stTag.className = 'store-card-tile-status';
+        stTag.textContent = equipped ? 'EQUIPPED' : (owned ? 'EQUIP' : 'LOCKED');
+        head.appendChild(rTag);
+        head.appendChild(stTag);
+
+        const nameEl = document.createElement('div');
+        nameEl.className = 'store-card-tile-name';
+        nameEl.textContent = String(item.name || item.title || item.id).toUpperCase();
+
+        btn.appendChild(head);
+        btn.appendChild(nameEl);
+
+        if (owned) {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (this._callbacks.onEquipCallingCard) {
+              this._callbacks.onEquipCallingCard(item.id);
+            }
+          });
+        }
+
+        this.storeCardsGridEl.appendChild(btn);
+      }
+    }
+
+    const eqObj = list.find((c) => c && c.id === equippedCardId);
+    if (eqObj) this.setCallingCard(eqObj);
+  }
+
+  animateStoreDraw(wonItemId, onComplete) {
+    if (this._storeDrawTimer !== null) {
+      clearTimeout(this._storeDrawTimer);
+      this._storeDrawTimer = null;
+    }
+
+    const cards = this.storeDrawGridEl
+      ? Array.from(this.storeDrawGridEl.querySelectorAll('.store-draw-card'))
+      : [];
+    if (cards.length === 0) {
+      this._storeSpinning = false;
+      if (typeof onComplete === 'function') onComplete(wonItemId);
+      return;
+    }
+
+    let targetIdx = cards.findIndex((el) => el.dataset.cardId === wonItemId);
+    if (targetIdx < 0) targetIdx = 0;
+
+    this._storeSpinning = true;
+    if (this.btnStoreSpin) this.btnStoreSpin.disabled = true;
+    if (this.storeDrawResultEl) {
+      this.storeDrawResultEl.classList.remove('hidden', 'error');
+      this.storeDrawResultEl.textContent = 'DRAWING TACTICAL SUPPLY CRATE...';
+    }
+
+    const totalSteps = cards.length * 2 + targetIdx;
+    let step = 0;
+
+    const tick = () => {
+      for (const el of cards) {
+        el.classList.remove('roulette-active', 'roulette-won');
+      }
+      const activeIdx = step % cards.length;
+      const activeEl = cards[activeIdx];
+      if (activeEl) activeEl.classList.add('roulette-active');
+
+      if (step >= totalSteps) {
+        if (activeEl) {
+          activeEl.classList.remove('roulette-active');
+          activeEl.classList.add('roulette-won');
+        }
+        this._storeSpinning = false;
+        this._storeDrawTimer = null;
+        const wonObj = this._storeCatalog.find((c) => c && c.id === wonItemId);
+        if (this.storeDrawResultEl) {
+          const wonName = String(wonObj?.name || wonObj?.title || wonItemId || 'CALLING CARD').toUpperCase();
+          const wonRarity = String(wonObj?.rarity || 'RARE').toUpperCase();
+          this.storeDrawResultEl.textContent = `UNLOCKED [${wonRarity}] ${wonName}!`;
+        }
+        if (typeof onComplete === 'function') onComplete(wonItemId);
+        return;
+      }
+
+      const progress = step / Math.max(1, totalSteps);
+      const delayMs = Math.round(58 + progress * progress * 210);
+      step += 1;
+      this._storeDrawTimer = setTimeout(tick, delayMs);
+    };
+
+    tick();
   }
 
   _restartAnimClass(el, cls = 'active') {
@@ -3000,6 +3534,91 @@ export class HUDController {
       slot.el.classList.remove('active');
       slot.timer = null;
     }, 550);
+  }
+
+  renderEmoteWheel(emotes) {
+    if (!this.emoteWheelSlotsEl) return;
+    const list = Array.isArray(emotes) && emotes.length > 0
+      ? emotes.slice(0, 6)
+      : [
+        { id: 'salute', name: 'SALUTE', icon: '\uD83E\uDEE1', desc: 'Tactical attention salute' },
+        { id: 'groove', name: 'GROOVE', icon: '\uD83D\uDD7A', desc: 'Victory rhythm dance' },
+        { id: 'mic_drop', name: 'MIC DROP', icon: '\uD83C\uDFA4', desc: 'Flex & drop the mic' },
+        { id: 'katana_spin', name: 'BLADE SPIN', icon: '\u2694\uFE0F', desc: '360\u00B0 tactical flourish' },
+        { id: 'backflip', name: 'BACKFLIP', icon: '\uD83E\uDD38', desc: 'Mid-air 360\u00B0 flip & landing' },
+        { id: 'holo_gg', name: 'HOLO GG', icon: '\u2728', desc: 'Project glowing GG aura' },
+      ];
+    this._emoteCatalog = list;
+    this.emoteWheelSlotsEl.textContent = '';
+
+    for (let i = 0; i < list.length; i++) {
+      const em = list[i];
+      if (!em) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `emote-slot-btn emote-slot-${i}`;
+      btn.dataset.emoteId = em.id;
+      btn.title = em.desc ? `${em.name}: ${em.desc}` : em.name;
+
+      const keyEl = document.createElement('span');
+      keyEl.className = 'emote-slot-key';
+      keyEl.textContent = `[${i + 1}]`;
+
+      const iconEl = document.createElement('span');
+      iconEl.className = 'emote-slot-icon';
+      iconEl.textContent = em.icon || '\u2605';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'emote-slot-name';
+      nameEl.textContent = String(em.name || em.id).toUpperCase();
+
+      btn.appendChild(keyEl);
+      btn.appendChild(iconEl);
+      btn.appendChild(nameEl);
+
+      const trigger = (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        this.closeEmoteWheel();
+        if (this._callbacks.onTriggerEmote) {
+          this._callbacks.onTriggerEmote(em.id);
+        }
+      };
+      btn.addEventListener('pointerdown', trigger);
+
+      this.emoteWheelSlotsEl.appendChild(btn);
+    }
+  }
+
+  openEmoteWheel() {
+    if (!this.emoteWheelEl) return;
+    if (!this._emoteCatalog || this._emoteCatalog.length === 0) {
+      this.renderEmoteWheel();
+    }
+    this._toggleLoadoutDrawer(false);
+    this.hideStorePanel();
+    this.hideRadioMenu();
+    this.emoteWheelEl.classList.remove('hidden');
+    if (this.btnLobbyEmote) this.btnLobbyEmote.classList.add('active');
+    if (this.btnTouchEmote) this.btnTouchEmote.classList.add('active');
+  }
+
+  closeEmoteWheel() {
+    if (this.emoteWheelEl) this.emoteWheelEl.classList.add('hidden');
+    if (this.btnLobbyEmote) this.btnLobbyEmote.classList.remove('active');
+    if (this.btnTouchEmote) this.btnTouchEmote.classList.remove('active');
+  }
+
+  toggleEmoteWheel() {
+    if (this.isEmoteWheelOpen()) {
+      this.closeEmoteWheel();
+    } else {
+      this.openEmoteWheel();
+    }
+  }
+
+  isEmoteWheelOpen() {
+    return Boolean(this.emoteWheelEl && !this.emoteWheelEl.classList.contains('hidden'));
   }
 
   toggleRadioMenu() {
@@ -3250,10 +3869,12 @@ export class HUDController {
   showRanksPanel(tab = 'board') {
     if (!this.ranksPanelEl) return;
     this._toggleLoadoutDrawer(false);
+    this.closeEmoteWheel();
     this.hideAuthModal();
     this.hideFriendsPanel();
     this.hideSettingsModal();
     this.hideCustomRoomPanel();
+    this.hideStorePanel();
     this._setRanksTab(tab);
     this.ranksPanelEl.classList.remove('hidden');
   }
@@ -3477,7 +4098,7 @@ export class HUDController {
           `CHOPPER \u2022 ALT ${alt}M \u2022 ${spd} M/S \u2022 [SPACE] UP \u2022 [C] DOWN \u2022 ${flr} \u2022 ${bail}`;
       } else if (isBoard) {
         this.vehicleSpeedTextEl.textContent =
-          `SNOWBOARD \u2022 ${spd} M/S \u2022 [SPACE] 360\u00B0 TRICK JUMP \u2022 [B] STOW`;
+          `SNOWBOARD \u2022 ${spd} M/S \u2022 [SPACE] 360\u00B0 TRICK JUMP \u2022 [N] STOW`;
       } else {
         this.vehicleSpeedTextEl.textContent =
           `ATV \u2022 ${spd} M/S \u2022 [SHIFT] BOOST \u2022 [H] HORN \u2022 [F] EXIT`;
@@ -4036,10 +4657,12 @@ export class HUDController {
   showAuthModal(tab = 'login', { required = false } = {}) {
     if (!this.authModalEl) return;
     this._toggleLoadoutDrawer(false);
+    this.closeEmoteWheel();
     this.hideFriendsPanel();
     this.hideRanksPanel();
     this.hideSettingsModal();
     this.hideCustomRoomPanel();
+    this.hideStorePanel();
     const isSaved = Boolean(this._currentAccount && this._currentAccount.uid);
     const lockGate = !isSaved && (required || this._authRequired);
     this.authModalEl.classList.toggle('auth-required', lockGate);
@@ -4077,10 +4700,12 @@ export class HUDController {
       return;
     }
     this._toggleLoadoutDrawer(false);
+    this.closeEmoteWheel();
     this.hideAuthModal();
     this.hideFriendsPanel();
     this.hideRanksPanel();
     this.hideSettingsModal();
+    this.hideStorePanel();
     this._setCustomRoomTab(tab);
     if (prefillCode && this.customFindCodeEl) {
       this.customFindCodeEl.value = String(prefillCode).trim().toUpperCase().slice(0, 10);
@@ -4100,10 +4725,12 @@ export class HUDController {
   showRoomLobbyPage() {
     if (!this.roomLobbyPageEl) return;
     this._toggleLoadoutDrawer(false);
+    this.closeEmoteWheel();
     this.hideCustomRoomPanel();
     this.hideFriendsPanel();
     this.hideRanksPanel();
     this.hideSettingsModal();
+    this.hideStorePanel();
     this.roomLobbyPageEl.classList.remove('hidden');
   }
 
@@ -4371,10 +4998,12 @@ export class HUDController {
   showFriendsPanel() {
     if (!this.friendsPanelEl) return;
     this._toggleLoadoutDrawer(false);
+    this.closeEmoteWheel();
     this.hideAuthModal();
     this.hideRanksPanel();
     this.hideSettingsModal();
     this.hideCustomRoomPanel();
+    this.hideStorePanel();
     this.friendsPanelEl.classList.remove('hidden');
   }
 
@@ -5033,18 +5662,20 @@ export class HUDController {
       const rarity = String(camo.rarity || 'common').toLowerCase();
       const reqKills = Math.max(0, Number(camo.unlockKills) || 0);
       const isLocked = Boolean(camo.locked) || (reqKills > 0 && killsCount < reqKills);
-      const isReactive = rarity === 'mythic' || rarity === 'legendary' || Boolean(camo.blueprint3D);
+      const isSignature = Boolean(camo.exclusiveWeaponId);
+      const isReactive = rarity === 'mythic' || rarity === 'legendary' || Boolean(camo.blueprint3D) || isSignature;
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `camo-swatch-btn rarity-${rarity}`;
       if (isReactive) btn.classList.add('is-reactive');
+      if (isSignature) btn.classList.add('is-signature-mythic');
       if (camo.id === selectedCamoId) btn.classList.add('selected');
       if (isLocked) {
         btn.classList.add('locked');
         btn.title = `Locked: Unlock at ${reqKills} career kills (${finiteKills ?? 0}/${reqKills})`;
       } else {
-        btn.title = `${camo.name || camo.id} (${rarity.toUpperCase()})${isReactive ? ' \u2022 Reactive Kill Evolution' : ''}`;
+        btn.title = `${camo.name || camo.id} (${rarity.toUpperCase()})${isSignature ? ' \u2022 Signature Mythic (Custom Scope, Audio & Kill FX)' : (isReactive ? ' \u2022 Reactive Kill Evolution' : '')}`;
       }
 
       const thumbUrl = resolveIcon ? resolveIcon(activeWeaponId || 'ar', camo.id) : '';
@@ -5077,6 +5708,13 @@ export class HUDController {
       nameEl.textContent = camo.name || camo.id;
       nameRow.appendChild(nameEl);
 
+      if (isSignature) {
+        const sigRibbon = document.createElement('span');
+        sigRibbon.className = 'camo-signature-ribbon';
+        sigRibbon.textContent = '\u2605 SIGNATURE MYTHIC';
+        nameRow.appendChild(sigRibbon);
+      }
+
       const subRow = document.createElement('span');
       subRow.className = 'camo-sub-row';
 
@@ -5090,6 +5728,13 @@ export class HUDController {
         reactivePill.className = 'camo-reactive-pill';
         reactivePill.textContent = 'REACTIVE';
         subRow.appendChild(reactivePill);
+      }
+
+      if (isSignature) {
+        const featPills = document.createElement('span');
+        featPills.className = 'camo-feature-pills';
+        featPills.textContent = camo.mythicScopeStyle ? 'CUSTOM SCOPE \u2022 SFX \u2022 KILL FX' : 'MYTHIC BLADE \u2022 SFX \u2022 KILL FX';
+        subRow.appendChild(featPills);
       }
 
       if (isLocked && reqKills > 0) {
@@ -5288,7 +5933,9 @@ export class HUDController {
       this.hideFriendsPanel();
       this.hideRanksPanel();
       this.hideSettingsModal();
+      this.hideStorePanel();
       this.hideRadioMenu();
+      this.closeEmoteWheel();
       return;
     }
 
@@ -5299,6 +5946,7 @@ export class HUDController {
       if (this.lobbyEl) this.lobbyEl.classList.remove('hidden');
       if (this.hudRoot) this.hudRoot.classList.add('lobby-hidden');
       this._toggleLoadoutDrawer(false);
+      this.updateRangeHud({ active: false });
       this.updateCrosshair(0, false, false);
       this._clearTransientCombatEffects();
       if (data.mode) this.setGameMode(data.mode);
@@ -5364,6 +6012,7 @@ export class HUDController {
 
     if (mode === 'paused') {
       if (this.mvpBadgeRowEl) this.mvpBadgeRowEl.classList.add('hidden');
+      if (this.podiumGridEl) this.podiumGridEl.classList.add('hidden');
       if (this.mvpCombatGridEl) this.mvpCombatGridEl.classList.add('hidden');
       if (isBR) {
         populateBRStats(data.alive ?? data.placement ?? 16, data.totalPlayers ?? 16);
@@ -5435,6 +6084,55 @@ export class HUDController {
         this.mvpBadgeSubEl.textContent = isBR
           ? 'ISOLATED CHAMPION // #1 OPERATOR'
           : 'TOP COMBAT OPERATOR // MATCH MVP';
+      }
+    }
+
+    if (this.podiumGridEl) {
+      const podiumList = Array.isArray(data.podium) ? data.podium.slice(0, 3) : [];
+      if (podiumList.length > 0) {
+        this.podiumGridEl.textContent = '';
+        podiumList.forEach((entry, idx) => {
+          if (!entry) return;
+          const rankNum = Math.max(1, Math.min(3, Math.floor(Number(entry.rank) || (idx + 1))));
+          const card = document.createElement('div');
+          card.className = `podium-card podium-${rankNum}${entry.isPlayer ? ' is-player' : ''}`;
+
+          const rankEl = document.createElement('div');
+          rankEl.className = 'podium-rank';
+          rankEl.textContent = rankNum === 1 ? '#1 MVP' : `#${rankNum}`;
+
+          const nameEl = document.createElement('div');
+          nameEl.className = 'podium-name';
+          nameEl.textContent = String(entry.name || 'OPERATOR').toUpperCase();
+
+          const statsEl = document.createElement('div');
+          statsEl.className = 'podium-stats';
+          const kVal = Math.max(0, Math.floor(Number(entry.kills) || 0));
+          const sVal = entry.score !== undefined ? Math.max(0, Math.floor(Number(entry.score) || 0)) : null;
+          statsEl.textContent = sVal !== null ? `${kVal} KILLS \u2022 ${sVal} PTS` : `${kVal} KILLS`;
+
+          card.appendChild(rankEl);
+          card.appendChild(nameEl);
+          card.appendChild(statsEl);
+
+          const ccObj = entry.callingCard && typeof entry.callingCard === 'object' ? entry.callingCard : null;
+          const ccName = ccObj?.name || ccObj?.title || entry.callingCardName || (typeof entry.callingCard === 'string' ? entry.callingCard : '');
+          if (ccName) {
+            const ccEl = document.createElement('div');
+            ccEl.className = 'podium-cc';
+            ccEl.textContent = String(ccName).toUpperCase();
+            const ccBg = ccObj?.gradient || ccObj?.bg || ccObj?.swatch || entry.callingCardBg || '';
+            const ccAcc = ccObj?.accent || entry.callingCardAccent || '';
+            if (ccBg) ccEl.style.setProperty('--cc-bg', ccBg);
+            if (ccAcc) ccEl.style.setProperty('--cc-accent', ccAcc);
+            card.appendChild(ccEl);
+          }
+
+          this.podiumGridEl.appendChild(card);
+        });
+        this.podiumGridEl.classList.remove('hidden');
+      } else {
+        this.podiumGridEl.classList.add('hidden');
       }
     }
 
@@ -5868,8 +6566,22 @@ export class HUDController {
     }
   }
 
-  updateCrosshair(spreadDeg, isScoped, isAiming, opticOverlay = 'none', weaponType = 'ar', adsProgress = 0, scopeAlpha = null) {
+  updateCrosshair(spreadDeg, isScoped, isAiming, opticOverlay = 'none', weaponType = 'ar', adsProgress = 0, scopeAlpha = null, mythicScopeStyle = null) {
     const rawOptic = typeof opticOverlay === 'string' ? opticOverlay.toLowerCase() : 'none';
+    const scopeTheme = (typeof mythicScopeStyle === 'string' && mythicScopeStyle.trim())
+      ? mythicScopeStyle.trim().toLowerCase()
+      : '';
+    if (scopeTheme !== this._lastMythicScopeStyle) {
+      this._lastMythicScopeStyle = scopeTheme;
+      if (this.scopeOverlayEl) {
+        if (scopeTheme) this.scopeOverlayEl.setAttribute('data-mythic-scope', scopeTheme);
+        else this.scopeOverlayEl.removeAttribute('data-mythic-scope');
+      }
+      if (this.opticOverlayEl) {
+        if (scopeTheme) this.opticOverlayEl.setAttribute('data-mythic-scope', scopeTheme);
+        else this.opticOverlayEl.removeAttribute('data-mythic-scope');
+      }
+    }
     const hasExplicitScopeAlpha = scopeAlpha !== null && scopeAlpha !== undefined && Number.isFinite(Number(scopeAlpha));
     const safeAdsProgress = clamp(Number(adsProgress) || 0, 0, 1);
     const safeScopeAlpha = hasExplicitScopeAlpha ? clamp(Number(scopeAlpha), 0, 1) : 1;

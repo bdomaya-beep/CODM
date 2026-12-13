@@ -74,7 +74,10 @@
         <button id="hud-settings-btn" class="px-btn toolbar-btn" type="button" title="Controls & Mobile HUD Settings">&#9881;</button>
         <button id="hud-fullscreen-btn" class="px-btn toolbar-btn" type="button" title="Toggle Fullscreen">FS</button>
       </div>
-      <div id="controls-hint" class="controls-hint">WASD &bull; LMB &bull; RMB ADS &bull; V TPP/FPP &bull; C SLIDE &bull; G PLATE &bull; Q FRAG &bull; X SMOKE &bull; E SKILL &bull; I INSPECT &bull; T CHAT &bull; 5-7 STREAKS &bull; F LOOT &bull; R &bull; P</div>
+      <div id="controls-hint" class="controls-hint">WASD &bull; LMB &bull; RMB ADS &bull; V TPP/FPP &bull; C SLIDE &bull; G PLATE &bull; Q FRAG &bull; X SMOKE &bull; E SKILL &bull; Z PING &bull; I INSPECT &bull; B EMOTE &bull; T CHAT &bull; 5-7 STREAKS &bull; F LOOT &bull; R &bull; P</div>
+
+      <!-- Live FPS & Network Ping Performance Readout -->
+      <div id="perf-hud" class="perf-hud hidden" aria-live="off">60 FPS &bull; OFFLINE</div>
 
       <!-- Quick Tactical Radio Chat Bar & Incoming Feed -->
       <div id="radio-chat-bar" class="radio-chat-bar hidden">
@@ -147,6 +150,20 @@
         <div class="compass-meta-row">
           <div id="compass-deg" class="compass-deg">000&deg; N</div>
           <div id="br-poi-badge" class="br-poi-badge hidden">OUTSKIRTS</div>
+        </div>
+      </div>
+
+      <!-- Firing Range Live Practice DPS & Target HUD -->
+      <div id="range-hud" class="range-hud hidden" role="status">
+        <div class="range-metrics">
+          <span id="range-dps" class="range-metric range-metric-dps">DPS: 0</span>
+          <span id="range-last-hit" class="range-metric">LAST: --</span>
+          <span id="range-acc" class="range-metric range-metric-acc">ACC: 100%</span>
+        </div>
+        <div class="range-actions">
+          <button id="btn-range-loadout" class="px-btn range-btn primary" type="button">LOADOUT [L]</button>
+          <button id="btn-range-clear" class="px-btn range-btn" type="button">CLEAR BOARD</button>
+          <button id="btn-range-exit" class="px-btn range-btn exit" type="button">EXIT</button>
         </div>
       </div>
 
@@ -524,6 +541,15 @@
           </svg>
           <span class="touch-btn-label">INSP</span>
         </button>
+        <button id="btn-touch-emote" class="px-btn touch-btn touch-circle-btn touch-btn-emote" type="button" aria-label="Emote Wheel">
+          <svg class="touch-btn-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M8.5 14.2c1 1.6 2.2 2.3 3.5 2.3s2.5-.7 3.5-2.3"/>
+            <circle cx="9.2" cy="9.8" r="1" fill="currentColor" stroke="none"/>
+            <circle cx="14.8" cy="9.8" r="1" fill="currentColor" stroke="none"/>
+          </svg>
+          <span class="touch-btn-label">EMOTE</span>
+        </button>
         <button id="btn-touch-board" class="px-btn touch-btn touch-circle-btn touch-btn-board hidden" type="button" aria-label="Snowboard">
           <svg class="touch-btn-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="4" y="9" width="16" height="6" rx="3" transform="rotate(-24 12 12)"/>
@@ -658,6 +684,10 @@
             <div class="profile-xp-track">
               <div id="profile-xp-fill" class="profile-xp-fill" style="width: 0%"></div>
             </div>
+            <div id="profile-calling-card" class="profile-calling-card rarity-common">
+              <span class="cc-title">TACTICAL STANDARD</span>
+              <span class="cc-tag">CALLING CARD</span>
+            </div>
           </div>
         </div>
 
@@ -673,13 +703,19 @@
 
           <button id="net-lan-url" class="net-lan-url hidden" type="button" title="Click to copy Phone / LAN URL">PHONE URL: --</button>
 
-          <!-- MP Sub-Mode Selector (hidden in BR) -->
+          <!-- MP Sub-Mode Selector (hidden in BR / Range) -->
           <div id="mp-submode-bar" class="mp-submode-bar">
             <button class="px-btn submode-pill active" data-submode="tdm" type="button">TDM</button>
             <button class="px-btn submode-pill" data-submode="hardpoint" type="button">HARDPOINT</button>
             <button class="px-btn submode-pill" data-submode="snd" type="button">S&amp;D</button>
             <button class="px-btn submode-pill" data-submode="duel" type="button">1V1 DUEL</button>
             <button class="px-btn submode-pill" data-submode="ffa" type="button">FFA</button>
+          </div>
+
+          <!-- BR Sub-Mode Selector (Solo FFA vs Squad Co-Op, shown in BR only) -->
+          <div id="br-submode-bar" class="br-submode-bar hidden">
+            <button class="px-btn submode-pill br-submode-pill active" data-brsub="solo" type="button">SOLO FFA</button>
+            <button class="px-btn submode-pill br-submode-pill" data-brsub="squad" type="button">SQUAD CO-OP</button>
           </div>
 
           <div class="net-controls-row">
@@ -735,12 +771,23 @@
         <div class="mode-card-title">BATTLE ROYALE</div>
         <div class="mode-card-desc">8KM ISOLATED &bull; 14 POIs &bull; TALL TOWERS &bull; CHOPPER &bull; SNOWBOARD</div>
       </button>
+
+      <button id="btn-mode-range" class="lobby-mode-card lobby-mode-card-range" type="button">
+        <div class="mode-card-top">
+          <span class="mode-code">PRACTICE</span>
+          <span class="mode-badge">RANGE &bull; FPP</span>
+        </div>
+        <div class="mode-card-title">FIRING RANGE</div>
+        <div class="mode-card-desc">PRACTICE &bull; DPS METER &bull; 10M&ndash;65M TARGETS &bull; LIVE GUNSMITH</div>
+      </button>
     </div>
 
     <!-- Bottom CODM Action Bar -->
     <div class="lobby-bottom-bar">
       <div class="lobby-bottom-left">
         <button id="btn-lobby-loadout" class="px-btn lobby-loadout-btn" type="button">LOADOUT &amp; OPS</button>
+        <button id="btn-open-store" class="px-btn lobby-store-btn" type="button">STORE</button>
+        <button id="btn-lobby-emote" class="px-btn lobby-emote-btn" type="button" title="Preview 3D Operator Emotes (B)">EMOTE [B]</button>
         <button id="btn-open-friends" class="px-btn lobby-friends-btn" type="button">
           <span>FRIENDS</span>
           <span id="friends-notif-badge" class="friends-notif-badge hidden">0</span>
@@ -994,9 +1041,25 @@
         <div class="setting-row">
           <div class="setting-info">
             <span class="setting-name">GRAPHICS QUALITY (FPS)</span>
-            <span class="setting-desc">LOWER QUALITY BOOSTS 60 FPS ON PHONES &amp; 8KM BR</span>
+            <span class="setting-desc">AUTO / LOW / MEDIUM / HIGH RENDERING PRESET</span>
           </div>
-          <button id="set-gfx-quality" class="px-btn setting-toggle-btn active" type="button">MEDIUM</button>
+          <button id="set-graphics-quality" class="px-btn setting-toggle-btn active" type="button">AUTO</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-name">SHOW FPS &amp; PING</span>
+            <span class="setting-desc">LIVE FRAME RATE &amp; SERVER LATENCY READOUT</span>
+          </div>
+          <button id="set-show-perf" class="px-btn setting-toggle-btn active" type="button">ON</button>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-info">
+            <span class="setting-name">GAMEPAD / CONTROLLER</span>
+            <span class="setting-desc">PLUG IN USB OR BLUETOOTH CONTROLLER TO PLAY</span>
+          </div>
+          <span id="set-gamepad-status" class="setting-status-badge">NO CONTROLLER</span>
         </div>
 
         <div class="setting-row setting-slider-row">
@@ -1165,6 +1228,43 @@
         <button id="btn-rl-ready" class="px-btn rl-ready-btn hidden" type="button">READY UP</button>
         <button id="btn-rl-host-start" class="px-btn rl-start-btn hidden" type="button">START MATCH</button>
       </div>
+    </div>
+  </div>
+
+  <!-- CP Store & Duplicate-Protected Tactical Supply Draw Modal -->
+  <div id="store-panel" class="store-panel hidden" role="dialog" aria-label="CP Store and Supply Draw">
+    <div class="drawer-header">
+      <div class="store-header-left">
+        <span class="drawer-title">CP STORE // TACTICAL SUPPLY DRAW</span>
+        <span id="store-cp-balance" class="store-cp-balance">500 CP</span>
+      </div>
+      <button id="btn-store-close" class="px-btn drawer-close-btn" type="button">DONE [X]</button>
+    </div>
+
+    <div class="store-section">
+      <div class="store-section-head">
+        <span class="selector-section-title">DUPLICATE-PROTECTED CALLING CARD DRAW</span>
+        <button id="btn-store-spin" class="px-btn store-spin-btn" type="button">SPIN DRAW (150 CP)</button>
+      </div>
+      <div id="store-draw-result" class="store-draw-result hidden" role="status"></div>
+      <div id="store-draw-grid" class="store-draw-grid"></div>
+    </div>
+
+    <div class="store-section">
+      <div class="selector-section-title">YOUR CALLING CARDS (TAP TO EQUIP)</div>
+      <div id="store-cards-grid" class="store-cards-grid"></div>
+    </div>
+  </div>
+
+  <!-- CODM 6-Slot Radial Emote Wheel (Works in Lobby, Warmup, BR & MP) -->
+  <div id="emote-wheel" class="emote-wheel hidden" role="dialog" aria-label="Emote Wheel">
+    <div class="emote-wheel-ring">
+      <div class="emote-wheel-hub">
+        <span class="emote-hub-title">EMOTES</span>
+        <span class="emote-hub-hint">[1-6] OR TAP</span>
+        <button id="btn-emote-close" class="px-btn emote-hub-close" type="button">ESC</button>
+      </div>
+      <div id="emote-wheel-slots" class="emote-wheel-slots"></div>
     </div>
   </div>
 
@@ -1399,6 +1499,7 @@
           <span class="mvp-crown">&#9733; MVP</span>
           <span id="mvp-badge-sub" class="mvp-badge-sub">TOP COMBAT OPERATOR</span>
         </div>
+        <div id="podium-grid" class="podium-grid hidden"></div>
         <div id="mvp-combat-grid" class="stat-grid mvp-combat-grid hidden">
           <div class="stat-box">
             <span class="stat-label">DAMAGE</span>
@@ -1432,9 +1533,12 @@
           <span>X SMOKE</span>
           <span>G PLATE</span>
           <span>E SKILL</span>
+          <span>Z PING</span>
           <span>5-7 STREAKS</span>
           <span>F LOOT/BOARD</span>
-          <span>B SNOWBOARD</span>
+          <span>N SNOWBOARD</span>
+          <span>B EMOTE</span>
+          <span>I INSPECT</span>
           <span>M TAC MAP</span>
           <span>R RELOAD</span>
           <span>1-3 SWAP</span>

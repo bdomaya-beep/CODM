@@ -1,5 +1,60 @@
 import * as THREE from 'three';
-import { createWeaponPreviewModel } from './weapons.js';
+import { createWeaponPreviewModel, WEAPON_CAMOS } from './weapons.js';
+
+// -----------------------------------------------------------------------------
+// Studio Palette Resolver (Dynamic Per-Mythic / Per-Rarity Pedestal & Rim Glow)
+// -----------------------------------------------------------------------------
+
+function resolveSkinStudioPalette(camoId) {
+  const camo = Array.isArray(WEAPON_CAMOS)
+    ? WEAPON_CAMOS.find((c) => c.id === camoId)
+    : null;
+
+  const isMythic = camo?.rarity === 'mythic';
+  const isLegendary = camo?.rarity === 'legendary';
+  const isHighTier = isMythic || isLegendary;
+
+  if (!camo || camo.id === 'default') {
+    return {
+      isMythic: false,
+      isLegendary: false,
+      isHighTier: false,
+      outerHex: 0x38bdf8,
+      innerHex: 0xf5c518,
+      rimHex: 0x38bdf8,
+      accentHex: 0xf5c518,
+    };
+  }
+
+  const outerHex =
+    typeof camo.holoColor === 'number'
+      ? camo.holoColor
+      : typeof camo.tracerColor === 'number'
+      ? camo.tracerColor
+      : typeof camo.accent === 'number'
+      ? camo.accent
+      : 0x38bdf8;
+
+  const innerHex =
+    typeof camo.accent === 'number'
+      ? camo.accent
+      : typeof camo.tracerColor === 'number'
+      ? camo.tracerColor
+      : 0xf5c518;
+
+  const rimHex = isHighTier ? outerHex : 0x38bdf8;
+  const accentHex = isHighTier ? innerHex : 0xf5c518;
+
+  return {
+    isMythic,
+    isLegendary,
+    isHighTier,
+    outerHex,
+    innerHex,
+    rimHex,
+    accentHex,
+  };
+}
 
 // -----------------------------------------------------------------------------
 // 1. Lazy Shared Offscreen Auto-Icon Baker (1 WebGLRenderer total, zero leaks)
@@ -78,6 +133,7 @@ function getIconBakerContext() {
     renderer,
     scene,
     camera,
+    rimLight,
     aspect,
     box: new THREE.Box3(),
     size: new THREE.Vector3(),
@@ -98,7 +154,7 @@ function getIconBakerContext() {
 export function bakeWeaponIcon(weaponId, camoId = 'default', opticId = 'iron') {
   const wId = weaponId || 'ar';
   const cId = camoId || 'default';
-  const oId = opticId || 'iron';
+  const oId = wId === 'knife' ? 'iron' : (opticId || 'iron');
   const cacheKey = `${wId}|${cId}|${oId}`;
 
   if (iconCache.has(cacheKey)) {
@@ -117,16 +173,28 @@ export function bakeWeaponIcon(weaponId, camoId = 'default', opticId = 'iron') {
       return '';
     }
 
+    const palette = resolveSkinStudioPalette(cId);
+    if (ctx.rimLight) {
+      ctx.rimLight.color.setHex(palette.rimHex);
+      ctx.rimLight.intensity = palette.isHighTier ? 1.25 : 0.95;
+    }
+
     // Advance 1 tick so orbiting Mythic cores are posed cleanly in frame
     if (typeof preview.updatePreview === 'function') {
-      preview.updatePreview(0.016, 0);
+      preview.updatePreview(0.25, 0);
     }
 
     holder = new THREE.Group();
-    // Clean CODM Armory 3/4 side-profile angle (barrel points right on screen)
+    // Clean CODM Armory 3/4 side-profile angle (barrel points right; knife posed diagonally)
     holder.rotation.order = 'YXZ';
-    holder.rotation.y = -0.32;
-    holder.rotation.x = 0.08;
+    if (wId === 'knife') {
+      holder.rotation.y = -0.38;
+      holder.rotation.x = 0.72;
+      holder.rotation.z = -0.18;
+    } else {
+      holder.rotation.y = -0.32;
+      holder.rotation.x = 0.08;
+    }
     holder.add(preview.group);
     ctx.scene.add(holder);
 
@@ -243,14 +311,20 @@ export class WeaponTurntable {
     const cyanRim = new THREE.DirectionalLight(0x38bdf8, 1.0);
     cyanRim.position.set(-3.0, 1.8, -2.6);
     this.scene.add(cyanRim);
+    this._rimLight = cyanRim;
 
     const goldAccent = new THREE.PointLight(0xf5c518, 1.3, 8);
     goldAccent.position.set(0.8, -0.6, 1.6);
     this.scene.add(goldAccent);
+    this._accentLight = goldAccent;
 
-    // Subtle glowing CODM Armory pedestal rings underneath
+    // Subtle glowing CODM Armory pedestal rings underneath (dynamically color-synced per skin)
     this._pedestalGroup = new THREE.Group();
     this._pedestalGroup.position.set(0, -0.34, 0);
+    this._isMythicSkin = false;
+    this._isHighTierSkin = false;
+    this._baseOuterOpacity = 0.48;
+    this._baseInnerOpacity = 0.36;
 
     const outerRingGeo = new THREE.RingGeometry(0.46, 0.51, 32);
     outerRingGeo.rotateX(-Math.PI / 2);
@@ -262,6 +336,7 @@ export class WeaponTurntable {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+    this._outerRingMat = outerRingMat;
     this._outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
     this._pedestalGroup.add(this._outerRing);
 
@@ -275,6 +350,7 @@ export class WeaponTurntable {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+    this._innerRingMat = innerRingMat;
     this._innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
     this._innerRing.position.y = 0.005;
     this._pedestalGroup.add(this._innerRing);
@@ -345,15 +421,40 @@ export class WeaponTurntable {
   }
 
   /**
-   * Swaps the displayed 3D weapon, camo, optic, and reactive kill stage on the turntable.
+   * Swaps the displayed 3D weapon, camo, optic, and reactive kill stage on the turntable,
+   * and dynamically syncs the studio pedestal & rim lighting to the skin's Mythic/rarity glow.
    */
   setWeapon(weaponId, camoId = 'default', opticId = 'iron', reactiveStage = 0) {
     this._weaponId = weaponId || 'ar';
     this._camoId = camoId || 'default';
-    this._opticId = opticId || 'iron';
+    this._opticId = this._weaponId === 'knife' ? 'iron' : (opticId || 'iron');
     this._reactiveStage = Math.max(0, Math.min(3, Math.floor(Number(reactiveStage) || 0)));
 
     if (this._disposed || !this._stageGroup) return;
+
+    // Sync pedestal rings & studio rim/accent lights to equipped skin's accent/rarity glow
+    const palette = resolveSkinStudioPalette(this._camoId);
+    this._isMythicSkin = palette.isMythic;
+    this._isHighTierSkin = palette.isHighTier;
+    this._baseOuterOpacity = palette.isMythic ? 0.72 : palette.isLegendary ? 0.6 : 0.48;
+    this._baseInnerOpacity = palette.isMythic ? 0.56 : palette.isLegendary ? 0.46 : 0.36;
+
+    if (this._outerRingMat) {
+      this._outerRingMat.color.setHex(palette.outerHex);
+      this._outerRingMat.opacity = this._baseOuterOpacity;
+    }
+    if (this._innerRingMat) {
+      this._innerRingMat.color.setHex(palette.innerHex);
+      this._innerRingMat.opacity = this._baseInnerOpacity;
+    }
+    if (this._rimLight) {
+      this._rimLight.color.setHex(palette.rimHex);
+      this._rimLight.intensity = palette.isMythic ? 1.35 : palette.isLegendary ? 1.15 : 1.0;
+    }
+    if (this._accentLight) {
+      this._accentLight.color.setHex(palette.accentHex);
+      this._accentLight.intensity = palette.isMythic ? 1.75 : palette.isLegendary ? 1.45 : 1.3;
+    }
 
     if (this._weaponRoot) {
       this._stageGroup.remove(this._weaponRoot);
@@ -371,10 +472,15 @@ export class WeaponTurntable {
     if (!preview || !preview.group) return;
 
     const root = new THREE.Group();
+    if (this._weaponId === 'knife') {
+      // Hero diagonal blade pose so Spectral Ronin & its rune core frame dramatically on turntable
+      preview.group.rotation.x = 0.52;
+      preview.group.rotation.z = -0.18;
+    }
     root.add(preview.group);
     root.updateMatrixWorld(true);
 
-    // Auto-normalize weapon length so pistols, SMGs, ARs, LMGs, and Snipers all frame cleanly
+    // Auto-normalize weapon length so pistols, knives, SMGs, ARs, LMGs, and Snipers all frame cleanly
     const box = new THREE.Box3().setFromObject(root);
     const size = new THREE.Vector3();
     const center = new THREE.Vector3();
@@ -382,7 +488,8 @@ export class WeaponTurntable {
     box.getCenter(center);
 
     const maxDim = Math.max(size.x, size.y, size.z, 0.25);
-    const scale = 1.08 / maxDim;
+    const targetSpan = this._weaponId === 'knife' ? 0.92 : 1.08;
+    const scale = targetSpan / maxDim;
     preview.group.position.sub(center);
     root.scale.setScalar(scale);
 
@@ -503,8 +610,28 @@ export class WeaponTurntable {
       this._preview.updatePreview(dt, inspectProgress);
     }
 
-    if (this._outerRing) this._outerRing.rotation.y += dt * 0.35;
-    if (this._innerRing) this._innerRing.rotation.y -= dt * 0.55;
+    if (this._outerRing) this._outerRing.rotation.y += dt * (this._isMythicSkin ? 0.55 : 0.35);
+    if (this._innerRing) this._innerRing.rotation.y -= dt * (this._isMythicSkin ? 0.85 : 0.55);
+
+    if (this._isHighTierSkin) {
+      const tierBoost = 1 + this._reactiveStage * 0.12;
+      const pulse = 0.5 + 0.5 * Math.sin(this._clock * (this._isMythicSkin ? 3.8 : 2.6));
+      if (this._outerRingMat) {
+        this._outerRingMat.opacity = Math.min(0.95, this._baseOuterOpacity * (0.85 + pulse * 0.28) * tierBoost);
+      }
+      if (this._innerRingMat) {
+        this._innerRingMat.opacity = Math.min(0.9, this._baseInnerOpacity * (0.82 + (1 - pulse) * 0.32) * tierBoost);
+      }
+      if (this._outerRing) {
+        const ringScale = 1 + pulse * (this._isMythicSkin ? 0.045 : 0.025);
+        this._outerRing.scale.setScalar(ringScale);
+      }
+      if (this._accentLight) {
+        this._accentLight.intensity = (this._isMythicSkin ? 1.65 : 1.4) * (0.88 + pulse * 0.28) * tierBoost;
+      }
+    } else if (this._outerRing) {
+      this._outerRing.scale.setScalar(1);
+    }
 
     this.renderer.render(this.scene, this.camera);
   }

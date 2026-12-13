@@ -4,6 +4,18 @@ import { assetManager } from './assetLoader.js';
 import { WEAPON_CAMOS, getWeaponCamoTexture } from './weapons.js';
 
 /**
+ * 6 articulated 3D operator emotes playable in Lobby, Warmup, BR & MP.
+ */
+export const EMOTE_CATALOG = [
+  { id: 'salute', name: 'SALUTE', icon: '🫡', duration: 2.6, desc: 'Tactical attention salute' },
+  { id: 'groove', name: 'GROOVE', icon: '🕺', duration: 4.0, desc: 'Victory rhythm dance' },
+  { id: 'mic_drop', name: 'MIC DROP', icon: '🎤', duration: 2.8, desc: 'Flex & drop the mic' },
+  { id: 'katana_spin', name: 'BLADE SPIN', icon: '⚔️', duration: 2.5, desc: '360° tactical flourish' },
+  { id: 'backflip', name: 'BACKFLIP', icon: '🤸', duration: 1.9, desc: 'Mid-air 360° flip & landing' },
+  { id: 'holo_gg', name: 'HOLO GG', icon: '✨', duration: 3.0, desc: 'Project glowing GG aura' },
+];
+
+/**
  * 6 selectable CODM pixel operators (including CC0 GLB Reaper with voxel fallback).
  */
 export const OPERATOR_CHARACTERS = [
@@ -710,16 +722,22 @@ export class CharacterRig {
     }
 
     // Add glowing 3D Mythic/Legendary wing fins & animated orbiting EnergyCore shards in TPP & Lobby View!
-    if (camo && isReactive && weaponId !== 'knife') {
+    if (camo && isReactive) {
       const coreHex = camo.tracerColor || camo.accent || 0xfde047;
-      if (camo.blueprint3D) {
+      if (camo.blueprint3D && weaponId !== 'knife') {
         const mythGlow = new THREE.MeshBasicMaterial({ color: coreHex });
         addBox(g, 0.016, 0.05, 0.24, -0.058, 0.085, -0.16, mythGlow, 0.1, -0.15, 0.45);
         addBox(g, 0.016, 0.05, 0.24, 0.058, 0.085, -0.16, mythGlow, 0.1, 0.15, -0.45);
+      } else if (camo.blueprint3D && weaponId === 'knife') {
+        // Spectral Ronin glowing cyber-katana edge & rune collar
+        const roninGlow = new THREE.MeshBasicMaterial({ color: coreHex });
+        addBox(g, 0.014, 0.016, 0.27, 0, 0.048, -0.2, roninGlow);
       }
 
-      const shardGeo = new THREE.OctahedronGeometry(0.018, 0);
+      const shardGeo = new THREE.OctahedronGeometry(weaponId === 'knife' ? 0.014 : 0.018, 0);
       const shardCount = 3;
+      const coreCenterY = weaponId === 'knife' ? 0.055 : 0.145;
+      const coreCenterZ = weaponId === 'knife' ? -0.16 : -0.18;
       for (let i = 0; i < shardCount; i++) {
         const shardMat = new THREE.MeshBasicMaterial({
           color: coreHex,
@@ -730,11 +748,18 @@ export class CharacterRig {
         });
         const shard = new THREE.Mesh(shardGeo, shardMat);
         const angle = (i / shardCount) * Math.PI * 2;
-        const rad = 0.068 + stage * 0.008;
-        shard.position.set(Math.cos(angle) * rad, 0.145, -0.18 + Math.sin(angle) * (rad * 0.7));
+        const rad = (weaponId === 'knife' ? 0.046 : 0.068) + stage * 0.008;
+        shard.position.set(Math.cos(angle) * rad, coreCenterY, coreCenterZ + Math.sin(angle) * (rad * 0.7));
         shard.scale.setScalar(0.85 + stage * 0.16);
         g.add(shard);
-        this._weaponEnergyCores.push({ mesh: shard, mat: shardMat, baseAngle: angle });
+        this._weaponEnergyCores.push({
+          mesh: shard,
+          mat: shardMat,
+          baseAngle: angle,
+          centerY: coreCenterY,
+          centerZ: coreCenterZ,
+          baseRad: weaponId === 'knife' ? 0.046 : 0.068,
+        });
       }
     }
 
@@ -921,10 +946,13 @@ export class CharacterRig {
         for (let i = 0; i < this._weaponEnergyCores.length; i++) {
           const entry = this._weaponEnergyCores[i];
           const a = entry.baseAngle + tCore;
+          const cRad = (entry.baseRad || 0.068) + stage * 0.008;
+          const cy = entry.centerY !== undefined ? entry.centerY : 0.145;
+          const cz = entry.centerZ !== undefined ? entry.centerZ : -0.18;
           entry.mesh.position.set(
-            Math.cos(a) * rad,
-            0.145 + Math.sin(a * 1.5 + i) * (0.018 + stage * 0.004),
-            -0.18 + Math.sin(a) * (rad * 0.72)
+            Math.cos(a) * cRad,
+            cy + Math.sin(a * 1.5 + i) * (0.018 + stage * 0.004),
+            cz + Math.sin(a) * (cRad * 0.72)
           );
           entry.mesh.rotation.set(tCore * 1.1 + i, tCore * 1.6, a * 0.5);
           const pulse = 1 + Math.sin(this._animTime * (3.6 + stage * 1.2) + i * 1.7) * 0.14;
@@ -959,11 +987,15 @@ export class CharacterRig {
       isDead = false,
       deathTimer = 0,
       aimPitch = 0,
+      emoteId = null,
+      emoteProgress = 0,
     } = state || {};
 
     const clampedSpeed = THREE.MathUtils.clamp(Number.isFinite(speedNorm) ? speedNorm : 0, 0, 1.8);
     const pitch = THREE.MathUtils.clamp(Number.isFinite(aimPitch) ? aimPitch : 0, -1.1, 1.1);
     const kick = THREE.MathUtils.clamp(Number.isFinite(shootKick) ? shootKick : 0, 0, 1.5);
+    const safeEmoteId = typeof emoteId === 'string' && emoteId.length > 0 ? emoteId : null;
+    const safeEmoteProgress = clamp01(Number.isFinite(emoteProgress) ? emoteProgress : 0);
 
     if (this.isGLB && this.mixer && this.glbPivot) {
       this._updateGLBAnimation(safeDt, {
@@ -984,6 +1016,8 @@ export class CharacterRig {
         isDead,
         deathTimer,
         pitch,
+        emoteId: safeEmoteId,
+        emoteProgress: safeEmoteProgress,
       });
       return;
     }
@@ -1007,6 +1041,8 @@ export class CharacterRig {
       isDead,
       deathTimer: Math.max(0, Number.isFinite(deathTimer) ? deathTimer : 0),
       pitch,
+      emoteId: safeEmoteId,
+      emoteProgress: safeEmoteProgress,
     });
   }
 
@@ -1044,7 +1080,58 @@ export class CharacterRig {
       }
     }
 
-    // Choose clip
+    // Choose clip (including GLB Emote clip overrides for Reaper)
+    if (s.emoteId) {
+      const ep = s.emoteProgress;
+      const emoteClipMap = {
+        salute: ['wave', 'thumbsup', 'idle'],
+        groove: ['dance', 'wave', 'idle'],
+        mic_drop: ['thumbsup', 'punch', 'idle'],
+        katana_spin: ['punch', 'dance', 'idle'],
+        backflip: ['jump', 'dance', 'idle'],
+        holo_gg: ['thumbsup', 'wave', 'idle'],
+      };
+      const candidates = emoteClipMap[s.emoteId] || ['wave', 'dance', 'idle'];
+      for (let i = 0; i < candidates.length; i++) {
+        if (this._glbActions[candidates[i]]) {
+          this._switchGlbClip(candidates[i], 0.14);
+          break;
+        }
+      }
+      if (this.glbWeaponAnchor) {
+        this.glbWeaponAnchor.visible = s.emoteId === 'katana_spin';
+      }
+      if (s.emoteId === 'backflip') {
+        const air = ep > 0.16 && ep < 0.84 ? clamp01((ep - 0.16) / 0.68) : 0;
+        this.glbPivot.position.y = Math.sin(air * Math.PI) * 1.1;
+        this.glbPivot.rotation.x = air >= 0.999 ? 0 : air * Math.PI * 2;
+        this.glbPivot.rotation.y = 0;
+        this.glbPivot.rotation.z = 0;
+      } else if (s.emoteId === 'katana_spin') {
+        const spin = ep > 0.12 && ep < 0.85 ? clamp01((ep - 0.12) / 0.73) : 0;
+        this.glbPivot.position.y = Math.sin(spin * Math.PI) * 0.25;
+        this.glbPivot.rotation.y = spin >= 0.999 ? 0 : spin * Math.PI * 2;
+        this.glbPivot.rotation.x = 0;
+        this.glbPivot.rotation.z = 0;
+      } else {
+        const bounce = s.emoteId === 'groove' ? Math.abs(Math.sin(ep * Math.PI * 8)) * 0.08 : 0;
+        this.glbPivot.position.y = smoothLerp(this.glbPivot.position.y, bounce, 14, dt);
+        this.glbPivot.rotation.x = smoothLerp(this.glbPivot.rotation.x, 0, 14, dt);
+        this.glbPivot.rotation.y = smoothLerp(this.glbPivot.rotation.y, 0, 14, dt);
+        this.glbPivot.rotation.z = smoothLerp(this.glbPivot.rotation.z, 0, 14, dt);
+      }
+      return;
+    }
+
+    const wrapPiGlb = (a) => {
+      let r = a % (Math.PI * 2);
+      if (r > Math.PI) r -= Math.PI * 2;
+      else if (r < -Math.PI) r += Math.PI * 2;
+      return r;
+    };
+    this.glbPivot.rotation.y = smoothLerp(wrapPiGlb(this.glbPivot.rotation.y), 0, 14, dt);
+    this.glbPivot.rotation.x = wrapPiGlb(this.glbPivot.rotation.x);
+
     if (!s.isGrounded && this._glbActions.jump) {
       this._switchGlbClip('jump', 0.1);
     } else if (s.clampedSpeed > 0.12 && !s.isSliding) {
@@ -1331,11 +1418,194 @@ export class CharacterRig {
       torsoRotX += 0.18 * windup - 0.22 * Math.sin(follow * Math.PI);
     }
 
-    // Apply smooth interpolation to all joints
+    // --- 10. Articulated 3D Emotes (6 CODM Emotes: Salute, Groove, Mic Drop, Blade Spin, Backflip, Holo GG) ---
+    let hipsRotY = 0;
+    let directHipsSpinX = false;
+    let directHipsSpinY = false;
+
+    if (s.emoteId) {
+      const ep = s.emoteProgress;
+      const showWeaponInEmote = s.emoteId === 'katana_spin';
+      if (this._weaponVisualGroup) {
+        this._weaponVisualGroup.visible = showWeaponInEmote;
+      }
+      if (this.plateMesh) {
+        this.plateMesh.visible = false;
+      }
+
+      if (s.emoteId === 'salute') {
+        // Crisp upright tactical attention stance + sharp right-hand brow salute
+        const snap = ep < 0.15 ? clamp01(ep / 0.15) : (ep > 0.85 ? clamp01((1 - ep) / 0.15) : 1);
+        hipsY = 0.92;
+        torsoRotX = 0.04 * snap;
+        torsoRotY = 0;
+        torsoRotZ = 0;
+        headRotX = -0.05 * snap;
+        headRotY = 0;
+        lHipX = 0;
+        rHipX = 0;
+        lShinX = -0.02;
+        rShinX = -0.02;
+        rShX = THREE.MathUtils.lerp(0.15, 2.55, snap);
+        rShY = THREE.MathUtils.lerp(0, 0.28, snap);
+        rShZ = THREE.MathUtils.lerp(0, 0.58, snap);
+        rElbX = THREE.MathUtils.lerp(0.1, 1.55, snap);
+        lShX = 0.04;
+        lShY = 0;
+        lShZ = -0.08;
+        lElbX = 0.12;
+      } else if (s.emoteId === 'groove') {
+        // Upbeat multi-beat victory groove dance
+        const beat = ep * Math.PI * 8;
+        const sway = Math.sin(beat * 0.5);
+        const bounce = Math.abs(Math.sin(beat));
+        hipsY = 0.84 + bounce * 0.09;
+        hipsRotZ = sway * 0.14;
+        torsoRotX = -0.06 + bounce * 0.08;
+        torsoRotY = sway * 0.36;
+        torsoRotZ = -sway * 0.16;
+        headRotY = -sway * 0.24;
+        headRotX = Math.sin(beat) * 0.14;
+        lHipX = 0.22 + Math.max(0, sway) * 0.36;
+        rHipX = 0.22 + Math.max(0, -sway) * 0.36;
+        lShinX = -0.42 - Math.max(0, sway) * 0.45;
+        rShinX = -0.42 - Math.max(0, -sway) * 0.45;
+        rShX = 1.65 + Math.sin(beat) * 0.72;
+        rShY = 0.25 * sway;
+        rShZ = 0.42 + sway * 0.22;
+        rElbX = 0.85 + Math.cos(beat) * 0.45;
+        lShX = 1.65 - Math.sin(beat) * 0.72;
+        lShY = -0.25 * sway;
+        lShZ = -0.42 + sway * 0.22;
+        lElbX = 0.85 - Math.cos(beat) * 0.45;
+      } else if (s.emoteId === 'mic_drop') {
+        // Phase 1 (0..0.42): Double-bicep flex -> Phase 2 (0.42..1): Extend right arm & drop the mic!
+        if (ep < 0.42) {
+          const f = Math.sin(clamp01(ep / 0.42) * Math.PI * 0.5);
+          hipsY = 0.88;
+          torsoRotX = 0.12 * f;
+          headRotX = -0.08 * f;
+          rShX = 0.85 * f;
+          rShZ = 1.15 * f;
+          rElbX = 1.75 * f;
+          lShX = 0.85 * f;
+          lShZ = -1.15 * f;
+          lElbX = 1.75 * f;
+        } else {
+          const drop = clamp01((ep - 0.42) / 0.22);
+          const settle = ep > 0.85 ? clamp01((1 - ep) / 0.15) : 1;
+          hipsY = 0.90;
+          torsoRotX = 0.14 * settle;
+          torsoRotY = -0.32 * drop * settle;
+          headRotY = 0.28 * drop * settle;
+          headRotX = -0.12 * drop * settle;
+          rShX = THREE.MathUtils.lerp(1.55, 1.25, drop) * settle;
+          rShY = -0.25 * drop * settle;
+          rShZ = 0.22 * settle;
+          rElbX = THREE.MathUtils.lerp(1.2, 0.12, drop) * settle;
+          lShX = 0.15 * settle;
+          lShZ = -0.25 * settle;
+          lElbX = 0.45 * settle;
+        }
+      } else if (s.emoteId === 'katana_spin') {
+        // Athletic 360-degree spin flourish with sweeping weapon arc!
+        const spin = ep > 0.12 && ep < 0.82 ? clamp01((ep - 0.12) / 0.70) : 0;
+        const hop = Math.sin(spin * Math.PI);
+        hipsY = 0.88 + hop * 0.28;
+        hipsRotY = spin >= 0.999 ? 0 : spin * Math.PI * 2;
+        directHipsSpinY = true;
+        torsoRotX = -0.18 * hop;
+        torsoRotY = Math.sin(spin * Math.PI * 2) * 0.45;
+        lHipX = 0.35 * hop;
+        rHipX = -0.25 * hop;
+        lShinX = -0.65 * hop;
+        rShinX = -0.45 * hop;
+        rShX = 1.45 + hop * 0.85;
+        rShY = -0.45 + spin * 1.1;
+        rShZ = 0.75 * hop;
+        rElbX = 0.25;
+        lShX = 0.95;
+        lShZ = -0.55 * hop;
+        lElbX = 0.6;
+        weaponMountRotZ = spin * Math.PI * 2;
+      } else if (s.emoteId === 'backflip') {
+        // Crouch windup -> high parabolic jump + full 360 backward somersault -> crouch landing!
+        if (ep < 0.18) {
+          const sq = clamp01(ep / 0.18);
+          hipsY = THREE.MathUtils.lerp(0.9, 0.58, sq);
+          torsoRotX = -0.35 * sq;
+          lHipX = 0.85 * sq;
+          rHipX = 0.85 * sq;
+          lShinX = -1.35 * sq;
+          rShinX = -1.35 * sq;
+          rShX = -0.55 * sq;
+          lShX = -0.55 * sq;
+        } else if (ep < 0.80) {
+          const air = clamp01((ep - 0.18) / 0.62);
+          const height = Math.sin(air * Math.PI) * 1.15;
+          const tuck = Math.sin(air * Math.PI);
+          hipsY = 0.92 + height;
+          hipsRotX = air * Math.PI * 2; // full 360° backward flip!
+          directHipsSpinX = true;
+          torsoRotX = 0.22 * tuck;
+          lHipX = 1.25 * tuck;
+          rHipX = 1.25 * tuck;
+          lShinX = -1.85 * tuck;
+          rShinX = -1.85 * tuck;
+          rShX = 2.4 * (1 - tuck * 0.4);
+          lShX = 2.4 * (1 - tuck * 0.4);
+          rElbX = 0.9 * tuck;
+          lElbX = 0.9 * tuck;
+        } else {
+          const land = clamp01((ep - 0.80) / 0.20);
+          const recover = Math.sin(land * Math.PI);
+          hipsY = 0.90 - recover * 0.28;
+          hipsRotX = 0;
+          directHipsSpinX = true;
+          torsoRotX = -0.28 * recover;
+          lHipX = 0.72 * recover;
+          rHipX = 0.72 * recover;
+          lShinX = -1.15 * recover;
+          rShinX = -1.15 * recover;
+          rShX = 0.45;
+          lShX = 0.45;
+          rShZ = 0.4 * recover;
+          lShZ = -0.4 * recover;
+        }
+      } else if (s.emoteId === 'holo_gg') {
+        // Heroic wide stance + dual victory raise projecting the glowing holographic GG aura
+        const env = ep < 0.18 ? clamp01(ep / 0.18) : (ep > 0.84 ? clamp01((1 - ep) / 0.16) : 1);
+        const pulse = Math.sin(ep * Math.PI * 6) * 0.06;
+        hipsY = 0.90 + env * 0.03;
+        torsoRotX = 0.12 * env;
+        headRotX = -0.18 * env;
+        lHipZ = -0.14 * env;
+        rHipZ = 0.14 * env;
+        rShX = (2.65 + pulse) * env;
+        rShZ = 0.45 * env;
+        rElbX = 0.25 * env;
+        lShX = (2.65 - pulse) * env;
+        lShZ = -0.45 * env;
+        lElbX = 0.25 * env;
+      }
+    }
+
+    // Apply smooth interpolation to all joints (shortest-arc wrap prevents backward unwind on mid-emote cancel)
     const rate = 16;
+    const wrapPi = (a) => {
+      let r = a % (Math.PI * 2);
+      if (r > Math.PI) r -= Math.PI * 2;
+      else if (r < -Math.PI) r += Math.PI * 2;
+      return r;
+    };
     this.hips.position.y = smoothLerp(this.hips.position.y, hipsY, rate, dt);
     this.hips.position.z = smoothLerp(this.hips.position.z, hipsZ, rate, dt);
-    this.hips.rotation.x = smoothLerp(this.hips.rotation.x, hipsRotX, rate, dt);
+    this.hips.rotation.x = directHipsSpinX
+      ? hipsRotX
+      : smoothLerp(wrapPi(this.hips.rotation.x), hipsRotX, rate, dt);
+    this.hips.rotation.y = directHipsSpinY
+      ? hipsRotY
+      : smoothLerp(wrapPi(this.hips.rotation.y), hipsRotY, rate, dt);
     this.hips.rotation.z = smoothLerp(this.hips.rotation.z, hipsRotZ, rate, dt);
 
     this.torso.rotation.x = smoothLerp(this.torso.rotation.x, torsoRotX, rate, dt);
