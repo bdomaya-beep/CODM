@@ -9,7 +9,7 @@
       "profile": {
         "xp": 770,
         "level": 4,
-        "credits": 1590,
+        "credits": 1440,
         "kills": 6,
         "deaths": 0,
         "wins": 2,
@@ -18,8 +18,11 @@
         "classId": "pyro",
         "primaryId": "locus",
         "secondaryId": "fennec",
-        "camoId": "darkmatter",
+        "camoId": "mythic_locus_valkyrie",
         "opticId": "reddot",
+        "weaponSkins": {
+          "locus": "mythic_locus_valkyrie"
+        },
         "weaponXp": {
           "ar": 0,
           "ak47": 0,
@@ -34,13 +37,18 @@
           "pistol": 0
         },
         "gunsmith": {},
-        "matchHistory": []
+        "matchHistory": [],
+        "callingCard": "crimson_dragon",
+        "unlockedCards": [
+          "default",
+          "crimson_dragon"
+        ]
       },
       "friends": [],
       "incomingRequests": [],
       "outgoingRequests": [],
       "missions": {
-        "dateKey": "2026-12-12",
+        "dateKey": "2026-12-14",
         "kills": 0,
         "headshots": 0,
         "wins": 0,
@@ -66,6 +74,7 @@
         "secondaryId": "pistol",
         "camoId": "default",
         "opticId": "reddot",
+        "weaponSkins": {},
         "weaponXp": {
           "ar": 0,
           "ak47": 0,
@@ -80,7 +89,11 @@
           "pistol": 0
         },
         "gunsmith": {},
-        "matchHistory": []
+        "matchHistory": [],
+        "callingCard": "default",
+        "unlockedCards": [
+          "default"
+        ]
       },
       "friends": [],
       "incomingRequests": [],
